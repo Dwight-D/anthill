@@ -1,0 +1,15 @@
+# >>> anthill scaffold (framework ignore rules) >>>
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+*.swp
+
+# The supervisor scratchpad is runtime-only (its own .gitignore keeps README).
+# Runtime backlog items, agenda contents, and escalation records ARE checked
+# in by design — they are the harness's durable state.
+# <<< anthill scaffold <<<
+
+# Embedded project repositories — independent git repos, never tracked here.
+# This repo tracks only the Anthill installation that coordinates work on them.
+/anthill-cli/
+/anthill-fw/

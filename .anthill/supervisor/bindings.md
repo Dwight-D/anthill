@@ -1,0 +1,74 @@
+# Supervisor bindings — Anthill (framework + CLI)
+
+Project-specific tier of the supervisor mechanism. The general contract lives
+in `.claude/skills/supervisor/SKILL.md` and loads this file on invocation.
+
+## Launching an unattended supervisor session
+
+```
+.\tools\supervise.ps1 <mission…>      # Windows (this project's primary env)
+bash tools/supervise.sh <mission…>    # POSIX
+```
+
+Launched from this parent directory (the installation root — both project
+repos sit below it). The launcher starts the session with elevated
+permissions (`--permission-mode bypassPermissions`) + remote steering +
+`/supervisor <mission>`. Elevation must happen at launch — the harness forbids
+in-session escalation, and subagents inherit the launched mode. Do not put
+`bypassPermissions` in `defaultMode` — keep elevation a per-launch decision
+via the script.
+
+## Worker cap and exclusive resources
+
+The inventory (each exclusive resource + its health states, remedies, leases)
+and the derived caps live in **`.anthill/resources.md`** — the one home for
+those facts. Current derivation: **team worker cap 2** (at most one live
+worker per checkout), dispatch parallelism **serial per repo, parallel across
+repos**. Caps count concurrent resource consumers, not agents.
+
+## Evidence requirements
+
+The supervisor verifies evidence, not assertions. Per deliverable class:
+- **CLI / Go code changes:** `go build ./...` exit 0 AND `go test ./...`
+  exit 0, run in `anthill-cli/` (both mandatory).
+- **Framework changes (`anthill-fw/`):** the edited artifact reads
+  self-contained; template placeholder character preserved; cross-references
+  resolve; consumer-visible changes have a `CHANGELOG.md` entry.
+- **Bug fixes:** a regression guard that fails before the fix and passes
+  after (for CLI: a test; for framework docs: the named contradiction is
+  demonstrably gone), plus the class evidence above.
+- **Backlog items:** the item's own `verify` field passing.
+- **Docs / process:** the artifact exists in its one durable home and nothing
+  else claims to own the same fact.
+
+## Silence threshold
+
+~30 min with no task transition and no message during an active mission →
+peek task state, ping once, then recycle the worker.
+
+## Real names workers get wrong
+
+- Skills are invoked by exact name: `dispatch`, `dispatch-receive`, `triage`,
+  `escalate`, `expedite`, `autonomous`, `supervisor`, `dispatch-loop`,
+  `wake-up`, `submit`, `sync`. No `/anthill` prefix; no pluralization.
+- The schema owner is the **installed** `anthill` binary on PATH — never a
+  freshly built `anthill-cli/` binary (see `backlog/bindings.md`).
+- The evidence commands are `go build ./...` and `go test ./...` **run inside
+  `anthill-cli/`** — not at this parent root (there is no Go module here),
+  and not bare `go build` / `go test` (the `./...` covers all packages).
+- There are TWO repos: `anthill-fw/` (framework source) and `anthill-cli/`
+  (Go CLI). The parent directory is the harness installation, not a code
+  repo. `.claude/skills/` at the parent is a consumer copy — never edit it;
+  framework maintenance happens in `anthill-fw/.claude/skills/`.
+
+## Backlog intake
+
+`anthill backlog new --title "…" --value "…"` — a title + value is the whole
+ask (`status: idea`, lands in `.anthill/backlog/intake/`). Expedite runs only
+on the user's explicit instruction — never self-initiated.
+
+## Backlog dispatch under co-tenancy
+
+Backlog workers skip ready items colliding with another live worker's
+territory — leave them ready, report the skip. Hand skipped items to a future
+session in the wrap-up report rather than rushing behavior changes at the end.

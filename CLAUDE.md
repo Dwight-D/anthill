@@ -1,0 +1,58 @@
+# Anthill (framework + CLI) — agent instructions
+
+This directory is the working root for developing **Anthill itself**. It holds
+two independent git repos — `anthill-fw/` (the portable framework: skills,
+templates, adoption docs) and `anthill-cli/` (the Go companion CLI, the schema
+owner) — plus this parent repo, which is nothing but an Anthill installation
+harnessing work on both (dogfooding). Each subrepo has its own CLAUDE.md with
+repo-specific rules.
+
+## Safety invariants (ask first / never)
+
+The small always-on set that binds in EVERY mode, including autonomous and
+supervised work. Ask rules interrupt even under bypass permissions.
+
+- **Destructive / irreversible git & release actions** (either repo) —
+  force-push, history rewrite, deleting a branch, committing directly to
+  `main`, publishing a release / pushing a tag, bumping the CLI's embedded
+  template ref: stop and ask, with a recommendation. `anthill-fw/main` moving
+  is a release event consumers sync from.
+- **Harness durable state** — do not delete or overwrite `.anthill/` runtime
+  state (backlog items, escalation records, `agenda.md`, the changelogs/LOG)
+  except through the normal close/apply flows. Bulk removal → ask.
+- **Config-file ownership (user edits only)** — the CLAUDE.md files,
+  `.claude/settings*.json` and any permission surface, CI config, and this
+  parent's **general-tier skills `.claude/skills/*`**: a consumer copy,
+  immutable here — upgraded via `anthill sync`, never by local edit. (In
+  `anthill-fw/` the skills are canonical source; editing them THERE is normal
+  framework maintenance. `.anthill/autonomy.md` is specific-tier config, not
+  a skill — editing it is fine.)
+- **Schema irreversibles** — changing the backlog/escalation frontmatter
+  schema or the id scheme once items exist: stop and ask.
+
+## Modes are entered via skills, never ambient
+
+Interactive, one-request-at-a-time behavior is the baseline. Elevated modes —
+autonomy (`autonomous`), supervision (`supervisor`), dispatching
+(`dispatch` / `dispatch-loop`) — are opt-in contracts entered ONLY by invoking
+the skill. Never assume autonomy or spawn a team uninvited. A skill cannot
+self-escalate permissions; elevation is a launcher concern
+(`tools/supervise.*`).
+
+## Improvement flagging is always-on
+
+Whenever you hit friction — a missing tool, a rough process, a recurring
+papercut — file it to the backlog immediately (`anthill backlog new`). A
+**title** + a **value** is the whole ask; triage decides the rest. Flagging is
+always-on in every mode; *implementing* is opt-in via `triage`/`dispatch`.
+Friction with the framework's own mechanisms is a `framework` item — fixed at
+the source in `anthill-fw/`, never by patching a consumer skill copy.
+
+## Backlog scope
+
+Work intake lives in `.anthill/backlog/`. Framework artifacts (skills,
+templates, adoption docs in `anthill-fw/`) route to `framework`; CLI
+features/commands/schema to `cli`; dev tooling (build, test, CI, lint) to
+`dev`; defects to `bugs`; docs and this installation's own harness config to
+`process`. Items spanning both repos are split at triage. If it fits nowhere,
+triage rejects it with a reason.
