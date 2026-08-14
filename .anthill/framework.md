@@ -16,7 +16,7 @@ upgrade procedure (INSTALLATION.md "Sync downstream") reads the
 - **Framework source:** the upstream Anthill repository
   (https://github.com/Dwight-D/anthill) — the framework's source of truth,
   developed in the local checkout `anthill-fw/`.
-- **synced-through:** 8fa21a2619b892245344793cf4d65a426ed1d8e6 (installed 2026-08-14)
+- **synced-through:** 17a0ea29cb576a7c14080d50854dca2c34a2f7c4 (installed 2026-08-14)
 - **installed-with:** `anthill 0.0.5`. `anthill doctor` compares the
   general-tier skills against this ref to detect local divergence;
   `anthill sync` re-copies changed skills verbatim and bumps
@@ -32,7 +32,7 @@ adapt (`sync` never touches them).
   every sync, restored on `--force`:
   - the `.claude/skills/` orchestration skills (`supervisor`, `autonomous`,
     `triage`, `submit`, `dispatch`, `dispatch-loop`, `dispatch-receive`,
-    `expedite`, `escalate`, `wake-up`, `sync`), and
+    `expedite`, `escalate`, `wake-up`, `rehydrate`, `sync`), and
   - the **framework-invariant** files: the `.anthill/` reference READMEs, the
     supervisor brief template, and the `tools/` launchers.
 
@@ -84,3 +84,12 @@ by hand when a release calls for it.
   two-repo layout: product workstreams `framework` + `cli`, two-checkout
   resource inventory (cap 2, serial per repo / parallel across repos),
   `anthill` CLI bound as schema owner.
+- 2026-08-14 — synced to ref 17a0ea2 (CLI re-embed, locally built 0.0.5).
+  Added the `rehydrate` skill (twelfth): supervisor session handoff via a
+  task-board snapshot at `.anthill/supervisor/board.md`, resumed
+  automatically by `supervisor` on invocation. Re-copied the rewritten
+  `wake-up`, `supervisor`, `dispatch-loop` (concision pass, yield-by-cause,
+  no destructive orphan recovery, missing control flag reads as `run`), the
+  updated `autonomous` (branch discipline deferred to project config) and
+  `submit`, the brief template (resolved reply handle,
+  durable-state-before-signal), and the dispatch/README.
