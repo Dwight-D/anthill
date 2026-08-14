@@ -33,10 +33,14 @@ Updated: 2026-08-14 (parent-install derivation session)
   gated `approve` verb; the CLI owns both backlog AND escalation records.
   TUI deferred (planned, not v1).
 
+- 2026-08-14 — Committing to `main` is allowed in both repos; prefer
+  branch-and-merge for bigger changes to keep the two repos organized and in
+  sync. Merging is allowed too, but ask first unless already instructed.
+
 ## Constraints
 
 - Two shared checkouts, no worktree isolation → team worker cap 2 (one live
   worker per repo), dispatch serial per repo / parallel across repos (see
   `.anthill/resources.md`).
-- `anthill-fw/main` moving is a release event; bumping the CLI's embedded
-  template ref is a release act — both user-gated.
+- Tagging a release and bumping the CLI's embedded template ref are
+  user-gated release acts.

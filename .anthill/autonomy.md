@@ -20,17 +20,17 @@ In `anthill-cli/`:
   clearly needs them.
 
 In `anthill-fw/`:
-- Edit skills, `.anthill/` templates, and docs **as upstream framework
-  maintenance on a work branch** — here the skills are canonical source, not a
-  consumer copy. (The verbatim-copy rule protects consumer installations,
+- Edit skills, `.anthill/` templates, and docs as upstream framework
+  maintenance — here the skills are canonical source, not a consumer copy. (The verbatim-copy rule protects consumer installations,
   including this parent harness's own `.claude/skills/` — those are still
   never edited locally.)
 - Run `anthill` read-only verbs against scratch scaffolds for verification
   (`scaffold --dry-run`, `doctor`, `validate`, `version`).
 
 In either repo:
-- git: path-scoped add, commit, push to the designated work branch (never
-  `main`).
+- git: path-scoped add, commit, push — to `main` directly, or to a work
+  branch for bigger changes (merging a branch is ask-first unless already
+  instructed).
 - Read anything in the repos (rails block the exceptions).
 
 ## Decisions log

@@ -13,10 +13,11 @@ The small always-on set that binds in EVERY mode, including autonomous and
 supervised work. Ask rules interrupt even under bypass permissions.
 
 - **Destructive / irreversible git & release actions** (either repo) —
-  force-push, history rewrite, deleting a branch, committing directly to
-  `main`, publishing a release / pushing a tag, bumping the CLI's embedded
-  template ref: stop and ask, with a recommendation. `anthill-fw/main` moving
-  is a release event consumers sync from.
+  force-push, history rewrite, deleting a branch, publishing a release /
+  pushing a tag, bumping the CLI's embedded template ref: stop and ask, with
+  a recommendation. Committing to `main` is allowed; prefer branch-and-merge
+  for bigger changes to keep the two repos organized, and ask before merging
+  unless already instructed.
 - **Harness durable state** — do not delete or overwrite `.anthill/` runtime
   state (backlog items, escalation records, `agenda.md`, the changelogs/LOG)
   except through the normal close/apply flows. Bulk removal → ask.

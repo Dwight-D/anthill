@@ -15,8 +15,8 @@ sender-owns-queue-state rule and needs no lease.
 
 One shared working tree, no worktree isolation. Sharing discipline:
 
-- **Branch model:** feature/work branches; `main` is release-only — never
-  commit directly to `main`.
+- **Branch model:** committing to `main` is allowed; bigger changes go on a
+  work branch and merge (ask before merging unless already instructed).
 - **Staging scope:** path-scoped staging only — never `git add -A`. Each
   worker stages only the paths in its territory.
 - **Commits:** tag commits with the task/item id; commit at every working
@@ -34,9 +34,9 @@ Health states and remedies (agents diagnose before escalating):
 ## Checkout: `anthill-fw/` (framework template repo)
 
 Same discipline as `anthill-cli/`. Extra sensitivity: this repo is the
-upstream source every consumer syncs from — `main` moving is a release event,
-and the CLI's embedded template pins a ref from here. Work lands on a branch;
-merging to `main` and re-embedding into the CLI are user-gated release acts.
+upstream source consumers sync from — the CLI's embedded template pins a ref
+from here. Tagging a release and re-embedding into the CLI are user-gated
+release acts.
 
 ## Derived caps
 
