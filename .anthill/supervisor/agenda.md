@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-08-14 (parent-install derivation session)
+Updated: 2026-08-29 (TUI mission session)
 
 > The supervisor's survival file: user intent ONLY — goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -33,6 +33,12 @@ Updated: 2026-08-14 (parent-install derivation session)
   gated `approve` verb; the CLI owns both backlog AND escalation records.
   TUI deferred (planned, not v1).
 
+- 2026-08-29 — The TUI mission (backlog + escalations modes, escalation
+  close/remove verbs, bare `anthill` → TUI, `backlog close` flag fix) shipped
+  as CLI v0.0.7 with the user's approval; no TUI work outstanding. Known
+  deliberate gap: free-text escalation answering/raising is scriptable-verbs
+  only (needs a text-input overlay) — future item if wanted. An "Agents"
+  inspection mode was mentioned as a possible future mode, never scoped.
 - 2026-08-14 — Committing to `main` is allowed in both repos; prefer
   branch-and-merge for bigger changes to keep the two repos organized and in
   sync. Merging is allowed too, but ask first unless already instructed.
