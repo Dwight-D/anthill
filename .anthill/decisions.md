@@ -10,3 +10,10 @@ agenda (which holds user intent only). Newest first.
 - 2026-08-29 interactive-tui: TUI loads/actions run synchronously in Update (tiny local file store) instead of tea.Cmd round trips; deviation from the spark async pattern, noted in code.
 - 2026-08-29 interactive-tui: factored approve/close/sweep-sort out of internal/cli into the backlog domain (transitions.go, sort.go) so CLI and TUI share one transition path; CLI behavior/exit codes unchanged (suite green).
 - 2026-08-29 interactive-tui: action keys a=approve d=done x=discard X=remove; destructive ones y/n-confirm in the status line.
+- 2026-11-17 backlog-v2 (CLI phase 1, worker choices on spec gaps — recorded by supervisor): unstamped tree with items → validate exits 6 pointing at migrate; empty tree counts as schema 2 and the first `new` stamps it — a fresh scaffold must not fail doctor.
+- 2026-11-17 backlog-v2: validate and doctor always run one rule set; `--strict` only promotes the change-type-vocab warning — the two could never disagree again.
+- 2026-11-17 backlog-v2: `deliver --by` resolves the caller like `claim` (flag → ANTHILL_ACTOR → role:session → OS user); claimant mismatch exits 6 unless --force.
+- 2026-11-17 backlog-v2: `claim --force` only from triaged (not ready) or in-progress (orphan reclaim); `unpark` returns to new (intake) or triaged, no prior-status field.
+- 2026-11-17 backlog-v2: `approve`/`fast-track`/`unapprove` are all-or-nothing over several ids; a hidden `--yes` is accepted and ignored so v1 skills keep working until phase 2 lands.
+- 2026-11-17 backlog-v2: migrate skips files with no frontmatter or foreign keys (reported, exit 0) and never invents summary/triage fields — validate lists the gaps per item afterwards.
+- 2026-11-17 backlog-v2: `close --block` exits 2 pointing at `block`; `prune --older-than` takes Go durations or Nd, age from closed-at else mtime.
