@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-11-17 (backlog lifecycle / task-model mission)
+Updated: 2026-11-17 (backlog-v2 mission — build phases complete, release chain pending)
 
 > The supervisor's survival file: user intent ONLY — goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -13,65 +13,56 @@ Updated: 2026-11-17 (backlog lifecycle / task-model mission)
   portable framework — skills, templates, adoption docs; the artifacts other
   projects install) and `anthill-cli/` (the Go companion CLI — schema owner
   and bootstrap surface, distributed via `go install`, never bundled with the
-  framework files).
+  framework files). Plus `anthill-claude/`, the per-user Claude Code plugin
+  (mods + hooks) that complements them.
 
 ## Current mission (2026-11-17) — backlog as the task model
 
-Rework the backlog item concept so that work flows through it with accurate
-state, and tie it into `dispatch` and `supervisor`. Design first (spec), then
-implement. User intent, verbatim in spirit:
+Contract: `anthill-cli/docs/BACKLOG_V2_SPEC.md` (ACCEPTED, decisions in its
+§10). The user wants work to flow through backlog items with accurate state,
+a queryable schema (status · dispatch · disposition · reporter · priority),
+all transitions through the CLI, and a dashboard correlating items with the
+Claude Code sessions working them.
 
-- **Lifecycle:** roughly `new → triaged → in-progress → validation → done`.
-  Supervisor briefs instruct workers to move an item to in-progress on pickup
-  and must reference the item. Not every supervisor delegation needs an item,
-  but briefs should nudge toward one.
-- **Richer schema / better items.** Each item carries at least: title,
-  summary, full description, workstream, priority, disposition, status,
-  dispatch (proposed | approved | fast-tracked — orthogonal to status; a
-  fast-track sits at the top of the pile), and who filed it (user vs.
-  supervisor vs. worker agent).
-- **Disposition re-meaning:** how we expect to implement it —
-  one-shot agentic from a proper description (simple, straightforward) ·
-  needs a design session before hand-off · interactive/iterative
-  back-and-forth session · open-ended reminder of a problem with no clear
-  approach yet.
-- **Queryability:** with ~50 items they all look the same. Must be able to
-  query e.g. "agent-implementable, ordered by priority/value", "filed by me
-  and fast-tracked", "what's in progress right now at a glance".
-- **Route actions through the CLI** for strict typing and metadata updates.
-- **Dashboard** (anthill TUI and/or a Claude plugin): items being worked on,
-  the agent sessions working on them, ideally the session history for an
-  item. A post-tool-use hook detecting `anthill` CLI commands in the
-  dispatch flow can add plugin metadata to correlate sessions with items.
-- Ultimate goal: more control and visibility over the backlog and how work
-  moves through it.
+Remaining steps, all user-gated, in order:
+1. Merge `anthill-cli` `backlog-v2` then `backlog-v2-sessions` into main
+   (or merge the stacked branch once).
+2. Merge `anthill-fw` `backlog-v2` into main.
+3. Apply the two CLAUDE.md edits (fw: "Controllers own item state" bullet;
+   cli: contracts bullet pointing at BACKLOG_V2_SPEC.md).
+4. Release CLI 0.1.0, install it, `anthill backlog migrate` here.
+5. Re-vendor the framework into the CLI (template ref bump), `anthill sync`
+   here, re-derive `.anthill/backlog/bindings.md` and
+   `.anthill/supervisor/brief-template.md` from the new templates, triage the
+   two TUI items that `validate` flags.
+6. Refresh the `anthill-claude` plugin (0.3.0) and run its two manual checks
+   (sanitization toast; session record after a claim).
+
+Backlog follow-up filed: `anthill-claude-in-session-now-pane-showing-active`
+(the in-session pane, phase 4b).
 
 ## Directives
 
-- 2026-08-14 — Installed the harness at this parent directory so framework
-  and CLI can be worked on together (the two are often coupled). Two product
-  workstreams: `framework` and `cli` (+ standard `bugs`/`dev`/`process`).
-  Posture stays **propose-only** — triage recommends, the user approves.
-- 2026-07-20 — (carried over) Tech stack for the CLI: `spf13/cobra`
-  (+`pflag`), `charmbracelet/bubbletea` `bubbles` `lipgloss` for TUI,
-  `modernc.org/sqlite` (pure-Go) if an index/cache is needed, `google/uuid`.
-  MCP SDK (`modelcontextprotocol/go-sdk`) available if a server surface is
-  wanted. Backlog/escalation source of truth stays the markdown files in
-  `.anthill/`.
-- 2026-07-20 — (carried over) `docs/CLI_INTERFACE_SPEC.md` in `anthill-cli/`
-  is the accepted v1 backlog/escalation contract; approval is a separate
-  gated `approve` verb; the CLI owns both backlog AND escalation records.
+- 2026-08-14 — Posture stays **propose-only** — triage recommends, the user
+  approves (v2: `approve` / `fast-track` are the user's verbs; `expedite`
+  only on the user's invocation).
+- 2026-07-20 — (carried over) CLI tech stack: `spf13/cobra` (+`pflag`),
+  `charmbracelet/bubbletea` `bubbles` `lipgloss` for TUI, `modernc.org/sqlite`
+  if an index is needed, `google/uuid`; MCP SDK available. Backlog/escalation
+  source of truth stays the markdown files in `.anthill/`.
 - 2026-08-14 — Committing to `main` is allowed in both repos; prefer
   branch-and-merge for bigger changes; merging allowed but ask first unless
   already instructed.
+- 2026-11-17 — Investigator briefs ask for findings + rationale + evidence,
+  never a "reasoning trail" (trips model safeguards).
 
 ## Constraints
 
 - Two shared checkouts, no worktree isolation → team worker cap 2 (one live
   worker per repo), dispatch serial per repo / parallel across repos (see
-  `.anthill/resources.md`).
+  `.anthill/resources.md`). `anthill-claude/` is a third exclusive checkout
+  not yet listed there.
 - Tagging a release and bumping the CLI's embedded template ref are
   user-gated release acts.
-- Changing the backlog frontmatter schema or id scheme once items exist is a
-  CLAUDE.md "stop and ask" invariant — the design must be approved by the
-  user before any schema change lands.
+- Backlog schema changes are a CLAUDE.md "stop and ask" invariant; v2 was
+  approved by the user on 2026-11-17.
