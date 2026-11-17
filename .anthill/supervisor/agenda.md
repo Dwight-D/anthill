@@ -16,19 +16,18 @@ Updated: 2026-11-17 (backlog-v2 phase 4b: plugin Now pane + item keys)
 
 ## Immediate next steps
 
-- Mission (approved 2026-11-17): item keys `ANT-74` + in-session Now pane.
-  Remaining: (3) plugin pane + chips (`ANT-5`, spec
-  `anthill-cli/docs/ITEM_KEYS_SPEC.md` §5, mockup artifact
-  claude.ai/artifact/52SoZaCYjZzR93xG8UFeV6), then release anthill-claude
-  0.4.0. CLI 0.2.0 is released and installed; this installation is migrated
-  (`ANT-1`…`ANT-9`) and synced to template bd91df4.
+- User manual checks after this session: (a) plugin 0.4.0 — in a session
+  here at ≥144 columns, mention `ANT-5` in a prompt → chip; `/ant` → pane;
+  `/ant 5` → detail; status line `anthill ANT · …`; (b) plugin 0.3.0 checks
+  still pending — sanitization toast on "reasoning trail", `claim` writes
+  `.anthill/sessions/<session>.json`.
 - User action: migrate the battlehounds installation
   (`anthill backlog migrate --key-prefix BH`, then `anthill sync`) or ask
   for it to be done.
-- Still pending from the last session: user manual checks for plugin 0.3.0
-  (sanitization toast on "reasoning trail"; `claim` writes
-  `.anthill/sessions/<session>.json`); `ANT-6` (release-script push abort)
-  and the two doctor items `ANT-1`/`ANT-2` await triage.
+- Deferred by decision (K3–K5): escalations on the key sequence, pane
+  controller verbs, prompt-side context injection (`¤74` shorthand).
+- Awaiting triage: `ANT-6` (release-script push abort), `ANT-1`/`ANT-2`
+  (doctor), `ANT-8` (validation instructions).
 
 ## Directives
 

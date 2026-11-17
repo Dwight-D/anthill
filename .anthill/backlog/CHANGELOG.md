@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-11-17 ANT-5 — done: Verified on 294745d: plugin validate passed, node --test 37/37, claude plugin test 9/9; merged to main as 0.4.0
 - 2026-11-17 backlog-item-keys-prefix-n-ids-ant-74-with-file — done: Verified on c8a2c1d: go build + go test ./... green; fresh-tree, migrate dry-run idempotency, validate duplicate/stray evidence in item; merged to main
 - 2026-11-17 framework-item-keys-ant-74-in-skills-templates — done: Verified: grep clean on item-keys, workstreams schema 3 + key-prefix placeholder, bindings Key scheme self-contained, CHANGELOG consumer action; branch f96774b pushed, merge after CLI phase
 - 2026-11-17 anthill-claude-language-sanitization-mod-to — done: shipped in anthill-claude 993f380 + follow-up; 5/5 node tests; manual check pending (new session, type 'reasoning trail')
