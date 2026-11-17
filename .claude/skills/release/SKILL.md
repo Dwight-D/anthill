@@ -2,8 +2,8 @@
 name: release
 description: Release the anthill CLI - bump version, cut the changelog,
   commit, tag, push, install, and verify. Use when the user asks to
-  release, publish, or cut a new version of the CLI. Releasing is
-  user-gated - never run uninstructed.
+  release, publish, or cut a new version of the CLI, or when an approved
+  mission ends in a release. Never release on your own initiative.
 ---
 
 # release (project skill — anthill CLI)

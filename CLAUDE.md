@@ -12,12 +12,13 @@ repo-specific rules.
 The small always-on set that binds in EVERY mode, including autonomous and
 supervised work. Ask rules interrupt even under bypass permissions.
 
-- **Destructive / irreversible git & release actions** (either repo) —
-  force-push, history rewrite, deleting a branch, publishing a release /
-  pushing a tag, bumping the CLI's embedded template ref: stop and ask, with
-  a recommendation. Committing to `main` is allowed; prefer branch-and-merge
-  for bigger changes to keep the two repos organized, and ask before merging
-  unless already instructed.
+- **Destructive git actions** (any repo) — force-push, history rewrite,
+  deleting a branch: stop and ask, with a recommendation. Merging, pushing,
+  publishing a release / pushing a tag, and bumping the CLI's embedded
+  template ref are normal work whenever the user's instruction covers them
+  (a mission that ends in a release, "approved to upgrade", a merge
+  request) — no per-step confirmation. Committing to `main` is allowed;
+  prefer branch-and-merge for bigger changes to keep the repos organized.
 - **Harness durable state** — do not delete or overwrite `.anthill/` runtime
   state (backlog items, escalation records, `agenda.md`, the changelogs/LOG)
   except through the normal close/apply flows. Bulk removal → ask.
