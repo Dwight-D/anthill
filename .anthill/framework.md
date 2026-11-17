@@ -16,7 +16,7 @@ upgrade procedure (INSTALLATION.md "Sync downstream") reads the
 - **Framework source:** the upstream Anthill repository
   (https://github.com/Dwight-D/anthill) — the framework's source of truth,
   developed in the local checkout `anthill-fw/`.
-- **synced-through:** f10dbcf4193a0f88adad62216b8f63593385aaf8 (installed 2026-11-17)
+- **synced-through:** bd91df4ac9111d65dbbe5c7e4a7d36bb28c667e9 (installed 2026-11-17)
 - **installed-with:** `anthill 0.0.5`. `anthill doctor` compares the
   general-tier skills against this ref to detect local divergence;
   `anthill sync` re-copies changed skills verbatim and bumps

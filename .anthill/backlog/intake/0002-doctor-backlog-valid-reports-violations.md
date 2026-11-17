@@ -6,6 +6,7 @@ dispatch: proposed
 priority: normal
 reporter: user
 created-at: "2026-11-17T11:10:30Z"
+former-id: doctor-backlog-valid-reports-violations-without
 ---
 
 ## Description
@@ -19,3 +20,4 @@ In battlehounds (CLI 0.0.8) 'anthill doctor' fails backlog-valid with '26 violat
 
 ## Log
 - 2026-11-17T12:53:03Z migrate schema 1 → 2 by anthill
+- 2026-11-17T14:45:08Z migrate schema 2 → 3 by anthill: doctor-backlog-valid-reports-violations-without → ANT-2

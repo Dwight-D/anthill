@@ -14,6 +14,7 @@ verify: claude plugin validate and claude plugin test green in anthill-claude; p
 source: supervisor session 2026-11-17, BACKLOG_V2_SPEC.md §8.2
 created-at: "2026-11-17T12:12:44Z"
 triaged-at: "2026-11-17T13:47:51Z"
+former-id: anthill-claude-in-session-now-pane-showing-active
 ---
 
 ## Description
@@ -30,3 +31,4 @@ Phase 4b of backlog v2; depends on the CLI key scheme (ANT-N) landing first. Moc
 - 2026-11-17T12:53:02Z migrate schema 1 → 2 by anthill
 - 2026-11-17T13:47:51Z triage → dev by worker:38acdb2e
 - 2026-11-17T13:47:51Z approve by worker:38acdb2e
+- 2026-11-17T14:45:08Z migrate schema 2 → 3 by anthill: anthill-claude-in-session-now-pane-showing-active → ANT-5

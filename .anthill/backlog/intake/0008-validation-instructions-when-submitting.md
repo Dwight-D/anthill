@@ -6,6 +6,7 @@ dispatch: proposed
 priority: normal
 reporter: user
 created-at: "2026-11-17T13:21:18Z"
+former-id: validation-instructions-when-submitting-to
 ---
 
 ## Description
@@ -18,3 +19,4 @@ created-at: "2026-11-17T13:21:18Z"
 
 ## Log
 - 2026-11-17T13:21:18Z new by thewa
+- 2026-11-17T14:45:08Z migrate schema 2 → 3 by anthill: validation-instructions-when-submitting-to → ANT-8

@@ -8,6 +8,7 @@ reporter: worker
 source: supervisor session 2026-11-17, 0.1.0 release
 hint: dev
 created-at: "2026-11-17T12:52:51Z"
+former-id: release-ps1-aborts-after-git-push-under
 ---
 
 ## Description
@@ -20,3 +21,4 @@ created-at: "2026-11-17T12:52:51Z"
 
 ## Log
 - 2026-11-17T12:52:51Z new by worker:efcb0f1d
+- 2026-11-17T14:45:08Z migrate schema 2 → 3 by anthill: release-ps1-aborts-after-git-push-under → ANT-6

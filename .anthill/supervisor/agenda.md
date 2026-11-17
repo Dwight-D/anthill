@@ -16,18 +16,19 @@ Updated: 2026-11-17 (backlog-v2 phase 4b: plugin Now pane + item keys)
 
 ## Immediate next steps
 
-- Mission (approved 2026-11-17): item keys `ANT-74` + in-session Now pane,
-  in order: (1) CLI keys + migration
-  (`backlog-item-keys-prefix-n-ids-ant-74-with-file`, spec
-  `anthill-cli/docs/ITEM_KEYS_SPEC.md`), (2) framework wording
-  (`framework-item-keys-ant-74-in-skills-templates`), re-vendor + sync +
-  migrate this installation, (3) plugin pane + chips
-  (`anthill-claude-in-session-now-pane-showing-active`). Release the CLI
-  and plugin at the end of the mission.
+- Mission (approved 2026-11-17): item keys `ANT-74` + in-session Now pane.
+  Remaining: (3) plugin pane + chips (`ANT-5`, spec
+  `anthill-cli/docs/ITEM_KEYS_SPEC.md` §5, mockup artifact
+  claude.ai/artifact/52SoZaCYjZzR93xG8UFeV6), then release anthill-claude
+  0.4.0. CLI 0.2.0 is released and installed; this installation is migrated
+  (`ANT-1`…`ANT-9`) and synced to template bd91df4.
+- User action: migrate the battlehounds installation
+  (`anthill backlog migrate --key-prefix BH`, then `anthill sync`) or ask
+  for it to be done.
 - Still pending from the last session: user manual checks for plugin 0.3.0
   (sanitization toast on "reasoning trail"; `claim` writes
-  `.anthill/sessions/<session>.json`); the release-script push abort and the
-  two doctor items await triage.
+  `.anthill/sessions/<session>.json`); `ANT-6` (release-script push abort)
+  and the two doctor items `ANT-1`/`ANT-2` await triage.
 
 ## Directives
 

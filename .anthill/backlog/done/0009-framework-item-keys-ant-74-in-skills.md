@@ -19,6 +19,7 @@ claimed-by: fw-keys
 session: 38acdb2e-2f54-4bd2-a2e8-29b22a9eec0f
 delivered-at: "2026-11-17T14:00:01Z"
 closed-at: "2026-11-17T14:00:29Z"
+former-id: framework-item-keys-ant-74-in-skills-templates
 ---
 
 ## Description
@@ -39,3 +40,4 @@ Branch item-keys in anthill-fw, pushed to origin; head f96774b6b0b56de00d4247ce3
 - 2026-11-17T13:56:12Z claim by fw-keys (session 38acdb2e…)
 - 2026-11-17T14:00:01Z deliver by fw-keys
 - 2026-11-17T14:00:29Z close --done by worker:38acdb2e: Verified: grep clean on item-keys, workstreams schema 3 + key-prefix placeholder, bindings Key scheme self-contained, CHANGELOG consumer action; branch f96774b pushed, merge after CLI phase
+- 2026-11-17T14:45:08Z migrate schema 2 → 3 by anthill: framework-item-keys-ant-74-in-skills-templates → ANT-9
