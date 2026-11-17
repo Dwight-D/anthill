@@ -37,7 +37,10 @@ The supervisor verifies evidence, not assertions. Per deliverable class:
 - **Bug fixes:** a regression guard that fails before the fix and passes
   after (for CLI: a test; for framework docs: the named contradiction is
   demonstrably gone), plus the class evidence above.
-- **Backlog items:** the item's own `verify` field passing.
+- **Backlog items:** the worker delivers with `anthill backlog deliver <id>
+  --by <handle> --evidence "…"`; the supervisor checks the `## Evidence`
+  against `## Acceptance` and the `verify` command, then `close --done` or
+  `close --reject`.
 - **Docs / process:** the artifact exists in its one durable home and nothing
   else claims to own the same fact.
 
@@ -56,16 +59,21 @@ peek task state, ping once, then recycle the worker.
 - The evidence commands are `go build ./...` and `go test ./...` **run inside
   `anthill-cli/`** — not at this parent root (there is no Go module here),
   and not bare `go build` / `go test` (the `./...` covers all packages).
-- There are TWO repos: `anthill-fw/` (framework source) and `anthill-cli/`
-  (Go CLI). The parent directory is the harness installation, not a code
-  repo. `.claude/skills/` at the parent is a consumer copy — never edit it;
+- There are THREE repos: `anthill-fw/` (framework source), `anthill-cli/`
+  (Go CLI), and `anthill-claude/` (Claude Code plugin: mods and hooks). The
+  parent directory is the harness installation, not a code repo.
+  `.claude/skills/` at the parent is a consumer copy — never edit it;
   framework maintenance happens in `anthill-fw/.claude/skills/`.
+- Investigator briefs ask for "findings", "rationale", "evidence" — never a
+  "reasoning trail" (the phrase trips model safeguards and kills the agent
+  at launch).
 
 ## Backlog intake
 
-`anthill backlog new --title "…" --value "…"` — a title + value is the whole
-ask (`status: idea`, lands in `.anthill/backlog/intake/`). Expedite runs only
-on the user's explicit instruction — never self-initiated.
+`anthill backlog new --title "…" --value "…" --reporter supervisor` — a title
++ value is the whole ask (`status: new`, lands in
+`.anthill/backlog/intake/`); workers pass `--reporter worker`. Expedite runs
+only on the user's explicit instruction — never self-initiated.
 
 ## Backlog dispatch under co-tenancy
 
