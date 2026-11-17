@@ -7,6 +7,10 @@ This is the rehydration source for "why did it do X?" that isn't in the
 agenda (which holds user intent only). Newest first.
 
 `- {date} — {task/item id}: {the choice} — {one-line why}`
+- 2026-11-17 item-keys (user, on the supervisor proposal .anthill/supervisor/scratchpad/2026-11-17-item-keys-and-plugin-surface.md): K1 notation `PREFIX-N` (`ANT-74`), prefix per installation in the workstreams frontmatter — self-describing, typeable everywhere, no collision with Spark/GitHub `#N`.
+- 2026-11-17 item-keys: K2 the key IS the id; files `0074-<slug>.md`, lookup by glob, `former-id` accepted for one minor version — one identity, chronological `ls`.
+- 2026-11-17 item-keys: K3 escalations join the same sequence in a later step; K4 pane v1 read-only with detail view; K5 prompt-side context injection deferred — smallest first cut.
+- 2026-11-17 item-keys: allocation stays file-based (scan + `sequence` high-water mark + exclusive create); no sqlite — files remain the only truth.
 - 2026-08-29 interactive-tui: TUI loads/actions run synchronously in Update (tiny local file store) instead of tea.Cmd round trips; deviation from the spark async pattern, noted in code.
 - 2026-08-29 interactive-tui: factored approve/close/sweep-sort out of internal/cli into the backlog domain (transitions.go, sort.go) so CLI and TUI share one transition path; CLI behavior/exit codes unchanged (suite green).
 - 2026-08-29 interactive-tui: action keys a=approve d=done x=discard X=remove; destructive ones y/n-confirm in the status line.

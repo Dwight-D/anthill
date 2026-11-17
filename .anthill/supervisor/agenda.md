@@ -16,12 +16,14 @@ Updated: 2026-11-17 (backlog-v2 phase 4b: plugin Now pane + item keys)
 
 ## Immediate next steps
 
-- Implement the in-session Now pane
-  (`anthill-claude-in-session-now-pane-showing-active`), backlog v2 phase 4b.
-- Decide an item key scheme before building the pane: a short, typeable,
-  recognizable key (not a UUID) that the plugin and other tools can spot in
-  chat text and act on (click → item detail); the CLI now owns item creation,
-  so keys may be generated. Proposal + plugin UI mockup requested first.
+- Mission (approved 2026-11-17): item keys `ANT-74` + in-session Now pane,
+  in order: (1) CLI keys + migration
+  (`backlog-item-keys-prefix-n-ids-ant-74-with-file`, spec
+  `anthill-cli/docs/ITEM_KEYS_SPEC.md`), (2) framework wording
+  (`framework-item-keys-ant-74-in-skills-templates`), re-vendor + sync +
+  migrate this installation, (3) plugin pane + chips
+  (`anthill-claude-in-session-now-pane-showing-active`). Release the CLI
+  and plugin at the end of the mission.
 - Still pending from the last session: user manual checks for plugin 0.3.0
   (sanitization toast on "reasoning trail"; `claim` writes
   `.anthill/sessions/<session>.json`); the release-script push abort and the
