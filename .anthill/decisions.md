@@ -17,3 +17,7 @@ agenda (which holds user intent only). Newest first.
 - 2026-11-17 backlog-v2: `approve`/`fast-track`/`unapprove` are all-or-nothing over several ids; a hidden `--yes` is accepted and ignored so v1 skills keep working until phase 2 lands.
 - 2026-11-17 backlog-v2: migrate skips files with no frontmatter or foreign keys (reported, exit 0) and never invents summary/triage fields — validate lists the gaps per item afterwards.
 - 2026-11-17 backlog-v2: `close --block` exits 2 pointing at `block`; `prune --older-than` takes Go durations or Nd, age from closed-at else mtime.
+- 2026-11-17 backlog-v2 (framework phase 2, worker choices — recorded by supervisor): dispatch sender claims `--by dispatcher:<worker-name>` and the brief carries that handle so the worker's `deliver --by` passes the claimant check; supervisor/autonomous workers claim and deliver `--by <agent-name>`.
+- 2026-11-17 backlog-v2: supervisor briefs add `--force` to claim only when the item is not ready and the user's mission is its greenlight.
+- 2026-11-17 backlog-v2: worker report outcome is `delivered | blocked | escalate`; after `close --reject` the worker gets one retry, a second failure ends in `block`.
+- 2026-11-17 backlog-v2: expedite = fast-track only (no priority bump; fast-track already pins to the top); `workstreams.md` frontmatter carries `change-types` / `never-auto-change-types` as the CLI reads them; `dispatch/control.md` stop rule = close validation items, release or block in-progress ones.
