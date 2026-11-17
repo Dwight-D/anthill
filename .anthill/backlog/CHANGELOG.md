@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-11-17 supervisor-scratchpad-wording-write-the-full — done: reworded in anthill-fw supervisor skill (findings + rationale), CHANGELOG entry added
 - 2026-08-29 anthill-with-no-args-opens-the-tui — done: Shipped in v0.0.7: bare anthill launches the TUI on a TTY inside an installation, help otherwise
 - 2026-08-29 interactive-tui — done: Shipped in v0.0.7: anthill tui with Backlog + Escalations modes, mode registry seam, keypress actions
 - 2026-08-29 allow-closing-unanswered-escalation-add-remove-cmd — done: Allow closing unanswered escalation, add remove cmd
