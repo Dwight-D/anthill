@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-08-29 (TUI mission session)
+Updated: 2026-11-17 (backlog lifecycle / task-model mission)
 
 > The supervisor's survival file: user intent ONLY — goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -15,33 +15,55 @@ Updated: 2026-08-29 (TUI mission session)
   and bootstrap surface, distributed via `go install`, never bundled with the
   framework files).
 
+## Current mission (2026-11-17) — backlog as the task model
+
+Rework the backlog item concept so that work flows through it with accurate
+state, and tie it into `dispatch` and `supervisor`. Design first (spec), then
+implement. User intent, verbatim in spirit:
+
+- **Lifecycle:** roughly `new → triaged → in-progress → validation → done`.
+  Supervisor briefs instruct workers to move an item to in-progress on pickup
+  and must reference the item. Not every supervisor delegation needs an item,
+  but briefs should nudge toward one.
+- **Richer schema / better items.** Each item carries at least: title,
+  summary, full description, workstream, priority, disposition, status,
+  dispatch (proposed | approved | fast-tracked — orthogonal to status; a
+  fast-track sits at the top of the pile), and who filed it (user vs.
+  supervisor vs. worker agent).
+- **Disposition re-meaning:** how we expect to implement it —
+  one-shot agentic from a proper description (simple, straightforward) ·
+  needs a design session before hand-off · interactive/iterative
+  back-and-forth session · open-ended reminder of a problem with no clear
+  approach yet.
+- **Queryability:** with ~50 items they all look the same. Must be able to
+  query e.g. "agent-implementable, ordered by priority/value", "filed by me
+  and fast-tracked", "what's in progress right now at a glance".
+- **Route actions through the CLI** for strict typing and metadata updates.
+- **Dashboard** (anthill TUI and/or a Claude plugin): items being worked on,
+  the agent sessions working on them, ideally the session history for an
+  item. A post-tool-use hook detecting `anthill` CLI commands in the
+  dispatch flow can add plugin metadata to correlate sessions with items.
+- Ultimate goal: more control and visibility over the backlog and how work
+  moves through it.
+
 ## Directives
 
 - 2026-08-14 — Installed the harness at this parent directory so framework
   and CLI can be worked on together (the two are often coupled). Two product
   workstreams: `framework` and `cli` (+ standard `bugs`/`dev`/`process`).
-  This supersedes the installation that lived inside `anthill-cli/`.
   Posture stays **propose-only** — triage recommends, the user approves.
 - 2026-07-20 — (carried over) Tech stack for the CLI: `spf13/cobra`
-  (+`pflag`) for command structure, `charmbracelet/bubbletea` `bubbles`
-  `lipgloss` for any interactive TUI, `modernc.org/sqlite` (pure-Go, no cgo)
-  if an index/cache is needed, `google/uuid`. MCP SDK
-  (`modelcontextprotocol/go-sdk`) available if a server surface is wanted.
-  Backlog/escalation source of truth stays the markdown files in `.anthill/`.
+  (+`pflag`), `charmbracelet/bubbletea` `bubbles` `lipgloss` for TUI,
+  `modernc.org/sqlite` (pure-Go) if an index/cache is needed, `google/uuid`.
+  MCP SDK (`modelcontextprotocol/go-sdk`) available if a server surface is
+  wanted. Backlog/escalation source of truth stays the markdown files in
+  `.anthill/`.
 - 2026-07-20 — (carried over) `docs/CLI_INTERFACE_SPEC.md` in `anthill-cli/`
   is the accepted v1 backlog/escalation contract; approval is a separate
   gated `approve` verb; the CLI owns both backlog AND escalation records.
-  TUI deferred (planned, not v1).
-
-- 2026-08-29 — The TUI mission (backlog + escalations modes, escalation
-  close/remove verbs, bare `anthill` → TUI, `backlog close` flag fix) shipped
-  as CLI v0.0.7 with the user's approval; no TUI work outstanding. Known
-  deliberate gap: free-text escalation answering/raising is scriptable-verbs
-  only (needs a text-input overlay) — future item if wanted. An "Agents"
-  inspection mode was mentioned as a possible future mode, never scoped.
 - 2026-08-14 — Committing to `main` is allowed in both repos; prefer
-  branch-and-merge for bigger changes to keep the two repos organized and in
-  sync. Merging is allowed too, but ask first unless already instructed.
+  branch-and-merge for bigger changes; merging allowed but ask first unless
+  already instructed.
 
 ## Constraints
 
@@ -50,3 +72,6 @@ Updated: 2026-08-29 (TUI mission session)
   `.anthill/resources.md`).
 - Tagging a release and bumping the CLI's embedded template ref are
   user-gated release acts.
+- Changing the backlog frontmatter schema or id scheme once items exist is a
+  CLAUDE.md "stop and ask" invariant — the design must be approved by the
+  user before any schema change lands.
