@@ -13,3 +13,4 @@ Thumbs.db
 # This repo tracks only the Anthill installation that coordinates work on them.
 /anthill-cli/
 /anthill-fw/
+/anthill-claude/
