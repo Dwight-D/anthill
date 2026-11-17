@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-11-17 (backlog-v2 shipped and installed)
+Updated: 2026-11-17 (backlog-v2 phase 4b: plugin Now pane + item keys)
 
 > The supervisor's survival file: user intent ONLY — goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -16,15 +16,16 @@ Updated: 2026-11-17 (backlog-v2 shipped and installed)
 
 ## Immediate next steps
 
-- User manual checks for the plugin (needs a restarted session on 0.3.0):
-  a prompt containing "reasoning trail" shows the sanitization toast; an
-  `anthill backlog claim <id>` writes `.anthill/sessions/<session>.json`
-  with the transcript path (`~/.claude/anthill-session-hook.log` on
-  failure).
-- Backlog follow-ups awaiting triage: the in-session Now pane
-  (`anthill-claude-in-session-now-pane-showing-active`), the release-script
-  push abort (`release-ps1-aborts-after-git-push-under`), the two doctor
-  items.
+- Implement the in-session Now pane
+  (`anthill-claude-in-session-now-pane-showing-active`), backlog v2 phase 4b.
+- Decide an item key scheme before building the pane: a short, typeable,
+  recognizable key (not a UUID) that the plugin and other tools can spot in
+  chat text and act on (click → item detail); the CLI now owns item creation,
+  so keys may be generated. Proposal + plugin UI mockup requested first.
+- Still pending from the last session: user manual checks for plugin 0.3.0
+  (sanitization toast on "reasoning trail"; `claim` writes
+  `.anthill/sessions/<session>.json`); the release-script push abort and the
+  two doctor items await triage.
 
 ## Directives
 
