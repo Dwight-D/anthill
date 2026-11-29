@@ -9,8 +9,9 @@ does and why; it does not prescribe Go package layout. The binary is invoked as
 
 The runtime schema-owner surface (`backlog`, `esc`) is specified in that repo:
 `docs/BACKLOG_V2_SPEC.md` (the backlog item model, lifecycle, and `backlog`
-verbs) and `docs/CLI_INTERFACE_SPEC.md` (escalation records); this document
-covers only
+verbs) and `docs/CLI_INTERFACE_SPEC.md` (escalation records, managed by the
+`anthill escalation` commands — a CLI feature that no framework skill reads or
+writes); this document covers only
 bootstrapping, integrity, and sync. The two surfaces ship in one binary — see
 "Two roles of one binary" below.
 
@@ -94,7 +95,7 @@ user."). Zero side effects — safe to run in any directory, in or out of a repo
 ### `anthill scaffold [--into <dir>] [--force] [--dry-run]`
 
 The mechanical install. Into `<dir>` (default: current directory) writes, from
-the embedded pinned template: the twelve general-tier skills verbatim, the
+the embedded pinned template: the ten general-tier skills verbatim, the
 `.anthill/` placeholder tree (quote-blocks intact) with empty runtime dirs,
 `CLAUDE.template.md`, `tools/`, and `.gitignore`; then stamps
 `.anthill/framework.md` `synced-through` with the embedded ref + install date.

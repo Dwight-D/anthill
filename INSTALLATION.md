@@ -8,9 +8,9 @@ decide (budget ~15 minutes of decisions and some time to get familiar with the i
 ## What you are installing
 
 Anthill harnesses agents around a long-lived project: work intake and routing
-(backlog + workstreams), triage, autonomous dispatching, multi-tier
-orchestration (supervisor → dispatcher → workers), and reliable upward
-escalation. It is transported as **structured human language**: general-tier
+(backlog + workstreams), triage, autonomous dispatching, multi-agent
+orchestration (supervisor → workers), and decisions reported upward through
+the agent tree to the user. It is transported as **structured human language**: general-tier
 skills you copy verbatim, plus a `.anthill/` configuration directory you
 *derive* from the target environment. **Never port another project's
 bindings — derive your own;** the worked examples in this template's config
@@ -56,8 +56,8 @@ wins (samples are illustrative snapshots).
 Read [`README.md`](README.md) for the model, then skim each skill in
 `.claude/skills/`. You need the whole model before deriving config, because
 the pieces share concepts (evidence-based done, exclusive resources,
-never-auto types, the controllers-own-item-state rule, the lost-message
-invariant).
+never-auto types, the controllers-own-item-state rule, questions reported
+upward to the parent agent).
 
 ## Step 2 — Install the general-tier skills (verbatim)
 
@@ -65,7 +65,7 @@ invariant).
 > scaffolded, this copy is done and byte-identical; verify with
 > `anthill doctor` and move to Step 3. Do it by hand only on the manual path.
 
-Copy the thirteen skills from this template's `.claude/skills/` into the new
+Copy the ten skills from this template's `.claude/skills/` into the new
 project's skills directory:
 
 | Skill | Role |
@@ -75,16 +75,13 @@ project's skills directory:
 | `triage` | Dedup → route to workstream → classify per profile; proposes, never implements |
 | `submit` | Frictionless backlog intake (title + value); any mode, never triages or approves |
 | `dispatch` | Sender/handoff: claim → brief → spawn worker → verify delivered evidence → close |
-| `dispatch-loop` | Autonomous dispatcher tier (agent-only) |
 | `dispatch-receive` | Worker contract (agent-only; first line of dispatch worker briefs) |
 | `expedite` | User-invoked triage + fast-track lane |
-| `escalate` | Durable escalation records: raise / receive / answer / apply |
-| `wake-up` | Controller wake-up protocol; referenced by supervisor/dispatch-loop/escalate |
 | `rehydrate` | Supervisor session handoff: snapshot the task board to a durable file; a fresh session resumes via `supervisor` |
 | `delegate` | Hand one backlog item to the task loop (`anthill-claude:task-loop` workflow) and handle its outcome; requires the `anthill-claude` plugin |
 | `sync` | Advance the general tier to the CLI's embedded ref via `anthill sync`; reconcile conflicts |
 
-**All thirteen skills copy verbatim — no exceptions.** There is nothing to edit in a
+**All ten skills copy verbatim — no exceptions.** There is nothing to edit in a
 skill during install. The one thing the `autonomous` skill needs per project —
 its proceed-list and decisions-log path — lives in `.anthill/autonomy.md`, which
 the skill loads at invocation; you derive that file in Step 3 like any other
@@ -133,11 +130,8 @@ conversation with the user. Put these questions to them, in order:
 
 Runtime artifacts (`agenda.md`, `intake/`, the workstream dirs, `done/` /
 `discarded/` (created on first close), both
-`CHANGELOG.md`/`LOG.md`, `decisions.md`, the controller control flags
-`supervisor/control.md` + `dispatch/control.md`, and the dispatcher progress
-ledger `dispatch/ledger.md`) start empty or `run`; each seeds on first use —
-the agenda from the user's first briefing, a control flag when a tier is
-paused/stopped, the ledger when the dispatcher is handed a framed batch.
+`CHANGELOG.md`/`LOG.md`, `decisions.md`) start empty; each seeds on first
+use — the agenda from the user's first briefing.
 
 ## Step 4 — Always-on instruction file (user-owned)
 
@@ -163,8 +157,6 @@ pointer to `.anthill/backlog/`. Keep it small.
   `backlog/bindings.md`), which guard, stamp, and log every transition.
   Install the CLI before the first dispatch. Without it only intake works,
   convention-first: item files written into `intake/` per the schema.
-- **User-attention hook**: a harness hook surfacing the count of open
-  escalations addressed to `user` at session start.
 
 ## Step 6 — Verify the installation
 
@@ -182,15 +174,6 @@ pointer to `.anthill/backlog/`. Keep it small.
    (`status: validation`, `## Evidence` filled); the sender verifies that evidence
    against `## Acceptance` and runs `close --done`; the item sits in `done/`
    and the CHANGELOG has its line. `anthill backlog validate` is clean.
-3. **The escalation canary (mandatory).** The user approves a deliberately
-   unimplementable `auto` item; dispatch it. Pass criteria: the worker returns
-   an escalation record inline; the sender persists it to
-   `.anthill/escalations/` and blocks the item (`escalated: <file>` in its
-   `## Log`); the record reaches the user with the **Question verbatim**;
-   after the user writes `## Decision`, the next dispatch tick applies it back
-   to the item (`unblock`, or `unblock --release`). Harness message channels may flatten (a nested
-   agent's message may reach the user directly) — that is tolerated; the
-   record and sweeps are the reliable layer being tested.
 
 ## Ongoing discipline
 
