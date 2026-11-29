@@ -65,7 +65,7 @@ invariant).
 > scaffolded, this copy is done and byte-identical; verify with
 > `anthill doctor` and move to Step 3. Do it by hand only on the manual path.
 
-Copy the twelve skills from this template's `.claude/skills/` into the new
+Copy the thirteen skills from this template's `.claude/skills/` into the new
 project's skills directory:
 
 | Skill | Role |
@@ -81,9 +81,10 @@ project's skills directory:
 | `escalate` | Durable escalation records: raise / receive / answer / apply |
 | `wake-up` | Controller wake-up protocol; referenced by supervisor/dispatch-loop/escalate |
 | `rehydrate` | Supervisor session handoff: snapshot the task board to a durable file; a fresh session resumes via `supervisor` |
+| `delegate` | Hand one backlog item to the task loop (`anthill-claude:task-loop` workflow) and handle its outcome; requires the `anthill-claude` plugin |
 | `sync` | Advance the general tier to the CLI's embedded ref via `anthill sync`; reconcile conflicts |
 
-**All twelve skills copy verbatim — no exceptions.** There is nothing to edit in a
+**All thirteen skills copy verbatim — no exceptions.** There is nothing to edit in a
 skill during install. The one thing the `autonomous` skill needs per project —
 its proceed-list and decisions-log path — lives in `.anthill/autonomy.md`, which
 the skill loads at invocation; you derive that file in Step 3 like any other
@@ -108,19 +109,25 @@ conversation with the user. Put these questions to them, in order:
 3. **What headless verification exists?** It becomes the evidence
    requirements. If none exists, flag building some as the first `dev`
    workstream item. → `supervisor/bindings.md`, `workstreams.md`.
-4. **What change types does this domain have, and which are "permanent,
+4. **What task-loop bindings does the project need?** The `delegate` skill
+   and the task loop require the `anthill-claude` plugin (see *Optional:
+   Anthill Claude mod* below; the task loop needs a release that ships the
+   `task-loop` workflow). Derive `.anthill/task-loop/bindings.md`: the build
+   gate, the test compile gate, one recipe per test mode the project uses,
+   exclusive-resource leases, the branch and commit policy.
+5. **What change types does this domain have, and which are "permanent,
    cross-cutting, or taste-laden"?** The vocabulary becomes `change-types`;
    the taste-laden ones become the workstreams' **never-auto** types and the
    `never-auto-change-types` list (both in `workstreams.md` frontmatter) —
    they never take `disposition: auto`.
-5. **What is the worker-cap derivation, and the dispatch parallelism posture?**
+6. **What is the worker-cap derivation, and the dispatch parallelism posture?**
    Both fall out of the resource inventory. → `resources.md`.
-6. **What is the sweep order?** → `workstreams.md` frontmatter.
-7. **What is the item-key prefix?** 2–5 uppercase letters; every backlog
+7. **What is the sweep order?** → `workstreams.md` frontmatter.
+8. **What is the item-key prefix?** 2–5 uppercase letters; every backlog
    item is referred to as `<prefix>-<number>` (`ANT-74`). `anthill init`
    seeds it (`--key-prefix`, default from the root directory's name) →
    `workstreams.md` frontmatter `key-prefix`.
-8. **What may an autonomous worker do without asking?** The concrete
+9. **What may an autonomous worker do without asking?** The concrete
    proceed-list, in the project's real skills and commands — every entry a
    routine action the safety invariants do not gate. → `autonomy.md`.
 
