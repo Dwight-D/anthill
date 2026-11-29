@@ -18,9 +18,9 @@ editing rules (see below).
 
 Every part of Anthill is physically split into two tiers:
 
-1. **General tier — `.claude/skills/`.** Twelve orchestration skills (`supervisor`,
-   `autonomous`, `triage`, `submit`, `dispatch`, `dispatch-loop`,
-   `dispatch-receive`, `expedite`, `escalate`, `wake-up`, `rehydrate`, `sync`). Portable roles/flows/invariants. In a
+1. **General tier — `.claude/skills/`.** Ten orchestration skills (`supervisor`,
+   `autonomous`, `triage`, `submit`, `dispatch`, `dispatch-receive`,
+   `expedite`, `rehydrate`, `delegate`, `sync`). Portable roles/flows/invariants. In a
    *consumer* install these are copied **verbatim and never locally edited** —
    local divergence across installations is the exact failure mode the split
    prevents; upgrading = replacing skill files.
@@ -60,12 +60,15 @@ Because this is the upstream source, not a consumer:
 - **Backlog** (`triage`, `dispatch`, `expedite`) — frictionless intake (title +
   value), typed workstreams, one file per item, triage → dispatch pipeline.
   Submission is dumb; all judgment lives in triage.
-- **Dispatch loop** (`dispatch-loop`, `dispatch-receive`) — autonomous dispatcher
-  tier: select → hand off to fresh worker → verify evidence → record → recycle.
-- **Escalation** (`escalate`) — durable decision requests traveling up tiers
-  (worker → dispatcher → supervisor → user) and back down as state.
-- **Wake-up protocol** (`wake-up`) — the reliability contract every controller tier
-  runs on each wake-up: drain signals, sweep escalations, refresh before acting.
+- **Dispatch** (`dispatch`, `dispatch-receive`) — sender and worker sides of
+  handing one item to a fresh worker: claim → brief → spawn → verify evidence →
+  close.
+- **Task loop** (`delegate`) — hands one item to the `anthill-claude:task-loop`
+  workflow and handles its outcome.
+- **Questions travel up** — an agent that hits something beyond its authority
+  states the question, the options and its recommendation in its report to its
+  parent agent, which decides within its authority or reports it further up;
+  the top-level session asks the user.
 - **Rehydrate** (`rehydrate`) — supervisor session handoff: snapshot the harness
   task board and in-flight plans to durable files so a fresh session resumes the
   mission by invoking `supervisor`.
@@ -82,11 +85,11 @@ Because this is the upstream source, not a consumer:
   are a launcher concern (`tools/supervise.*`).
 - **Evidence-based done.** Every definition of done names the evidence to attach;
   controllers verify evidence, not assertions.
-- **State first, signal second.** Durable artifacts (task board, backlog items,
-  escalation records, agenda) carry every obligation; harness messages are
-  best-effort nudges. This "lost-message invariant" is why sweeps re-read state.
+- **Coordination through the harness.** Agents coordinate through the Claude
+  Code harness — task state, messages, and a subagent's final report. Durable
+  artifacts (backlog items, agenda, the repo) carry what must outlast a session.
 - **Controllers own item state.** Backlog state moves only through `anthill
-  backlog` verbs. Controllers (`dispatch`, `dispatch-loop`, `supervisor`, the
+  backlog` verbs. Controllers (`dispatch`, `delegate`, `supervisor`, the
   user) own `close`, `approve`, and `release`; a worker may only advance the
   item it holds — `claim` on pickup when its brief hands it an id, `deliver`,
   `block`.
@@ -123,5 +126,6 @@ Because this is the upstream source, not a consumer:
 - `.anthill/framework.md` — provenance and downstream sync procedure.
 - `.anthill/backlog/workstreams.md` + `bindings.md` — the backlog contract and
   per-item frontmatter schema.
-- `.anthill/escalations/README.md` — the escalation record schema.
+- `.anthill/escalations/README.md` — the home of the CLI's `anthill escalation`
+  records, which no framework skill reads or writes.
 - `tools/supervise.sh` / `.ps1` — the unattended-supervisor launcher pattern.

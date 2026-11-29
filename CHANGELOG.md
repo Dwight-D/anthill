@@ -7,6 +7,31 @@ binding — `anthill sync` automates the skill re-copy). Newest first.
 
 ## Unreleased
 
+- **Coordination through the harness; wake-up, dispatch-loop and escalate
+  removed.** Agents coordinate through the Claude Code harness itself (task
+  state, messages, a subagent's final report). The `wake-up` skill and its
+  control flags (`.anthill/dispatch/control.md`, `.anthill/supervisor/control.md`),
+  the `dispatch-loop` skill and its progress ledger
+  (`.anthill/dispatch/ledger.md`), and the `escalate` skill are gone. A
+  question beyond an agent's authority now travels in its report to its
+  parent agent (a dispatch worker returns `outcome: escalate` with the
+  question, options and recommendation inline); the parent decides within its
+  authority or reports it upward; the top-level session asks the user; a
+  waiting item is blocked with the question as reason. `.anthill/escalations/`
+  stays as the home of the CLI's `anthill escalation` records, which no
+  framework skill uses. The installation's escalation canary check is gone.
+  Changed: `dispatch`, `dispatch-receive`, `delegate`, `rehydrate`, `submit`,
+  `sync`, `supervisor` skills (the supervisor's first "Agenda" section is
+  dropped; its recycling paragraph moves to "Session recycling"),
+  `.anthill/README.md`, `.anthill/framework.md`, `.anthill/dispatch/README.md`,
+  `.anthill/escalations/README.md`, `backlog/bindings.md`,
+  `supervisor/brief-template.md`, the docs, the launchers.
+  - **Consumer action:** run `anthill sync`, then delete
+    `.claude/skills/wake-up/`, `.claude/skills/dispatch-loop/`,
+    `.claude/skills/escalate/`, `.anthill/dispatch/control.md` and
+    `.anthill/dispatch/ledger.md` (and `.anthill/supervisor/control.md` if
+    present) when sync leaves them.
+
 - **Supervisor task tracking, scratchpad, agenda.** The `supervisor` skill
   gains a "Task Tracking" section: substantial work (domain/logic changes,
   added or removed features, significant non-functional changes) is tracked
