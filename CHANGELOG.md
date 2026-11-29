@@ -7,6 +7,13 @@ binding — `anthill sync` automates the skill re-copy). Newest first.
 
 ## Unreleased
 
+- **Delegate skill documents `models` and `efforts`.** A new "Choosing
+  models" section lists each task-loop role's default model and shows how the
+  `models` / `efforts` launch arguments override a role for one run, with three
+  examples; the controller sets them only on the user's instruction or a
+  standing agenda preference.
+  - **Consumer action:** re-copy `.claude/skills/delegate/SKILL.md` verbatim
+    (or run `anthill sync`).
 - **Coordination through the harness; wake-up, dispatch-loop and escalate
   removed.** Agents coordinate through the Claude Code harness itself (task
   state, messages, a subagent's final report). The `wake-up` skill and its
