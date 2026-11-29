@@ -74,12 +74,12 @@ for that one run. Each is an object mapping a role name to a value (`efforts`
 values: `low`, `medium`, `high`, `xhigh`, `max`). An unknown role name or an
 empty value blocks the launch with `bad args`.
 
-- `preset: 'spec', models: { 'spec-writer': 'fable' }` — a different model
+- `preset: 'spec', models: { 'spec-writer': 'fable' }` â€” a different model
   writes the spec.
-- `preset: 'spec', models: { 'spec-writer': 'sonnet' }` — a cheaper spec
+- `preset: 'spec', models: { 'spec-writer': 'sonnet' }` â€” a cheaper spec
   writer.
 - `preset: 'build', models: { implementer: 'opus' }` with no spec slot
-  filled — the spec is brief, so the implementer does the design work and
+  filled â€” the spec is brief, so the implementer does the design work and
   runs on a stronger model.
 
 Set `models` or `efforts` only on the user's instruction or a standing
