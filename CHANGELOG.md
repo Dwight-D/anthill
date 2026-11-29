@@ -7,6 +7,33 @@ binding — `anthill sync` automates the skill re-copy). Newest first.
 
 ## Unreleased
 
+- **Task loop.** Backlog build work is carried by the task loop — the
+  `anthill-claude:task-loop` workflow, launched through the new `delegate`
+  skill — in which each step runs as a fresh single-role agent (explorer,
+  implementer, test-writer, test-runner) over a per-item work directory
+  `.anthill/backlog/work/<KEY>/`. Evidence is by role: the implementer's is
+  the build gate and an API summary; test evidence comes only from the
+  runner. Items gain an optional `stage` field; the CLI gains
+  `backlog stage`, `backlog attach` and `backlog work`; the backlog schema is
+  4. `anthill backlog claim` succeeds from any status and takes no `--force`.
+  The `supervisor` skill's delegation gate requires a `ROLE` line on every
+  Agent brief and rejects role-mixing briefs; spawning rules 4 and 5 route
+  item build work to `delegate`. New files: `.claude/skills/delegate/`,
+  `.anthill/task-loop/bindings.md`. Changed: `supervisor` and `dispatch`
+  skills, `supervisor/brief-template.md` (ROLE section),
+  `supervisor/bindings.md` (evidence by role), `backlog/bindings.md`
+  (`stage`, `attach`, `work`, work directory), `backlog/workstreams.md`
+  (`schema: 4`). Requires `anthill` CLI with backlog schema 4 and the
+  `anthill-claude` plugin 0.8.0 or later.
+  - **Consumer action:** upgrade the CLI, run `anthill backlog migrate`
+    (stamps `schema: 4`; do not run an older CLI's `migrate` on a migrated
+    tree — it would re-stamp `schema: 3`), run `anthill sync` (re-copies the
+    skills, creates `.anthill/task-loop/bindings.md` if absent), install or
+    update the `anthill-claude` plugin, derive
+    `.anthill/task-loop/bindings.md` with the user, add a `ROLE` section to
+    your brief template and re-derive the evidence block of
+    `.anthill/supervisor/bindings.md`.
+
 - **Item keys.** A backlog item is referred to by its **key** `PREFIX-N`
   (`ANT-74`): a 2–5-letter installation prefix (`key-prefix` in the
   `workstreams.md` frontmatter, seeded by `anthill init`) and a number the

@@ -80,6 +80,7 @@ Adopting Anthill ≈ *copy the skills, derive the config*. Upgrading it ≈
 | **Backlog** | `submit`, `triage`, `dispatch`, `expedite` | Frictionless work intake (a title + a value), typed **workstreams**, one-file-per-item, and a CLI-guarded lifecycle: new → triaged → in-progress → validation → done. Submission is dumb; all judgment lives in triage; the user approves; workers claim and deliver; controllers verify evidence and close. |
 | **Dispatch loop** | `dispatch-loop`, `dispatch-receive` | An autonomous dispatcher tier beneath the supervisor that works the ready queue: select → hand off to a fresh worker → verify evidence → record → recycle. |
 | **Escalation** | `escalate` | Durable decision requests that travel up the tiers (worker → dispatcher → supervisor → user) and back down as state — immune to signal loss. |
+| **Task loop** | `delegate` | Hands one backlog item to the `anthill-claude:task-loop` workflow — fresh single-role agents (explore, spec, implement, write-tests, run-tests) over a per-item work directory — and handles the outcome. Requires the `anthill-claude` plugin. |
 | **Wake-up protocol** | `wake-up` | The cross-cutting reliability contract every controller tier runs on every wake-up: drain signals, sweep escalations, refresh before acting. Encodes the lost-message invariant. |
 
 ## Core ideas that recur

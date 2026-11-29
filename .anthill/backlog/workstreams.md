@@ -1,5 +1,5 @@
 ---
-schema: 3
+schema: 4
 key-prefix: <PREFIX>   # 2-5 uppercase letters; anthill init fills it
 sweep-order: bugs, product, dev, process
 never-implicit:
