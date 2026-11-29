@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-11-17 (backlog-v2 phase 4b: plugin Now pane + item keys)
+Updated: 2026-11-29 (task loop released: plugin 0.9.0, CLI 0.3.3)
 
 > The supervisor's survival file: user intent ONLY — goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -14,6 +14,27 @@ Updated: 2026-11-17 (backlog-v2 phase 4b: plugin Now pane + item keys)
   Go companion CLI — schema owner and bootstrap surface, `go install`), and
   `anthill-claude/` (the per-user Claude Code plugin: mods and hooks).
 
+## Current theme (2026-11-29): task loop in daily use
+
+- Build work goes through the task loop: one backlog item per launch via
+  the `delegate` skill, the item as the worker contract, stage files in
+  the item's work directory. Contract:
+  `anthill-claude/docs/specs/spec-task-loop.md`. The supervisor launches,
+  verifies evidence and steers; it does not nudge stages.
+- Sequencing several items through the loop is a later phase, out of scope
+  for now.
+- Agents stay lean and capable: tool-scoped agent types, cheap high-utility
+  tools kept. The user's work is software engineering, fullstack and game
+  development; docs are markdown, mermaid, artifacts, rarely from
+  subagents. Keep it simple; optimise later.
+- Agent coordination relies on the Claude Code harness: agents report to
+  their parent, which propagates upward. Purpose-built CLI tooling comes
+  later only if that proves insufficient. The CLI keeps its escalation
+  commands, unused by the framework.
+- Backlog items reflect actual status and never enforce an order of steps.
+- Prefer PowerShell on Windows where possible; WSL is the user's unix
+  environment.
+
 ## Immediate next steps
 
 - User manual checks after this session: (a) plugin 0.4.0 — in a session
@@ -26,6 +47,13 @@ Updated: 2026-11-17 (backlog-v2 phase 4b: plugin Now pane + item keys)
   for it to be done.
 - Deferred by decision (K3–K5): escalations on the key sequence, pane
   controller verbs, prompt-side context injection (`¤74` shorthand).
+- Task-loop follow-ups wait for more dogfooding before refinement:
+  `ANT-23` (spec sync), `ANT-24` (`verify=none` readiness, Acceptance
+  verb), `ANT-25` (verify frontend-tester and sheets types),
+  `ANT-16`/`ANT-17` (sync conflict detection, retired skills).
+- User action: apply the session-default settings
+  (`disableClaudeAiConnectors`, `skillOverrides`) and switch off the
+  office/browser skills on the claude.ai side.
 - Awaiting triage: `ANT-6` (release-script push abort), `ANT-1`/`ANT-2`
   (doctor), `ANT-8` (validation instructions).
 

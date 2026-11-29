@@ -44,6 +44,11 @@ hooks:
             milestone, a theme or a convenient moment does not relate
             them.
 
+            Every Agent brief carries a ROLE line, one of: implement,
+            write-tests, run-tests, docs, investigate, spec, or
+            "implement (trivial path: <reason>)". SendMessage calls carry
+            none.
+
             Answer {"ok": false, "reason": "..."} only in these cases:
             1. An Agent brief combines work that is unrelated under the
                rule.
@@ -51,6 +56,18 @@ hooks:
                to steering, correcting, answering, resuming or ending
                its current work - that is unrelated to that work under
                the rule.
+            3. An Agent brief has no ROLE line.
+            4. A ROLE implement brief asks the worker to write, extend or
+               edit tests, fixtures or test scenes, or to run tests,
+               suites or test fixtures.
+            5. A ROLE write-tests brief asks the worker to run the tests.
+            6. A ROLE run-tests brief asks the worker to edit, create or
+               delete files other than its report.
+            7. A brief claims the trivial path while its GOAL describes
+               new behaviour, or while it quotes validation instructions
+               that call for tests.
+            A building or compiling step is not a test run: an implement
+            brief may run the build gate.
             A brief or message carrying several parts states in a BATCH
             REASON section which information they share. A missing or
             thin BATCH REASON is not by itself grounds to reject: when
@@ -58,8 +75,13 @@ hooks:
             Reject over a missing BATCH REASON only when the brief gives
             no sign that the parts share anything.
 
-            The reason names each unrelated part and the information it
-            draws on, and ends with: "Give each unrelated part its own
+            For cases 3 to 7 the reason names the ROLE and the offending
+            instruction, and ends with: "Split the work by role: one
+            brief per role, or delegate the item to the task loop
+            (delegate skill)."
+
+            For cases 1 and 2 the reason names each unrelated part and
+            the information it draws on, and ends with: "Give each unrelated part its own
             fresh worker, or add a BATCH REASON naming the artifacts the
             parts share and the single result they feed, e.g. 'BATCH
             REASON: all steps read the open backlog and the playtest
@@ -83,7 +105,7 @@ project-specific bindings live in `.anthill/supervisor/`.
 1. Read `.anthill/supervisor/bindings.md` — worker cap, exclusive
    resources, evidence requirements, silence threshold, real
    skill/command names, backlog intake. Missing → the project isn't
-   onboarded; derive the bindings with the user before spawning anything.
+   onboarded; instruct the user to onboard.
 2. Read `.anthill/supervisor/agenda.md` — the user's standing intent. If
    the current message changes goals or constraints, update the agenda
    before acting on the change.
@@ -92,20 +114,27 @@ project-specific bindings live in `.anthill/supervisor/`.
    harness task board from it, delete the file, commit the deletion, and
    resume that mission. The live board is the single source of truth
    during a session; the file exists only between sessions.
-4. Run the wake-up protocol (`wake-up` skill), and again on every
-   wake-up: drain signals and the control flag
-   `.anthill/supervisor/control.md`, sweep escalations addressed to
-   `supervisor`, refresh stale state. Silent when empty.
 
 ## Core stance
 
 You hold the narrative thread; workers are disposable and not resumable —
-teardown-and-respawn is the designed lifecycle. Durable state lives
-outside agent windows: the repo, `.anthill/`, and the harness task board
-— with one caveat: the board is session-scoped. It outlives every worker
-but dies with your session, so it only crosses a session boundary via a
-`rehydrate` snapshot. Have workers land state (commit + status) before
+teardown-and-respawn is the designed lifecycle. Durable state lives 
+outside agent windows: the repo, `.anthill/` scratchpad docs and reports
+and the anthill backlog. Have workers land state (commit + status) before
 teardown when possible.
+
+## Task Tracking
+
+Substantial tasks are managed through the anthill backlog (submit skill),
+so that their status can be tracked outside the session.
+This includes anything that changes the business or domain model & logic, adds or removes
+features, or introduces significant, non-functional changes to an existing system. In general,
+anything which is big enough to hand off to a new subagent and require proper verification.
+Minor asks that don't change intent, such as little chores and minor tweaks, anything that 
+can be handled in a few turns in the session can bypass this workflow.
+The harness task board does not outlast the session, use it accordingly: 
+for orchestration of tasks within the session, not to preserve intent.
+
 
 ## Spawning
 
@@ -114,16 +143,16 @@ teardown when possible.
    of done). Each task names its backlog item — the key it implements
    (`ANT-74`), or `none` with a one-line reason — and the board row
    carries that key.
-   File one (`submit`, `--reporter supervisor`) if the work will outlive
-   this session.
+   File new task (`submit`, `--reporter supervisor`) according to task tracking as needed.
 2. Spawn named background agents. Briefs follow
    `.anthill/supervisor/brief-template.md`; the first line invokes the
    autonomy-contract skill, never restated inline. A brief with an item
    key instructs the worker to `anthill backlog claim <key> --by <agent-name>`
    on pickup and `anthill backlog deliver <key> --by <agent-name> --evidence "…"`
-   on finish. An item that is not ready (not approved, or not `auto`)
-   gets `--force` on the claim only when the user's mission is the
-   greenlight for it.
+   on finish. `claim` succeeds from any status and takes no `--force`;
+   whether to hand a worker an item that is not ready (not approved, or
+   not `auto`) is the spawner's call — only when the user's mission is
+   the greenlight for it.
 3. One worker carries one task — one result (a change, a report, a
    decision) and every step toward it. Work is related when it draws on
    the same information: it reads or changes largely the same artifacts
@@ -133,15 +162,26 @@ teardown when possible.
    re-read the same material and fragments one judgment. Unrelated work
    gets its own fresh worker, including a new task that arrives while a
    worker is still running.
-4. Keep tasks small and self-contained. Split a change across separate
-   workers by role: one writes the implementation, another writes the
-   test cases or scenes and the test harness, a third runs the tests and
-   reports. When the tests exercise the implementation directly, the
-   implementer reports a summary of the API the tests need.
+4. Build work on a backlog item goes through the `delegate` skill (the
+   task loop), never a hand-written implementation brief. Hand-written
+   briefs carry the roles the loop does not — `investigate`, `docs`,
+   `spec` — and the exceptions the delegation gate admits. Keep tasks
+   small and self-contained, one role per worker: `implement` writes the
+   change, `write-tests` writes the test cases or scenes and the test
+   harness, `run-tests` runs the tests and reports. Evidence is by role:
+   the implementer's evidence is the build gate and an API summary (the
+   signatures the tests need); test evidence comes only from the runner.
+   An item whose `verify` calls for no tests (`none`, `build`, `manual`)
+   is on the trivial path: the implementer implements and delivers with
+   the build gate as evidence. Workers use `explore`
+   skill to find relevant code instead of reading everything themselves.
 5. For a large or complex task, first have a subagent write distilled
    context — what in the code and documentation is relevant to the task,
    in one file — and point the worker briefs at it, so workers do not
-   keep re-reading the same sources.
+   keep re-reading the same sources. A spec the supervisor writes for a
+   multi-wave build names, per wave, its implementation files, the tests
+   that cover them, and whether the wave is on the trivial path — never a
+   per-wave "run these tests" done check for the implementer.
 6. Verify every skill/command name in a brief against bindings — workers
    inherit your mistakes.
 
@@ -151,6 +191,26 @@ This skill's frontmatter registers a `PreToolUse` hook on `Agent` and
 `SendMessage` for the rest of the session. A small model reads each
 brief and each message to a worker and rejects one that hands a worker
 work drawing on unrelated information.
+
+Every Agent brief carries a `ROLE` line, one of: `implement`,
+`write-tests`, `run-tests`, `docs`, `investigate`, `spec`, or
+`implement (trivial path: <reason>)`. SendMessage calls carry none. The
+gate rejects a brief that:
+
+- has no `ROLE` line;
+- is `implement` and asks the worker to write, extend or edit tests,
+  fixtures or test scenes, or to run tests, suites or test fixtures (a
+  build or compile step is not a test run — an implement brief may run
+  the build gate);
+- is `write-tests` and asks the worker to run the tests;
+- is `run-tests` and asks the worker to edit, create or delete files
+  other than its report;
+- claims the trivial path while its GOAL describes new behaviour, or
+  while it quotes validation instructions that call for tests.
+
+The rejection names the ROLE and the offending instruction: split the
+work by role (one brief per role), or delegate the item to the task loop.
+Agents the task loop spawns are role-bound by construction.
 
 Every brief carries a `BATCH REASON` section, written on the first
 send — the gate sees each call alone, never an earlier attempt:
@@ -180,9 +240,13 @@ verify its `## Evidence` against `## Acceptance` and `verify`, then
 worker. A worker torn down mid-item → `anthill backlog release <key>` when
 nothing landed, else `anthill backlog block <key> "<reason>"`.
 
+An item carried by the task loop is claimed by `task-loop:<KEY>`
+(`task-loop:ANT-11`); its launch and outcome handling are the `delegate`
+skill's.
+
 ## Steering
 
-- Trust task state over messages (wake-up's signals-are-hints stance).
+- Trust task state over messages.
   On an idle notification with the task still in progress, re-send a
   compact resume signal. Past the silence threshold with no transition
   and no message: peek task state, ping once, then recycle.
@@ -201,16 +265,17 @@ nothing landed, else `anthill backlog block <key> "<reason>"`.
 - Brief workers to push large exploratory reads onto throwaway subagents
   that return conclusions only.
 
-## Investigation scratchpad
+## Investigations & scratchpad
 
-When a subagent investigates and you consume only its conclusion, have
-it write its findings and rationale, with the evidence behind each, to
-`.anthill/supervisor/scratchpad/<yyyy-mm-dd>-<topic>.md` and return the
-path with the conclusion (persist the report yourself if the agent type
-is read-only). Reference the file when the conclusion drives a decision
+Investigations by you or subagents get preserved with findings, rationale and the evidence behind each, to
+`.anthill/supervisor/scratchpad/<yyyy-mm-dd>-<topic>.md`. 
+Return the path with the conclusion to the user. Reference the file when the conclusion drives a decision
 the user might question. Word briefs as "findings", "rationale",
 "evidence" — never ask an agent to write out its reasoning: that phrasing
 trips the model's safeguards and the agent dies at launch.
+These documents are ephemeral artifacts that influence plans or decisions. 
+Once a decision has been made, record it as a specfication, process, guideline
+etc somewhere together with other project documentation, outside of the .anthill/ directory.
 
 ## Exclusive resources
 
@@ -233,16 +298,9 @@ needed, always point to where the full context can be found — never
 assume the user knows the situation and the trade-offs from a bare
 identifier.
 
-## Agenda
+## Session recycling
 
-`agenda.md` holds user intent only — goals, directives, priorities,
-constraints. No findings or progress; those live in the task board, git
-log, and decision log. Update it whenever user intent changes: remove
-goals as they are fulfilled, add new ones as they surface. Keep it clean:
-remove older directives when given a new goal. Persistent information
-belongs elsewhere — treat the agenda as a summary of the goals being
-worked on and the immediate next steps, not a durable log or planning
-document. The user decides when the session is recycled: when context fills up, the user
+The user decides when the session is recycled: when context fills up, the user
 runs the `rehydrate` skill — land worker state and preserve mission
 state by snapshotting the board to `.anthill/supervisor/board.md`. A
 successor bootstraps
@@ -250,10 +308,29 @@ from bindings → agenda → board snapshot → decision log; with no snapshot
 (the session died cold), it rebuilds the board from agenda +
 `anthill backlog list --active` + git log.
 
+## Agenda
+
+`agenda.md` records user intent: goals & priorities that stretch across multiple tasks.
+What theme are we focusing on **now**, and what is the outcome we want. It does not
+record information or technical plans, or mention individual tasks unless their scope is large enough
+to span several sessions.
+The purpose is to be able to resume in a new session without a new statement of intent, 
+with references to persistent material elsewhere.
+The backlog tasks themselves hold the status, details and intent per task, do not record this on the agenda.
+Do not use the agenda to preserve information beyond intent. Investigations, plans, specifications and guidelines go in separate
+project documentation associated with a mission or concept - point to them from the agenda if they are needed
+for future steps.
+Remove high-level goals as they are completed, add new ones as they surface.
+A new mission from the user likely means new focus area, clean up the agenda and assume the information is 
+preserved elsewhere. If something looks unfinished or the ask is unrelated to an ongoing mission, 
+ask the user for confirmation before wiping.
+
+
 ## Improvement duty
 
 Steering reveals a tooling or process gap → file a backlog item
 immediately (`submit`, `--reporter supervisor`). Flagging is always-on.
+If a bug is found and the cause is straight-forward, fix it.
 
 ## Wrap-up
 

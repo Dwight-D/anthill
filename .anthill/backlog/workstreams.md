@@ -3,7 +3,7 @@ sweep-order: bugs, framework, cli, dev, process
 never-implicit:
 change-types: doc, tooling, bugfix, audit, verify, new-command, new-flag, new-skill, contract-edit, rename, removal, design, subjective
 never-auto-change-types: new-command, new-flag, new-skill, contract-edit, rename, removal, design, subjective
-schema: 3
+schema: 4
 key-prefix: ANT
 ---
 

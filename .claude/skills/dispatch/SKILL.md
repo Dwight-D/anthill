@@ -4,8 +4,7 @@ description: Send ONE backlog item to a fresh worker and shepherd it to
   closure — claim, package a self-contained brief, spawn, verify the
   delivered evidence, close/reject/block/escalate. The sender side of
   dispatching; use when asked to dispatch/work an item, a workstream's next
-  item, or the fast-tracked batch. The worker side is dispatch-receive; the
-  autonomous queue-working tier is dispatch-loop.
+  item, or the fast-tracked batch. The worker side is dispatch-receive.
 ---
 
 # dispatch (sender / handoff)
@@ -17,14 +16,14 @@ invocation.
 Running dispatch **is** the authorization to implement what it selects;
 the backlog is otherwise propose-only. **You are the controller of the
 item**: you claim it, and you alone close, reject, block, release, and
-persist escalations. The worker may only advance the item it holds — it
+decide the questions the worker reports up. The worker may only advance the item it holds — it
 `deliver`s (and `block`s on a hard stop) its own item, nothing else.
 
 ## 1. Select
 
 - `dispatch <item>` — the named item; a human naming it is the greenlight
-  (overrides the readiness gate explicitly with `claim --force`, never
-  silently).
+  (the claim succeeds from any status; the override of the readiness
+  gate is stated in the brief, never silent).
 - `dispatch <workstream>` — the highest-ranked ready item there.
 - bare `dispatch` — the highest-ranked ready item in sweep order;
   never-implicit workstreams are skipped unless named.
@@ -44,7 +43,7 @@ Pick the worker's name first; the claim handle is
 `dispatcher:<worker-name>`. Claim atomically:
 
 - `anthill backlog claim --next --by dispatcher:<worker-name> [--workstream <ws>]`
-- `anthill backlog claim <key> --by dispatcher:<worker-name> [--force]`
+- `anthill backlog claim <key> --by dispatcher:<worker-name>`
 
 Conflict (exit 5) → another tier took it; skip to the next candidate. Then
 `anthill backlog show <key>` — its output goes into the brief.
@@ -62,8 +61,8 @@ Spawn a **fresh subagent** per item with a self-contained brief:
 - Territory: the item's footprint; co-tenancy/resource rules per
   `.anthill/resources.md` if other agents are live.
 - The report format: `outcome: delivered | blocked | escalate`, evidence,
-  decisions taken, proposed follow-ups, and for escalate the full record
-  body inline.
+  decisions taken, proposed follow-ups, and for escalate the question,
+  the options and the worker's recommendation inline.
 
 ## 4. Verify the delivery
 
@@ -85,9 +84,12 @@ and the workstream's evidence rules — **evidence, not assertions**. Re-run
   failure → `anthill backlog block <key> "<reason>"`.
 - **blocked** → the worker blocked it already, or
   `anthill backlog block <key> "<reason>"` from its report.
-- **escalate** → persist the returned record to `.anthill/escalations/`
-  per the `escalate` skill,
-  `anthill backlog block <key> "escalated: <file>"`, signal your parent tier.
+- **escalate** → the report carries a question beyond the worker's
+  authority. Decide it when it is within yours and send the worker on (or
+  re-dispatch with the answer in the brief). Otherwise
+  `anthill backlog block <key> "<the question>"` and report the question,
+  the options and your recommendation to your parent agent — or, in the
+  top-level session, ask the user.
 - **worker gone, nothing delivered** → `anthill backlog release <key>` (back
   to `triaged`) when no work landed; otherwise block with the reason.
 
@@ -100,5 +102,4 @@ fast-tracked sweep.
   are the sender.
 - Never-auto change types are never `auto`, so they reach here only by a
   human naming them, and still follow their route's own contract.
-- Classification belongs to `triage`; the queue-working tier is
-  `dispatch-loop`.
+- Classification belongs to `triage`.
