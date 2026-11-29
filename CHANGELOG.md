@@ -7,6 +7,19 @@ binding — `anthill sync` automates the skill re-copy). Newest first.
 
 ## Unreleased
 
+- **Supervisor task tracking, scratchpad, agenda.** The `supervisor` skill
+  gains a "Task Tracking" section: substantial work (domain/logic changes,
+  added or removed features, significant non-functional changes) is tracked
+  in the anthill backlog; the harness task board orchestrates within a
+  session only. "Investigations & scratchpad" preserves every investigation
+  to `.anthill/supervisor/scratchpad/` and moves settled decisions into
+  project documentation outside `.anthill/`. A second "Agenda" section
+  scopes `agenda.md` to cross-task user intent. On invocation, missing
+  bindings → instruct the user to onboard; the wake-up step is not part of
+  invocation. Workers use the `explore` skill for code discovery; a
+  straightforward bug found while steering is fixed.
+  - **Consumer action:** run `anthill sync` (re-copies `supervisor`).
+
 - **Task loop.** Backlog build work is carried by the task loop — the
   `anthill-claude:task-loop` workflow, launched through the new `delegate`
   skill — in which each step runs as a fresh single-role agent (explorer,
