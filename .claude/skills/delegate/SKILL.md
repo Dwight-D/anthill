@@ -90,9 +90,15 @@ preference recorded in the agenda; otherwise launch with the defaults.
 `placement` says where the run commits. The controller prepares it before
 launch, and the run only verifies it. Omitted, it means `{ mode: 'current' }`.
 
-- `current`: commit on the branch the item's repo has checked out.
-- `branch` `{ mode: 'branch', name }`: the controller creates and checks out
-  `name` in the item's repo before launch.
+- `current` `{ mode: 'current', checkout }`: commit on the branch the item's
+  repo has checked out.
+- `branch` `{ mode: 'branch', name, checkout }`: the controller creates and
+  checks out `name` in the item's repo before launch.
+
+In `current` and `branch` the controller sets `checkout` to the absolute
+directory of the item's repo (no `'`). Roles verify the branch with
+`git -C '<checkout>' branch --show-current`; without it they check the
+session's working directory, which can be another repo.
 - `worktree` `{ mode: 'worktree', name, path }`: the controller creates the git
   worktree with an absolute `path`
   (`git -C '<repo>' worktree add -b <name> '<path>' <base>`, without `-b` when
