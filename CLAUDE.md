@@ -44,9 +44,11 @@ self-escalate permissions; elevation is a launcher concern
 ## Improvement flagging is always-on
 
 Whenever you hit friction — a missing tool, a rough process, a recurring
-papercut — file it to the backlog immediately (`anthill backlog new`). A
-**title** + a **value** is the whole ask; triage decides the rest. Flagging is
-always-on in every mode; *implementing* is opt-in via `triage`/`dispatch`.
+papercut — file it to the backlog immediately (`anthill backlog new`). The
+ask is a **title**, a **value**, and a **description** of what you observed —
+what you were doing, what happened (exact command and output), what you
+expected, where — that a reader who never saw your session can act on;
+triage decides the rest. Flagging is always-on in every mode; *implementing* is opt-in via `triage`/`dispatch`.
 Friction with the framework's own mechanisms is a `framework` item — fixed at
 the source in `anthill-fw/`, never by patching a consumer skill copy.
 

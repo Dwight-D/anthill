@@ -70,9 +70,12 @@ peek task state, ping once, then recycle the worker.
 
 ## Backlog intake
 
-`anthill backlog new --title "…" --value "…" --reporter supervisor` — a title
-+ value is the whole ask (`status: new`, lands in
-`.anthill/backlog/intake/`); workers pass `--reporter worker`. Expedite runs
+`anthill backlog new --title "…" --value "…" --description "…"` (`status: new`,
+lands in `.anthill/backlog/intake/`). The description states what was
+observed — what the agent was doing, what happened, what it expected, where —
+for a reader who never saw the session; the CLI refuses an agent's filing
+without one. The CLI records the reporter: `supervisor` for this session once
+it ran `anthill session role supervisor`, `worker` for its subagents. Expedite runs
 only on the user's explicit instruction — never self-initiated.
 
 ## Backlog dispatch under co-tenancy

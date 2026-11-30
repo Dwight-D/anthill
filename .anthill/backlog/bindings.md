@@ -17,7 +17,9 @@ the installed release binary is, so a broken build cannot corrupt the queue.
 ## Commands
 
 ```
-anthill backlog new --title "…" --value "…" --reporter user|supervisor|worker [--summary "…"] [--source "…"] [--hint <ws>] [--priority …]
+anthill backlog new --title "…" --value "…" --description "…" | --description-file <path|-> [--summary "…"] [--source "…"] [--hint <ws>] [--priority …] [--reporter user|supervisor|worker]
+anthill backlog reporter <key> [--reporter …]   # re-resolve an untriaged item's reporter
+anthill session role [supervisor|worker|user] [--clear]   # mark this session's role; no argument prints the reporter a filing records
 anthill backlog show <id>
 anthill backlog list [--ready | --active | --untriaged | --all] [--status …] [--dispatch …] [--disposition …] [--reporter …] [--workstream …] [--sort rank|priority|age|updated|id] [--fields a,b,c]
 anthill backlog next [--workstream <ws>]
@@ -54,7 +56,7 @@ Escalation records: the `anthill escalation` verbs, per
 | `dispatch` | `proposed` · `approved` · `fast-tracked` (approved and pinned to the top of every queue) | user-gated verbs only |
 | `disposition` | `auto` · `design` · `interactive` · `open` | triage (user may override) |
 | `priority` | `high` · `normal` · `low` (default `normal`) | triage / user |
-| `reporter` | `user` · `supervisor` · `worker` | submitter |
+| `reporter` | `user` · `supervisor` · `worker` | CLI on `new`: a subagent's filing is `worker`, a session marked with `anthill session role supervisor` is `supervisor`, any other session is `user` (the tier comes from the anthill-claude plugin's hook; without it a filing from an agent session is `worker`); `--reporter` overrides |
 | `change-type` | vocabulary in `workstreams.md` frontmatter: doc · tooling · bugfix · audit · verify · new-command · new-flag · new-skill · contract-edit · rename · removal · design · subjective (out-of-vocabulary values warn) | triage |
 | `risk` | `additive` · `reversible` · `behavior-change` · `subjective` | triage |
 | `verify` | headless acceptance test, or `none` | triage / refined by worker |
@@ -68,8 +70,11 @@ Escalation records: the `anthill escalation` verbs, per
 `none`) and a change-type outside `never-auto-change-types`; `validate`
 reports anything else as a violation.
 
-Body sections, in order: `## Description` (the self-contained brief a cold
-worker implements from), `## Acceptance` (what done looks like, expanding
+Body sections, in order: `## Description` (on `new`, the submitter's report:
+what they were doing, what happened, what they expected, where — the CLI
+refuses an agent's `new` without it and `validate` warns
+`description-missing` on an untriaged item that lacks it; triage builds it
+out into the self-contained brief a cold worker implements from), `## Acceptance` (what done looks like, expanding
 `verify`), `## Triage` (triage's rationale and value verdict), `## Evidence`
 (appended by `deliver`), `## Log` (one line per transition, appended by the
 CLI).
