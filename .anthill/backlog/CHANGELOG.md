@@ -6,6 +6,13 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-11-30 ANT-47 — done: Now pane: NEEDS REVIEW section from 'backlog list --review'
+- 2026-11-30 ANT-49 — done: Task loop: a launch without a placement argument runs preflight with no placement flag, so the expected branch is empty and implement blocks
+- 2026-11-30 ANT-48 — done: spec-task-loop.md: header, sections 7.1 and 8, and F-TL-F01/F04 still describe the pre-item-plan state
+- 2026-11-30 ANT-45 — done: Item plan (framework): delegate and triage set plan fields; delegate launches with the start state
+- 2026-11-30 ANT-44 — done: Item plan (task loop): preflight from CLI state, plan stage after explore decides only undecided fields
+- 2026-11-30 ANT-46 — done: Review queue: one view of items waiting for a human
+- 2026-11-30 ANT-43 — done: Item plan (CLI): research/spec/test plan fields, plan verb, work --start preflight, schema 5
 - 2026-11-30 ANT-30 — done: delegate: preconditions, re-entry, follow-ups, escalate authority, placement, spec reading; bindings template Arguments/Preflight/Output + commit conventions/default placement; INSTALLATION smoke run; backlog README slug/moves; CHANGELOG; controller wording fixes; merged to anthill-fw main
 - 2026-11-30 ANT-38 — done: worktree placement (controller-created, path-bound block, prompt carries PLACEMENT/REPO/CHECKOUT/BRANCH/ROOT, --root on anthill calls); verification runs git -C <CHECKOUT> in all modes; delegate skill + template in anthill-fw; node 309/0 plugin 29/0; merged
 - 2026-11-30 ANT-29 — done: buildGate exit enforced with brokenTests -> test-writer; partial continuation (max 2) then blocked incomplete; spec core + per-wave layout with selective reading; node 288/0 plugin 29/0; merged

@@ -11,6 +11,7 @@ reporter: supervisor
 change-type: contract-edit
 risk: reversible
 verify: cd anthill-claude && node --test tests/
+research: .anthill/backlog/work/ANT-31/research.md
 created-at: "2026-11-30T08:58:03Z"
 triaged-at: "2026-11-30T08:59:06Z"
 claimed-at: "2026-11-30T09:33:57Z"
@@ -125,3 +126,4 @@ From tests.md:
 - 2026-11-30T09:43:38Z stage deliver by task-loop:ANT-38
 - 2026-11-30T09:43:38Z deliver by task-loop:ANT-38
 - 2026-11-30T09:43:52Z close --done by worker:89d60455: worktree placement (controller-created, path-bound block, prompt carries PLACEMENT/REPO/CHECKOUT/BRANCH/ROOT, --root on anthill calls); verification runs git -C <CHECKOUT> in all modes; delegate skill + template in anthill-fw; node 309/0 plugin 29/0; merged
+- 2026-11-30T15:38:51Z migrate schema 4 → 5 by anthill
