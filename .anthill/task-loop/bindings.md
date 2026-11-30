@@ -4,7 +4,7 @@
 > test-writer and test-runner roles (anthill-claude plugin). Derive every
 > value with the user. Delete this quote block once done.
 
-The CLI reads two things from this file: the `### <mode>` headings under
+Two things in this file are read by the CLI: the `### <mode>` headings under
 `## Test recipes` (which test modes are available) and every `Path-bound:`
 line (which gates and recipes are bound to a path or single instance, which
 blocks worktree placement). `Path-bound: none` means not bound.
