@@ -111,7 +111,12 @@ conversation with the user. Put these questions to them, in order:
    Anthill Claude mod* below; the task loop needs a release that ships the
    `task-loop` workflow). Derive `.anthill/task-loop/bindings.md`: the build
    gate, the test compile gate, one recipe per test mode the project uses,
-   exclusive-resource leases, the branch and commit policy.
+   exclusive-resource leases, the branch and commit policy. For each test
+   recipe fill `Arguments` (the exact name granularity the runner accepts),
+   `Preflight` (refresh, `test list` check) and `Output` (summary and failures
+   only). Finish with a one-time smoke run of each recipe against one existing
+   test, at the granularity the test-writer will use; fix the recipe until it
+   runs that single test.
 5. **What change types does this domain have, and which are "permanent,
    cross-cutting, or taste-laden"?** The vocabulary becomes `change-types`;
    the taste-laden ones become the workstreams' **never-auto** types and the

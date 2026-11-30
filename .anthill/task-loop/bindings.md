@@ -21,24 +21,35 @@ available: an item whose verify needs one is blocked at plan.
 
 ### unit
 Command: <e.g. go test ./... -run <pattern>>
-Arguments: <how the test writer names the cases to run>
+Arguments: <the exact name granularity the runner accepts, e.g. method names or fixture names>
+Preflight: <steps before a run, e.g. refresh/build the test project; check `test list` shows the case>
+Output: <what to capture: summary line and failures only>
 Path-bound: <none | the path or single instance it is bound to; blocks worktree placement>
 Lease: <none | resource name from .anthill/resources.md>
 
 ### http
 Setup: <start the server: command, readiness check>
 Command: <e.g. curl … | a scripted request file runner>
+Arguments: <the exact name granularity the runner accepts>
+Preflight: <steps before a run>
+Output: <summary + failures only>
 Teardown: <stop command>
 Path-bound: <none | the path or single instance it is bound to; blocks worktree placement>
 Lease: <…>
 
 ### unity-play
 Command: <e.g. nodev test playmode --filter <pattern>>
+Arguments: <the exact name granularity the runner accepts>
+Preflight: <steps before a run>
+Output: <summary + failures only>
 Lease: <Unity Editor — per .anthill/resources.md>
 Path-bound: <e.g. the Unity Editor of this project path>
 
 ### ui-flow
 Command: <e.g. playwright test <spec>>
+Arguments: <the exact name granularity the runner accepts>
+Preflight: <steps before a run>
+Output: <summary + failures only>
 Path-bound: <none | the path or single instance it is bound to; blocks worktree placement>
 Lease: <…>
 
@@ -48,8 +59,9 @@ release it when done; on one resource, stages run serially. A lease that
 cannot be taken within <N min> → the stage returns blocked (environment).
 
 ## Branch and commit policy
-<e.g. work branch task-loop-<KEY>, path-scoped commits tagged with the key,
-no push | commit to main>
+Commit conventions: <e.g. work branch task-loop-<KEY>, path-scoped commits
+tagged with the key, no push | commit to main>
+Default placement: <optional: current | branch | worktree>
 
 ## Evidence by role
 - Build gate — implementer. API summary — implementer.

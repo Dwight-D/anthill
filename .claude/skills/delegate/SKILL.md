@@ -34,8 +34,11 @@ over any held claim; it needs no `--force`. These checks are the controller's:
 - Ready, or the user's mission is the greenlight for it.
 - An item in `validation` is relaunched only after `close --reject`; one in
   `done` only on the user's word.
-- `.anthill/task-loop/bindings.md` exists and has a recipe for every tested
-  mode the item's `verify` names.
+- `.anthill/task-loop/bindings.md` exists, is filled (no template
+  placeholders or quote block left) and has a recipe for every tested mode the
+  item's `verify` names. A project without it derives it first, in the
+  task-loop bindings step of `INSTALLATION.md` (Step 3, derivation session); an
+  unfilled template stalls the first run.
 
 ## 2. Prepare the work directory
 
@@ -44,7 +47,10 @@ over any held claim; it needs no `--force`. These checks are the controller's:
   in the work directory.
 - An existing spec or investigation →
   `anthill backlog attach <KEY> spec|research|context <path>`.
-- A one-paragraph steer → write `instructions.md` in the work directory.
+- A one-paragraph steer → write `instructions.md` in the work directory;
+  every role reads it when its slot is filled.
+- A lean spec-writer reads project skills as documents: name each one to read
+  in `requirements.md` or `instructions.md`.
 
 ## 3. Choose a preset
 
@@ -54,6 +60,10 @@ over any held claim; it needs no `--force`. These checks are the controller's:
 | Requirements settled, design not | `spec` |
 | Open questions to discuss first | `research` |
 | The user asked for an unattended end-to-end run | `full` |
+
+The `spec` and `research` presets write only the work directory and switch no
+branch: they need no placement and may run beside a build run on the same
+repo.
 
 Gate overrides only when the user asked or granted it (e.g. `gates.spec:
 'agent'` on `build` to have a brief spec reviewed).
@@ -120,6 +130,18 @@ The loop never removes a worktree. On `blocked`, `escalate` or `review` the
 controller keeps the worktree and the branch, and relaunches with the same
 placement.
 
+## Choosing and preparing a placement
+
+Before a launch that reaches implement, choose the placement and prepare it:
+
+- `current`: confirm the item's repo has the intended branch checked out.
+- `branch`: create and check out `name` in the item's repo.
+- `worktree`: create the worktree as described above.
+
+The bindings' branch section may name a default placement; use it unless the
+user or the item says otherwise. After `close --done`, merge or switch back as
+the wrap-up in section 5 describes.
+
 ## 4. Launch
 
 Call the Workflow tool with name `anthill-claude:task-loop` and
@@ -175,12 +197,34 @@ outcome. Then:
   while it waits; on the answer apply it (write it to
   `instructions.md`, edit `spec.md`, clear slots as needed), relaunch.
 
+### Re-entry
+
+To redo a stage: `anthill backlog work <KEY> --clear <slot>` for each slot to
+redo, write the steer in `instructions.md` (every role reads it), then
+relaunch. This holds for every outcome, `blocked` included.
+
+### Follow-ups
+
+On any outcome, file each entry of the run's `followups` with
+`anthill backlog new` (title and value).
+
+### Escalate gates
+
+Routing, environment and classification questions (which branch, which
+resource, which path an item takes) are the controller's to answer. Product
+and design questions go up to the user.
+
+### Reading specs
+
+A spec has a core file plus per-wave sections. Review it headings first and
+read selectively; read a whole section only where the review needs it.
+
 ## 6. Never
 
 Hand-write an implementation brief for an item the loop can carry; edit
 `api.md`, `tests.md`, `test-report.md` or `evidence.md`; deliver on the
-loop's behalf (the run's `controllerCommands` carry the only deliver); relaunch past an escalate gate without the user's say-so or a
-recorded grant; remove a worktree with `--force` without inspecting it;
+loop's behalf (the run's `controllerCommands` carry the only deliver); relaunch past an escalate gate on a product or design question without the
+user's say-so or a recorded grant; remove a worktree with `--force` without inspecting it;
 delete a run's branch without the user's instruction covering it.
 
 ## Trivial path
