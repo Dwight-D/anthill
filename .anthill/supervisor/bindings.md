@@ -22,9 +22,9 @@ via the script.
 
 The inventory (each exclusive resource + its health states, remedies, leases)
 and the derived caps live in **`.anthill/resources.md`** — the one home for
-those facts. Current derivation: **team worker cap 2** (at most one live
-worker per checkout), dispatch parallelism **serial per repo, parallel across
-repos**. Caps count concurrent resource consumers, not agents.
+those facts: one live writer per working tree (main checkout or linked
+worktree), serial per tree. Caps count concurrent resource consumers, not
+agents.
 
 ## Evidence requirements
 
