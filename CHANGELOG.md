@@ -7,6 +7,16 @@ binding — `anthill sync` automates the skill re-copy). Newest first.
 
 ## Unreleased
 
+- **Supervisor picks lean agent types.** A new "Agent types" section maps
+  each brief `ROLE` to an `anthill-claude` worker type (`coder`, `thinker`,
+  `researcher`; discovery through `explore`), with `general-purpose` as the
+  fallback for briefs that need a tool no lean type has. Lean workers do not
+  spawn subagents or invoke skills, so the supervisor runs discovery before
+  the brief.
+  - **Consumer action:** re-copy `.claude/skills/supervisor/SKILL.md`
+    verbatim (`anthill sync`); install `anthill-claude` 0.10.0 or newer for
+    the worker types.
+
 - **Delegate skill documents `models` and `efforts`.** A new "Choosing
   models" section lists each task-loop role's default model and shows how the
   `models` / `efforts` launch arguments override a role for one run, with three
