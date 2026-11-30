@@ -6,11 +6,13 @@
 
 ## Build gate
 Command: <e.g. go build ./... && go vet ./...>
+Path-bound: <none | the path or single instance it is bound to; blocks worktree placement>
 Run by: the implementer, after every change, until exit 0. Evidence: command,
 exit code, last lines.
 
 ## Test compile gate
 Command: <e.g. go vet ./... ; dotnet build Tests.csproj>
+Path-bound: <none | the path or single instance it is bound to; blocks worktree placement>
 Run by: the test writer. Evidence: command, exit code.
 
 ## Test recipes
@@ -20,20 +22,24 @@ available: an item whose verify needs one is blocked at plan.
 ### unit
 Command: <e.g. go test ./... -run <pattern>>
 Arguments: <how the test writer names the cases to run>
+Path-bound: <none | the path or single instance it is bound to; blocks worktree placement>
 Lease: <none | resource name from .anthill/resources.md>
 
 ### http
 Setup: <start the server: command, readiness check>
 Command: <e.g. curl … | a scripted request file runner>
 Teardown: <stop command>
+Path-bound: <none | the path or single instance it is bound to; blocks worktree placement>
 Lease: <…>
 
 ### unity-play
 Command: <e.g. nodev test playmode --filter <pattern>>
 Lease: <Unity Editor — per .anthill/resources.md>
+Path-bound: <e.g. the Unity Editor of this project path>
 
 ### ui-flow
 Command: <e.g. playwright test <spec>>
+Path-bound: <none | the path or single instance it is bound to; blocks worktree placement>
 Lease: <…>
 
 ## Exclusive-resource leases

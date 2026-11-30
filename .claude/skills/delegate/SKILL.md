@@ -85,13 +85,43 @@ empty value blocks the launch with `bad args`.
 Set `models` or `efforts` only on the user's instruction or a standing
 preference recorded in the agenda; otherwise launch with the defaults.
 
+## Placement
+
+`placement` says where the run commits. The controller prepares it before
+launch, and the run only verifies it. Omitted, it means `{ mode: 'current' }`.
+
+- `current`: commit on the branch the item's repo has checked out.
+- `branch` `{ mode: 'branch', name }`: the controller creates and checks out
+  `name` in the item's repo before launch.
+- `worktree` `{ mode: 'worktree', name, path }`: the controller creates the git
+  worktree with an absolute `path`
+  (`git -C '<repo>' worktree add -b <name> '<path>' <base>`, without `-b` when
+  the branch exists; a worktree already listed at `path` on `<name>` is
+  reused; a `path` that exists on another branch is not launched). The default
+  path is `<ROOT>/.anthill/worktrees/<name>`, which `.anthill/worktrees/`
+  ignores.
+
+Worktree mode is for runs that reach implement (`build`, `full`, `until`
+implement or end) while another run works on the same repo. The `spec` and
+`research` presets stop before implement, ignore placement and need none.
+
+Worktree mode is not available when `.anthill/task-loop/bindings.md` marks the
+item's build gate, test compile gate or a needed recipe `Path-bound:`. The plan
+blocks with `worktree placement: …`; use `current` or `branch` instead. Leases
+in `.anthill/resources.md` apply in every placement.
+
+The loop never removes a worktree. On `blocked`, `escalate` or `review` the
+controller keeps the worktree and the branch, and relaunches with the same
+placement.
+
 ## 4. Launch
 
 Call the Workflow tool with name `anthill-claude:task-loop` and
-`args: { key, preset, …overrides }` as a JSON object. Record the run on the
-task board row with the key. One launch per item; several items may run
-concurrently only on separate checkouts or when their territories do not
-overlap (stages on one checkout share it).
+`args: { key, preset, placement, …overrides }` as a JSON object. Record the run
+on the task board row with the key. One launch per item. Concurrent build runs
+on one repo use one worktree each; other concurrent items need separate
+checkouts or territories that do not overlap (stages on one checkout share
+it).
 
 ## 5. Handle the outcome
 
@@ -108,7 +138,20 @@ outcome. Then:
   only the implementer produced does not close a tested item. Then
   `close --done`, or `close --reject "<what is missing>"`, clear the slots to
   redo (`anthill backlog work <KEY> --clear test-report` …), write the reason
-  into `instructions.md`, and relaunch `build`.
+  into `instructions.md`, and relaunch `build`. After `close --done`, wrap up
+  the placement:
+  - `current`: nothing to merge.
+  - `branch`: merge `name` in the main checkout, then switch the main checkout
+    back.
+  - `worktree`, in the main checkout (`REPO`): run
+    `git merge-base --is-ancestor main <name>`. Exit 0: merge. Otherwise merge
+    with `--no-commit`, re-run the build gate and the item's test recipe on the
+    merged result, and commit only when both pass; on a conflict or a failure,
+    `git merge --abort`, keep the worktree and report it. Then run
+    `git -C '<repo>' worktree remove '<path>'`, with `--force` only after
+    inspecting the leftover changes. Delete the branch (`git branch -d <name>`)
+    only when the user's instruction covers branch deletion.
+  - Abandoning a run removes its worktree by the same rules.
 - `review` — read `reviewFile`. Summarise it to the user with a
   recommendation, pointing at the file. Apply the user's changes to the file.
   Relaunch (typically `build` after a spec review, `spec` after a research
@@ -131,7 +174,8 @@ outcome. Then:
 Hand-write an implementation brief for an item the loop can carry; edit
 `api.md`, `tests.md`, `test-report.md` or `evidence.md`; deliver on the
 loop's behalf (the run's `controllerCommands` carry the only deliver); relaunch past an escalate gate without the user's say-so or a
-recorded grant.
+recorded grant; remove a worktree with `--force` without inspecting it;
+delete a run's branch without the user's instruction covering it.
 
 ## Trivial path
 

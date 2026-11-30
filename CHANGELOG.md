@@ -7,6 +7,7 @@ binding — `anthill sync` automates the skill re-copy). Newest first.
 
 ## Unreleased
 
+- **Task-loop worktree placement.** `delegate` gains a Placement section (`current`, `branch`, `worktree` `{ name, path }`, how the controller prepares each, the worktree default `<ROOT>/.anthill/worktrees/<name>`), a per-placement wrap-up after `close --done` (merge, re-run gate and recipe on the merged result when `main` is not an ancestor, `git worktree remove` without `--force` unless inspected) and two Never rules. The bindings template gains an optional `Path-bound:` line on the build gate, test compile gate and each recipe; a marked gate or recipe blocks worktree placement at plan. The template `.gitignore` ignores `.anthill/worktrees/`. Consumer action: re-copy `delegate` (`anthill sync`); add `.anthill/worktrees/` inside the installed `.gitignore`'s anthill scaffold block by hand; mark path-bound gates and recipes with `Path-bound:` in `.anthill/task-loop/bindings.md`.
 - **Task-loop delivery is a controller command.** `delegate` runs the deliver stage and `anthill backlog deliver` commands the run returns in `controllerCommands` before verifying evidence and closing; the run's agents write `evidence.md` and never deliver. Consumer action: re-copy `delegate` (`anthill sync`).
 - **Supervisor picks lean agent types.** A new "Agent types" section maps
   each brief `ROLE` to an `anthill-claude` worker type (`coder`, `thinker`,
