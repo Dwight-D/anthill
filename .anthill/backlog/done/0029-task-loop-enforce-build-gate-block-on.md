@@ -5,10 +5,10 @@ value: No silently partial implementations; later stages read smaller specs, cut
 workstream: framework
 status: done
 dispatch: approved
-disposition: auto
+disposition: interactive
 priority: normal
 reporter: supervisor
-change-type: behavior
+change-type: contract-edit
 risk: reversible
 verify: cd anthill-claude && node --test tests/
 source: battlehounds task-loop trial 2026-11-30

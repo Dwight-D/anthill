@@ -5,10 +5,10 @@ value: Runs commit where the project says, consistently; no checkout switching u
 workstream: framework
 status: done
 dispatch: approved
-disposition: auto
+disposition: interactive
 priority: high
 reporter: supervisor
-change-type: behavior
+change-type: contract-edit
 risk: reversible
 verify: cd anthill-claude && node --test tests/
 source: battlehounds task-loop trial 2026-11-30

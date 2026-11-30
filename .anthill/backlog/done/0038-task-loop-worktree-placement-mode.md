@@ -5,10 +5,10 @@ value: Build runs proceed in parallel without touching the main checkout
 workstream: framework
 status: done
 dispatch: approved
-disposition: auto
+disposition: interactive
 priority: low
 reporter: supervisor
-change-type: feature
+change-type: contract-edit
 risk: reversible
 verify: cd anthill-claude && node --test tests/
 created-at: "2026-11-30T08:58:03Z"

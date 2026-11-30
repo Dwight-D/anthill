@@ -8,7 +8,7 @@ dispatch: approved
 disposition: auto
 priority: normal
 reporter: supervisor
-change-type: feature
+change-type: tooling
 risk: reversible
 verify: cd anthill-cli && go test -count=1 ./...
 source: battlehounds task-loop trial 2026-11-30

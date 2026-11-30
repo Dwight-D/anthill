@@ -45,12 +45,12 @@ Updated: 2026-11-30 (mission: task-loop improvements from the battlehounds trial
 
 ## Immediate next steps
 
-- Task-loop improvements (ANT-27..39) are merged on main in all three repos,
-  unpushed and unreleased; release (plugin, CLI, `anthill sync`) awaits the
-  user's word. After the plugin release: re-derive `.anthill/resources.md`
-  caps for worktree placement.
-- Awaiting triage: `ANT-40` (acceptance-line coverage), `ANT-41` (which loop
-  script version a session runs), `ANT-26` (release.ps1 CRLF).
+- User action: update the plugin to 0.11.0 (`/plugin marketplace update
+  anthill-claude`, `/plugin update anthill-claude@anthill-claude`, restart).
+- Next candidate: `ANT-40` (acceptance-line coverage) — user interested.
+- Awaiting triage: `ANT-41` (which loop script version a session runs),
+  `ANT-26` (release.ps1 CRLF), `ANT-6` (release-script push abort — hit
+  again on CLI 0.4.0; the push succeeded, install finished by hand).
 
 - User manual checks after this session: (a) plugin 0.4.0 — in a session
   here at ≥144 columns, mention `ANT-5` in a prompt → chip; `/ant` → pane;

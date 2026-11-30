@@ -5,10 +5,10 @@ value: Controllers fill Acceptance before a delegate without hand-editing the it
 workstream: cli
 status: done
 dispatch: approved
-disposition: auto
+disposition: interactive
 priority: normal
 reporter: supervisor
-change-type: feature
+change-type: new-flag
 risk: reversible
 verify: cd anthill-cli && go test -count=1 ./...
 source: battlehounds task-loop trial 2026-11-30

@@ -8,7 +8,7 @@ dispatch: approved
 disposition: open
 priority: normal
 reporter: supervisor
-change-type: docs
+change-type: doc
 risk: reversible
 verify: none
 source: battlehounds task-loop trial 2026-11-30

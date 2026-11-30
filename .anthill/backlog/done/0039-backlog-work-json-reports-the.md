@@ -5,10 +5,10 @@ value: Task-loop roles running in a git worktree locate the work directory and r
 workstream: cli
 status: done
 dispatch: approved
-disposition: auto
+disposition: interactive
 priority: low
 reporter: supervisor
-change-type: feature
+change-type: new-flag
 risk: reversible
 verify: cd anthill-cli && go test -count=1 ./...
 created-at: "2026-11-30T09:05:13Z"

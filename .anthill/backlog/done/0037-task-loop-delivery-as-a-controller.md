@@ -5,10 +5,10 @@ value: No delivery the script disagrees with; removes deliver-only calls and the
 workstream: framework
 status: done
 dispatch: approved
-disposition: auto
+disposition: interactive
 priority: normal
 reporter: supervisor
-change-type: behavior
+change-type: contract-edit
 risk: reversible
 verify: cd anthill-claude && node --test tests/
 created-at: "2026-11-30T08:58:03Z"

@@ -50,17 +50,21 @@ loadable (`claude plugin validate .` passes).
 Caps count **concurrent resource consumers, not agents** — a serial controller
 plus its one live worker is one consumer.
 
-- **Team worker cap: 3** — at most **one live worker per checkout**.
-  Derivation: three independent exclusive resources allow one consumer each;
-  a shared working tree with no worktree isolation degrades beyond one
-  writer. In practice two live workers is the comfortable supervisor load;
-  use the third slot only for a short, self-contained plugin task.
-  Re-derive upward if git worktree isolation is adopted (each worker gets its
-  own tree → a checkout stops being exclusive).
-- **Dispatch parallelism: serial per repo, parallel across repos.**
-  Derivation: build/test evidence for an item collides only with edits in the
-  same working tree. Two items in the same repo dispatch strictly one at a
-  time (implement + verify to completion); a `cli`-repo item and an
-  `fw`-repo item may run concurrently. An item touching both repos was split
+- **Exclusive unit: one working tree.** Each main checkout and each linked
+  git worktree (task-loop `worktree` placement, default under
+  `.anthill/worktrees/<name>`) is its own exclusive resource: one live writer
+  per tree. No gate or recipe in these repos is path-bound (Go build/test,
+  `node --test`, `claude plugin validate/test` run in any tree), so worktrees
+  carry no extra lease.
+- **Team worker cap: 3 live writers** — one per working tree, at most 3 at a
+  time. Derivation: worktrees remove the per-checkout bound, so the cap is the
+  supervisor's review load, not the repos; two is the comfortable load, the
+  third slot for a short, self-contained task. Spec and research task-loop
+  runs touch only their work directory and do not count.
+- **Dispatch parallelism: serial per working tree.** Build/test evidence for
+  an item collides only with edits in the same tree. Two items in the same
+  repo run concurrently only when at least one runs in its own worktree;
+  otherwise strictly one at a time (implement + verify to completion). Items
+  in different repos may run concurrently. An item touching both repos was split
   at triage (see `workstreams.md`) and its halves are ordered
   framework-then-CLI, so the halves never run concurrently with each other.

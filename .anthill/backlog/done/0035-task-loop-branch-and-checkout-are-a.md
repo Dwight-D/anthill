@@ -5,10 +5,10 @@ value: The checkout's branch never changes unless the controller asked; worktree
 workstream: framework
 status: done
 dispatch: approved
-disposition: auto
+disposition: interactive
 priority: high
 reporter: supervisor
-change-type: behavior
+change-type: contract-edit
 risk: reversible
 verify: cd anthill-claude && node --test tests/
 created-at: "2026-11-30T08:44:45Z"

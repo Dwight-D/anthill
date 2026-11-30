@@ -5,10 +5,10 @@ value: Small items stop queuing behind long builds on one checkout
 workstream: framework
 status: done
 dispatch: approved
-disposition: design
+disposition: interactive
 priority: low
 reporter: supervisor
-change-type: research
+change-type: design
 risk: reversible
 verify: none
 source: battlehounds task-loop trial 2026-11-30
