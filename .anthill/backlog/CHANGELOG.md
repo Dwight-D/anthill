@@ -6,6 +6,19 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-11-30 ANT-30 — done: delegate: preconditions, re-entry, follow-ups, escalate authority, placement, spec reading; bindings template Arguments/Preflight/Output + commit conventions/default placement; INSTALLATION smoke run; backlog README slug/moves; CHANGELOG; controller wording fixes; merged to anthill-fw main
+- 2026-11-30 ANT-38 — done: worktree placement (controller-created, path-bound block, prompt carries PLACEMENT/REPO/CHECKOUT/BRANCH/ROOT, --root on anthill calls); verification runs git -C <CHECKOUT> in all modes; delegate skill + template in anthill-fw; node 309/0 plugin 29/0; merged
+- 2026-11-30 ANT-29 — done: buildGate exit enforced with brokenTests -> test-writer; partial continuation (max 2) then blocked incomplete; spec core + per-wave layout with selective reading; node 288/0 plugin 29/0; merged
+- 2026-11-30 ANT-37 — done: Script validates then emits stage+deliver as controllerCommands; agents write evidence.md only; deliver-only/DELIVER variants removed; delegate skill updated (anthill-fw 08617c7); node 268/0 plugin 29/0; committed on main (placement current)
+- 2026-11-30 ANT-35 — done: placement launch arg (current/branch; worktree rejected), roles verify and block on mismatch, ANT-27 switch-back removed, return reports placement; node 265/0 plugin 29/0; installation bindings updated by controller; merged
+- 2026-11-30 ANT-39 — done: work --json adds root and per-slot abs-path (existing relative path kept); spec + test; go tests pass; merged to anthill-cli main
+- 2026-11-30 ANT-36 — done: acceptanceChecks required in RUN_TESTS; runner evidence overwritten per return; regression test; node 252/0, plugin 29/0; merged to anthill-claude main
+- 2026-11-30 ANT-31 — done: research.md answers Q1-Q6 with evidence; recommendation accepted by the user and written into ANT-38 Acceptance; CLI follow-up filed
+- 2026-11-30 ANT-34 — done: Retitle no longer renames the item file; slug fixed at creation (spec updated); go tests pass; merged to anthill-cli main
+- 2026-11-30 ANT-28 — done: Every role reads instructions.md; CLASSIFY routing precedence + Arrange rule; misrouted reroute counts as a fix round; Result: error blocks without classify; no startAt. Verified: node 248/0, plugin 29/0 on merged branch. Returned acceptance list was stale (ANT-36).
+- 2026-11-30 ANT-33 — done: Enum errors name key, value and legal set (disposition, risk, priority, workstream, dispatch); change-type is free-form, so no legal set; go tests pass; merged to anthill-cli main
+- 2026-11-30 ANT-32 — done: backlog set --acceptance/--acceptance-file replace the Acceptance body; 453 go tests pass; merged to anthill-cli main
+- 2026-11-30 ANT-27 — done: Role contracts name no branch, follow bindings policy verbatim, return to base branch; node 239 + plugin 29 pass; merged to anthill-claude main
 - 2026-11-29 ANT-22 — done: Role contracts ban shell writes and require the work branch; return carries branch; 223 node + 29 plugin tests pass; merged to anthill-claude main
 - 2026-11-29 ANT-13 — done: Four loop agent types at 8.7-12.7k start cost (baseline 37.6k); two opt-in types unverified; user applies settings
 - 2026-11-29 ANT-11 — done: Task loop built, released and dogfooded on five items; follow-ups filed separately

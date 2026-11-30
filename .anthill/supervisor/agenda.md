@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-11-29 (task loop released: plugin 0.9.0, CLI 0.3.3)
+Updated: 2026-11-30 (mission: task-loop improvements from the battlehounds trial)
 
 > The supervisor's survival file: user intent ONLY — goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -35,7 +35,22 @@ Updated: 2026-11-29 (task loop released: plugin 0.9.0, CLI 0.3.3)
 - Prefer PowerShell on Windows where possible; WSL is the user's unix
   environment.
 
+## Directives on the task loop (2026-11-30)
+
+- Feedback reports are taken at face value for problems, never for
+  solutions: the fix is reasoned out independently.
+- Where a run commits (current branch, work branch in the main checkout,
+  or a worktree) is a placement the controller decides and prepares before
+  launch; the checkout never changes branch unexpectedly.
+
 ## Immediate next steps
+
+- Task-loop improvements (ANT-27..39) are merged on main in all three repos,
+  unpushed and unreleased; release (plugin, CLI, `anthill sync`) awaits the
+  user's word. After the plugin release: re-derive `.anthill/resources.md`
+  caps for worktree placement.
+- Awaiting triage: `ANT-40` (acceptance-line coverage), `ANT-41` (which loop
+  script version a session runs), `ANT-26` (release.ps1 CRLF).
 
 - User manual checks after this session: (a) plugin 0.4.0 — in a session
   here at ≥144 columns, mention `ANT-5` in a prompt → chip; `/ant` → pane;

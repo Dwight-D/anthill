@@ -43,10 +43,12 @@ stages on one checkout run serially. A lease that cannot be taken within
 10 min → the stage returns blocked (environment).
 
 ## Branch and commit policy
-Work branch `task-loop-<KEY>` in the item's repo, created from `main` and
-checked out before the first change.
-Path-scoped commits prefixed `<KEY>:`. No push, no merge: the controller
-merges after closing the item. Keep each file's existing line endings.
+Commit conventions: path-scoped commits prefixed `<KEY>:`; keep each file's
+existing line endings; no push, no merge (the controller merges after
+closing the item).
+Default placement: `branch` named `task-loop-<KEY>` in the item's repo,
+created from `main` by the controller before launch. Roles never switch
+branches; they verify the placement given in their prompt.
 
 ## Evidence by role
 - Build gate — implementer. API summary — implementer.
