@@ -77,7 +77,7 @@ Adopting Anthill ≈ *copy the skills, derive the config*. Upgrading it ≈
 |---|---|---|
 | **Supervisor** | `supervisor` | User → supervisor → workers orchestration. The supervisor holds the narrative thread; workers are disposable executors over durable external state (task board, repo, `.anthill/`). |
 | **Autonomy contract** | `autonomous` | The opt-in contract a worker brief invokes on line one: what to proceed on freely, what to log-and-continue, what to stop and ask. |
-| **Backlog** | `submit`, `triage`, `dispatch`, `expedite` | Frictionless work intake (a title + a value), typed **workstreams**, one-file-per-item, and a CLI-guarded lifecycle: new → triaged → in-progress → validation → done. Submission is dumb; all judgment lives in triage; the user approves; workers claim and deliver; controllers verify evidence and close. |
+| **Backlog** | `submit`, `triage`, `dispatch`, `expedite` | Work intake (a title, a value and a description of what was observed), typed **workstreams**, one-file-per-item, and a CLI-guarded lifecycle: new → triaged → in-progress → validation → done. Submission carries facts; all judgment lives in triage; the user approves; workers claim and deliver; controllers verify evidence and close. |
 | **Dispatch** | `dispatch`, `dispatch-receive` | Sends one ready item to a fresh worker under the worker contract: claim → brief → spawn → verify evidence → close. A worker reports a question beyond its authority to its sender in its final report. |
 | **Task loop** | `delegate` | Hands one backlog item to the `anthill-claude:task-loop` workflow — fresh single-role agents (explore, spec, implement, write-tests, run-tests) over a per-item work directory — and handles the outcome. Requires the `anthill-claude` plugin. |
 

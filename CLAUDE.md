@@ -57,9 +57,10 @@ Because this is the upstream source, not a consumer:
   state.
 - **Autonomy contract** (`autonomous`) — the opt-in contract a worker brief invokes
   on line one: proceed-freely / log-and-continue / stop-and-ask.
-- **Backlog** (`triage`, `dispatch`, `expedite`) — frictionless intake (title +
-  value), typed workstreams, one file per item, triage → dispatch pipeline.
-  Submission is dumb; all judgment lives in triage.
+- **Backlog** (`submit`, `triage`, `dispatch`, `expedite`) — intake of a title,
+  a value and a description of what was observed; typed workstreams, one file
+  per item, triage → dispatch pipeline. Submission carries facts; all judgment
+  lives in triage.
 - **Dispatch** (`dispatch`, `dispatch-receive`) — sender and worker sides of
   handing one item to a fresh worker: claim → brief → spawn → verify evidence →
   close.

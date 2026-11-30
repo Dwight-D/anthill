@@ -73,7 +73,7 @@ project's skills directory:
 | `supervisor` | Orchestration tier contract (opt-in, never ambient) |
 | `autonomous` | The autonomy contract worker briefs invoke on line one |
 | `triage` | Dedup → route to workstream → classify per profile; proposes, never implements |
-| `submit` | Frictionless backlog intake (title + value); any mode, never triages or approves |
+| `submit` | Backlog intake (title, value, and a description of what was observed); any mode, never triages or approves |
 | `dispatch` | Sender/handoff: claim → brief → spawn worker → verify delivered evidence → close |
 | `dispatch-receive` | Worker contract (agent-only; first line of dispatch worker briefs) |
 | `expedite` | User-invoked triage + fast-track lane |
@@ -146,7 +146,7 @@ point — help the user author the minimal Anthill-relevant set: **safety
 invariants** (destructive-action ask-firsts, config-file ownership, anything
 irreversible in this domain), the rule that **elevated modes are entered only
 via skills, never ambient**, the **always-on improvement-flagging directive**
-(submit friction to the backlog — a title + value is enough), and a scope
+(submit friction to the backlog — a title, a value and a description of what was observed), and a scope
 pointer to `.anthill/backlog/`. Keep it small.
 
 ## Step 5 — Optional hardening
@@ -169,7 +169,7 @@ pointer to `.anthill/backlog/`. Keep it small.
    + agenda and, on a fresh install, correctly identify anything missing
    rather than proceeding.
 2. **Intake → triage → dispatch round trip.** Submit a trivial real
-   improvement (`submit`: title + value) — it lands in `intake/` as
+   improvement (`submit`: title, value, description) — it lands in `intake/` as
    `status: new`. Triage it: body sections written, routed, classified per
    profile, `disposition: auto` with a real `verify` → `status: triaged`.
    The CLI prints the item's key (`created ANT-1`). The user approves it
