@@ -216,7 +216,7 @@ and design questions go up to the user.
 
 ### Reading specs
 
-A spec has a core file plus per-wave sections. Review it headings first and
+A full spec is a short core followed by one section per wave. Review it headings first and
 read selectively; read a whole section only where the review needs it.
 
 ## 6. Never
