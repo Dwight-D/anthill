@@ -7,6 +7,7 @@ binding — `anthill sync` automates the skill re-copy). Newest first.
 
 ## Unreleased
 
+- **Task-loop delivery is a controller command.** `delegate` runs the deliver stage and `anthill backlog deliver` commands the run returns in `controllerCommands` before verifying evidence and closing; the run's agents write `evidence.md` and never deliver. Consumer action: re-copy `delegate` (`anthill sync`).
 - **Supervisor picks lean agent types.** A new "Agent types" section maps
   each brief `ROLE` to an `anthill-claude` worker type (`coder`, `thinker`,
   `researcher`; discovery through `explore`), with `general-purpose` as the

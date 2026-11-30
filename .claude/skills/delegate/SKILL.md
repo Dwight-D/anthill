@@ -97,9 +97,12 @@ overlap (stages on one checkout share it).
 
 One completion notification arrives per run. First run every argv in
 `controllerCommands`, in order (they record the block, review or escalated
-stage the run ended on); then:
+stage the run ended on, or, for `delivered`, the `deliver` stage and the
+`anthill backlog deliver` call carrying the run's `evidence.md`); a deliver
+command that fails leaves the item un-delivered: diagnose it like a `blocked`
+outcome. Then:
 
-- `delivered` — `anthill backlog show <KEY>`; verify `## Evidence` against
+- `delivered` — the deliver commands have run; `anthill backlog show <KEY>`; verify `## Evidence` against
   `## Acceptance` and `verify`. On the tested path the evidence contains the
   test-runner's `Test results` section with `Result: pass`; evidence that
   only the implementer produced does not close a tested item. Then
@@ -127,12 +130,14 @@ stage the run ended on); then:
 
 Hand-write an implementation brief for an item the loop can carry; edit
 `api.md`, `tests.md`, `test-report.md` or `evidence.md`; deliver on the
-loop's behalf; relaunch past an escalate gate without the user's say-so or a
+loop's behalf (the run's `controllerCommands` carry the only deliver); relaunch past an escalate gate without the user's say-so or a
 recorded grant.
 
 ## Trivial path
 
 An item whose `verify` calls for no tests (`none`, `build`, `manual`) is
-implemented and delivered by the implementer with the build gate as evidence.
+implemented by the implementer, who supplies `evidence.md` (the build gate and
+the acceptance checks); the run's deliver command, run by the controller,
+delivers it.
 The controller does not waive testing for an item whose `verify` calls for
 tests, and no launch argument can.
