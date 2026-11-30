@@ -184,8 +184,10 @@ share it).
 | `research` | `research` | `escalate` / `escalate` |
 | `full` | `end` | `agent` / `agent` |
 
-- Set `until` or `gates` only when the user asked or granted it (e.g.
-  `gates.spec: 'agent'` to have a brief spec reviewed).
+- Choose `until` (or the preset) by how far the item should go before a
+  person looks at it: `research` or `spec` to stop for a review of that
+  document, `end` to build. Set `gates` only when the user asked or granted
+  it (e.g. `gates.spec: 'agent'` to have a brief spec reviewed).
 - When the lead decides `research: needed` in the run and the launch names no
   `gates.research` value (a preset's default does not count), the run stops
   at research review after the researcher. A launch that names
