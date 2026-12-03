@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-11-30 (mission: task-loop improvements from the battlehounds trial)
+Updated: 2026-12-03 (battlehounds loop feedback shipped: CLI 0.7.0, plugin 0.14.0)
 
 > The supervisor's survival file: user intent ONLY — goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -45,8 +45,13 @@ Updated: 2026-11-30 (mission: task-loop improvements from the battlehounds trial
 
 ## Immediate next steps
 
-- User action: update the plugin to 0.11.0 (`/plugin marketplace update
+- User action: update the plugin to 0.14.0 (`/plugin marketplace update
   anthill-claude`, `/plugin update anthill-claude@anthill-claude`, restart).
+- Battlehounds backlog fails `anthill backlog validate` (109 legacy
+  violations: old items without a description or triaged fields) — cleanup
+  awaits the user's call.
+- Awaiting triage: `ANT-55` (plugin tests pin changelog entries to
+  Unreleased).
 - Next candidate: `ANT-40` (acceptance-line coverage) — user interested.
 - Awaiting triage: `ANT-41` (which loop script version a session runs),
   `ANT-26` (release.ps1 CRLF), `ANT-6` (release-script push abort — hit
