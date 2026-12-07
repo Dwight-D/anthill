@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-07 ANT-57 — done: Released in CLI 0.8.0 / plugin 0.15.0; battlehounds synced
 - 2026-12-03 ANT-40 — done: per-line CHECK (passed/failed/pending, owner, reason, cases), tags force pending, coverage vs acceptanceLines, evidence line counts; contracts, spec F-TL-D06, CHANGELOG; 346/346 node tests on merged main; absorbs BH-190/202
 - 2026-12-03 ANT-54 — done: tags and pending handling in delegate (planning + delivered), triage, expedite, backlog README/bindings, CHANGELOG; reviewed diff against all 5 acceptance lines; merged anthill-fw main
 - 2026-12-03 ANT-53 — done: work --json / --start --json carry acceptanceLines (list items, continuation fold, CRLF, empty []); go build/test exit 0 on merged main 2791363
