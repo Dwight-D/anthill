@@ -12,8 +12,9 @@
 # later; it does not wait in a loop and does not report the wait.
 # A lock older than ANTHILL_LOCK_STALE_MIN minutes (default 30) is stale (its
 # holder stopped without releasing): claim takes it over and says so.
-# Locks live in .anthill/locks/ (git-ignored), one directory per file; mkdir
-# makes the claim atomic. <file> is a path relative to the project root, or an
+# Locks live in .anthill/locks/ (created on the first claim with a .gitignore
+# that keeps them out of git), one directory per file; mkdir makes the claim
+# atomic. <file> is a path relative to the project root, or an
 # absolute path inside it.
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 3
 cd "$root" || exit 3
@@ -29,7 +30,10 @@ age_min() { echo $(( ( $(date +%s) - $(stat -c %Y "$1") ) / 60 )); }
 case "$1" in
   claim)
     [ -n "$2" ] && [ -n "$3" ] || { echo "usage: filelock.sh claim <file> <worker>" >&2; exit 3; }
-    mkdir -p $dir; l=$dir/$(key "$2")
+    mkdir -p $dir; [ -f $dir/.gitignore ] || printf '*
+!.gitignore
+' > $dir/.gitignore
+    l=$dir/$(key "$2")
     if mkdir "$l" 2>/dev/null; then echo "$3" > "$l/holder"; echo "claimed: $2 by $3"; exit 0; fi
     h=$(cat "$l/holder" 2>/dev/null)
     if [ "$h" = "$3" ]; then touch "$l"; echo "claimed: $2 by $3 (already yours)"; exit 0; fi
