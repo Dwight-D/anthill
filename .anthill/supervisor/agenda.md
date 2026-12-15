@@ -14,7 +14,39 @@ Updated: 2026-12-03 (battlehounds loop feedback shipped: CLI 0.7.0, plugin 0.14.
   Go companion CLI — schema owner and bootstrap surface, `go install`), and
   `anthill-claude/` (the per-user Claude Code plugin: mods and hooks).
 
-## Current theme (2026-11-29): task loop in daily use
+## Current theme (2026-12-15): anthill-factory
+
+- Build an automated software factory in `anthill-factory/` (Node.js +
+  TypeScript). Slack is the primary interface: the bot acts only when
+  pinged, reads that thread, and identifies tasks in it.
+- A harness with a predetermined, feed-forward sequence of steps — never a
+  free-running agent: classify by a simple taxonomy and file a task → judge
+  whether it is implementable autonomously as written → implement and open
+  a PR → post the PR link in the originating thread. Every step has an
+  abort escape hatch: the agent reports the problem, the harness runs its
+  exit routine and posts the reason to Slack.
+- Four endings: nothing to act on; task filed but not autonomously
+  implementable; PR opened and linked; aborted by the agent.
+- Start very simple, with simple self-contained changes to an existing
+  system; ambition grows with sophistication.
+- The factory has its own slim task model in markdown files (id, title,
+  type, status, auto, project, source; Description / Acceptance / Evidence /
+  Log). Slimming the Anthill backlog model toward the same core is deferred
+  until the factory has run for a while; it is a schema change and needs
+  the user's approval.
+- Verification is the centre of interest: criteria before code, harness-run
+  gates, red/green proof, an independent reviewer, a human on the PR.
+- Contract and design: `anthill-factory/FACTORY_SPEC.md` (its own git repo,
+  ignored by this one). Setup and commands: `anthill-factory/README.md`.
+- Dogfooding target is spark (`Dwight-D/spark`), run from WSL
+  (`~/code/anthill-factory`) because spark's tests only pass on Linux. The
+  main target later is a project called "portal" (Slack channel reserved in
+  `factory.yml`, project config not written yet).
+- Planned steps, in the user's order of interest: alternatives (options or
+  HTML mockups, UX is make-or-break), plan sign-off for non-routine work
+  only, a change-summary companion document for reviewers (spec §10).
+
+## Earlier theme (2026-11-29): task loop in daily use
 
 - Build work goes through the task loop: one backlog item per launch via
   the `delegate` skill, the item as the worker contract, stage files in
