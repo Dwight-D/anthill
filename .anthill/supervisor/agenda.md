@@ -52,6 +52,16 @@ Updated: 2026-12-03 (battlehounds loop feedback shipped: CLI 0.7.0, plugin 0.14.
   user spins an instance up temporarily on whatever machine they are on)
   that detects a new version on the remote, lets running work finish,
   updates, and restarts. Contract: `anthill-factory/WATCH_SPEC.md`.
+- Now (2026-12-16, active): per-task route decided by `judge` (plan
+  fields), `sketch` step (agent picks the format; HTML/SVG rendered to
+  pictures posted in the thread, pinging the requester), general-purpose
+  `sign-off` step (anyone in the thread; go / option N / feedback →
+  another round / no-go), results carried forward as task work-directory
+  slots and attachments shaped like Anthill's, so the two models converge.
+  Contract: `anthill-factory/FACTORY_SPEC.md` §4.5. Built and tested
+  locally; awaiting the user's go to push (a push updates running factory
+  instances via watch), the Slack `files:write` scope + reinstall, WSL
+  `sudo npx playwright install-deps chromium`, and a first live run.
 - Still open from before, in the user's order: review the spark PR; first
   live Slack run; finish the blocked flaky-test task (`retry FAC-3`);
   onboard portal (`projects/portal.yml`); then the planned steps of spec
