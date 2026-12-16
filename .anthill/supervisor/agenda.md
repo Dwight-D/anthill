@@ -1,8 +1,8 @@
-# Agenda
+﻿# Agenda
 
 Updated: 2026-12-03 (battlehounds loop feedback shipped: CLI 0.7.0, plugin 0.14.0)
 
-> The supervisor's survival file: user intent ONLY — goals, directives,
+> The supervisor's survival file: user intent ONLY â€” goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
 > reasoning (recreate those from the task board, git log, and decision log).
 > Update it whenever user intent changes, before acting on the change.
@@ -10,8 +10,8 @@ Updated: 2026-12-03 (battlehounds loop feedback shipped: CLI 0.7.0, plugin 0.14.
 ## Standing goals
 
 - Develop **Anthill itself**, across its three repos: `anthill-fw/` (the
-  portable framework — skills, templates, adoption docs), `anthill-cli/` (the
-  Go companion CLI — schema owner and bootstrap surface, `go install`), and
+  portable framework â€” skills, templates, adoption docs), `anthill-cli/` (the
+  Go companion CLI â€” schema owner and bootstrap surface, `go install`), and
   `anthill-claude/` (the per-user Claude Code plugin: mods and hooks).
 
 ## Current theme (2026-12-15): anthill-factory
@@ -19,10 +19,10 @@ Updated: 2026-12-03 (battlehounds loop feedback shipped: CLI 0.7.0, plugin 0.14.
 - Build an automated software factory in `anthill-factory/` (Node.js +
   TypeScript). Slack is the primary interface: the bot acts only when
   pinged, reads that thread, and identifies tasks in it.
-- A harness with a predetermined, feed-forward sequence of steps — never a
-  free-running agent: classify by a simple taxonomy and file a task → judge
-  whether it is implementable autonomously as written → implement and open
-  a PR → post the PR link in the originating thread. Every step has an
+- A harness with a predetermined, feed-forward sequence of steps â€” never a
+  free-running agent: classify by a simple taxonomy and file a task â†’ judge
+  whether it is implementable autonomously as written â†’ implement and open
+  a PR â†’ post the PR link in the originating thread. Every step has an
   abort escape hatch: the agent reports the problem, the harness runs its
   exit routine and posts the reason to Slack.
 - Four endings: nothing to act on; task filed but not autonomously
@@ -44,18 +44,18 @@ Updated: 2026-12-03 (battlehounds loop feedback shipped: CLI 0.7.0, plugin 0.14.
   `factory.yml`, project config not written yet).
 - Planned steps, in the user's order of interest: alternatives (options or
   HTML mockups, UX is make-or-break), plan sign-off for non-routine work
-  only, a change-summary companion document for reviewers (spec §10).
+  only, a change-summary companion document for reviewers (spec Â§10).
 
 - Now (2026-12-16): the factory modifies itself. Onboard `anthill-factory`
   as a factory project (Slack channel `C0CSXFQ7BPG`), and run the factory
-  under a start/stop script (no service installers, cron or OS setup — the
+  under a start/stop script (no service installers, cron or OS setup â€” the
   user spins an instance up temporarily on whatever machine they are on)
   that detects a new version on the remote, lets running work finish,
   updates, and restarts. Contract: `anthill-factory/WATCH_SPEC.md`.
 - Still open from before, in the user's order: review the spark PR; first
   live Slack run; finish the blocked flaky-test task (`retry FAC-3`);
   onboard portal (`projects/portal.yml`); then the planned steps of spec
-  §10. The repo remote is set up (`Dwight-D/anthill-factory`).
+  Â§10. The repo remote is set up (`myrstack-ab/anthill-factory`).
 
 ## Earlier theme (2026-11-29): task loop in daily use
 
@@ -91,25 +91,25 @@ Updated: 2026-12-03 (battlehounds loop feedback shipped: CLI 0.7.0, plugin 0.14.
 - User action: update the plugin to 0.14.0 (`/plugin marketplace update
   anthill-claude`, `/plugin update anthill-claude@anthill-claude`, restart).
 - Battlehounds backlog fails `anthill backlog validate` (109 legacy
-  violations: old items without a description or triaged fields) — cleanup
+  violations: old items without a description or triaged fields) â€” cleanup
   awaits the user's call.
 - Awaiting triage: `ANT-55` (plugin tests pin changelog entries to
   Unreleased).
-- Next candidate: `ANT-40` (acceptance-line coverage) — user interested.
+- Next candidate: `ANT-40` (acceptance-line coverage) â€” user interested.
 - Awaiting triage: `ANT-41` (which loop script version a session runs),
-  `ANT-26` (release.ps1 CRLF), `ANT-6` (release-script push abort — hit
+  `ANT-26` (release.ps1 CRLF), `ANT-6` (release-script push abort â€” hit
   again on CLI 0.4.0; the push succeeded, install finished by hand).
 
-- User manual checks after this session: (a) plugin 0.4.0 — in a session
-  here at ≥144 columns, mention `ANT-5` in a prompt → chip; `/ant` → pane;
-  `/ant 5` → detail; status line `anthill ANT · …`; (b) plugin 0.3.0 checks
-  still pending — sanitization toast on "reasoning trail", `claim` writes
+- User manual checks after this session: (a) plugin 0.4.0 â€” in a session
+  here at â‰¥144 columns, mention `ANT-5` in a prompt â†’ chip; `/ant` â†’ pane;
+  `/ant 5` â†’ detail; status line `anthill ANT Â· â€¦`; (b) plugin 0.3.0 checks
+  still pending â€” sanitization toast on "reasoning trail", `claim` writes
   `.anthill/sessions/<session>.json`.
 - User action: migrate the battlehounds installation
   (`anthill backlog migrate --key-prefix BH`, then `anthill sync`) or ask
   for it to be done.
-- Deferred by decision (K3–K5): escalations on the key sequence, pane
-  controller verbs, prompt-side context injection (`¤74` shorthand).
+- Deferred by decision (K3â€“K5): escalations on the key sequence, pane
+  controller verbs, prompt-side context injection (`Â¤74` shorthand).
 - Task-loop follow-ups wait for more dogfooding before refinement:
   `ANT-23` (spec sync), `ANT-24` (`verify=none` readiness, Acceptance
   verb), `ANT-25` (verify frontend-tester and sheets types),
@@ -122,22 +122,22 @@ Updated: 2026-12-03 (battlehounds loop feedback shipped: CLI 0.7.0, plugin 0.14.
 
 ## Directives
 
-- 2026-11-17 — Merges, pushes, releases, and template-ref bumps are normal
+- 2026-11-17 â€” Merges, pushes, releases, and template-ref bumps are normal
   work whenever the user's instruction covers them (approved mission,
   release request); only force-push, history rewrite, and branch deletion
   stay ask-first (CLAUDE.md).
-- 2026-08-14 — Posture stays **propose-only**: triage proposes, the user
+- 2026-08-14 â€” Posture stays **propose-only**: triage proposes, the user
   approves via `approve` / `fast-track` (or `expedite` on their invocation).
-- 2026-07-20 — (carried over) CLI tech stack: `spf13/cobra` (+`pflag`),
+- 2026-07-20 â€” (carried over) CLI tech stack: `spf13/cobra` (+`pflag`),
   `charmbracelet/bubbletea` `bubbles` `lipgloss` for TUI, `modernc.org/sqlite`
   if an index is needed, `google/uuid`; MCP SDK available. Backlog/escalation
   source of truth stays the markdown files in `.anthill/`.
-- 2026-11-17 — Investigator briefs ask for findings + rationale + evidence,
+- 2026-11-17 â€” Investigator briefs ask for findings + rationale + evidence,
   never a "reasoning trail" (trips model safeguards).
 
 ## Constraints
 
-- Three shared checkouts, no worktree isolation → one live worker per
+- Three shared checkouts, no worktree isolation â†’ one live worker per
   checkout, two the comfortable load (`.anthill/resources.md`); dispatch
   serial per repo, parallel across repos.
 - Backlog schema changes are a CLAUDE.md "stop and ask" invariant (v2
