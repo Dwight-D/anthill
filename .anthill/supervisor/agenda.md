@@ -46,12 +46,16 @@ Updated: 2026-12-03 (battlehounds loop feedback shipped: CLI 0.7.0, plugin 0.14.
   HTML mockups, UX is make-or-break), plan sign-off for non-routine work
   only, a change-summary companion document for reviewers (spec §10).
 
-- Paused 2026-12-16 with the factory built and its first pull request open
-  on spark. To pick up, in the user's order: review that PR; first live
-  Slack run (`npm run factory -- slack` in WSL, never run against a real
-  workspace yet); finish the blocked flaky-test task (`retry FAC-3`);
-  onboard portal (`projects/portal.yml`); choose a remote for the
-  `anthill-factory` repo; then the planned steps of spec §10.
+- Now (2026-12-16): the factory modifies itself. Onboard `anthill-factory`
+  as a factory project (Slack channel `C0CSXFQ7BPG`), and run the factory
+  under a start/stop script (no service installers, cron or OS setup — the
+  user spins an instance up temporarily on whatever machine they are on)
+  that detects a new version on the remote, lets running work finish,
+  updates, and restarts. Contract: `anthill-factory/WATCH_SPEC.md`.
+- Still open from before, in the user's order: review the spark PR; first
+  live Slack run; finish the blocked flaky-test task (`retry FAC-3`);
+  onboard portal (`projects/portal.yml`); then the planned steps of spec
+  §10. The repo remote is set up (`Dwight-D/anthill-factory`).
 
 ## Earlier theme (2026-11-29): task loop in daily use
 
