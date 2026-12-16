@@ -58,6 +58,9 @@ Updated: 2026-12-03 (battlehounds loop feedback shipped: CLI 0.7.0, plugin 0.14.
   `sign-off` step (anyone in the thread; go / option N / feedback →
   another round / no-go), results carried forward as task work-directory
   slots and attachments shaped like Anthill's, so the two models converge.
+  Plus an opus `plan` step before implement (solution design carried to
+  a sonnet implementer) and a reusable sign-off gate: plan sign-off for
+  significant/non-obvious changes, separate sketch sign-off for UI.
   Contract: `anthill-factory/FACTORY_SPEC.md` §4.5. Built and tested
   locally; awaiting the user's go to push (a push updates running factory
   instances via watch), the Slack `files:write` scope + reinstall, WSL
