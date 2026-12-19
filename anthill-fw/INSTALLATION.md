@@ -10,63 +10,82 @@ decide (budget ~15 minutes of decisions and some time to get familiar with the i
 Anthill harnesses agents around a long-lived project: work intake and routing
 (backlog + workstreams), triage, autonomous dispatching, multi-agent
 orchestration (supervisor → workers), and decisions reported upward through
-the agent tree to the user. It is transported as **structured human language**: general-tier
-skills you copy verbatim, plus a `.anthill/` configuration directory you
-*derive* from the target environment. **Never port another project's
-bindings — derive your own;** the worked examples in this template's config
-files teach the shape of an adaptation, not its content.
+the agent tree to the user. It is transported as **structured human language**:
+general-tier skills shipped in the Claude Code plugin `anthill`, plus a
+`.anthill/` configuration directory you *derive* from the target environment.
+**Never port another project's bindings — derive your own;** the worked
+examples in the template's config files teach the shape of an adaptation, not
+its content.
 
 > **Agent entrypoint.** If you arrived here from a link or from
-> `anthill bootstrap`, [`BOOTSTRAP.md`](BOOTSTRAP.md) is the one-page start:
-> it gets the framework onto disk (via `anthill scaffold` or a manual copy)
-> and then routes you into the derivation steps below.
+> `anthill bootstrap`, [`BOOTSTRAP.md`](../BOOTSTRAP.md) is the one-page start:
+> it installs the CLI and plugin, runs `anthill init`, and routes you into the
+> derivation steps below.
 
 > **Mechanical vs. judgment.** Steps 1–2 and the *empty skeleton* of Step 3 are
-> **mechanical** — a verbatim copy plus scaffolding, which `anthill scaffold`
-> does deterministically (see [`CLI_SPEC.md`](CLI_SPEC.md)). Steps 3–6 are
-> **judgment** — decisions only the user can make. If the CLI already scaffolded,
-> skip to Step 3 and derive; the copy in Step 2 is done.
+> **mechanical**: `anthill init` writes the skeleton deterministically (see
+> [`CLI_SPEC.md`](CLI_SPEC.md)). Steps 3–6 are **judgment** — decisions only
+> the user can make. If `anthill init` already ran, skip to Step 3 and derive.
 
 ## Prerequisites
 
-- An agent harness with: skill/command files loaded on invocation, spawnable
-  subagents that inherit the parent session's permission mode, and (for the
-  supervisor tier) background/named agents with messaging. Claude Code
-  satisfies all of this.
+- Claude Code (it loads skills on invocation, spawns subagents that inherit the
+  parent session's permission mode, and supports background/named agents with
+  messaging, which the supervisor tier needs).
+- Go 1.26+, to install the `anthill` CLI.
 - A git repository for the project.
 - The user, for the derivation session.
 
 ## Source of truth
 
-This repository is the framework's upstream source of truth — everything you
-need to install and reason about Anthill is in it:
+The Anthill repository (`github.com/Dwight-D/anthill`) is the framework's
+upstream source of truth:
 
-1. **The general-tier skills in `.claude/skills/`** — the live, canonical
-   texts and the reasoning behind them, complete enough to author every
-   artifact. Copy them verbatim; they run unmodified in any project.
-2. **The `.anthill/` placeholder config** — the shape of every artifact you
-   derive, with worked examples marked as illustrative.
-3. **This guide and [`README.md`](README.md)** — the model and the procedure.
+1. **The skills in `anthill-claude/skills/`** — the live, canonical texts and
+   the reasoning behind them, shipped in the plugin `anthill`.
+2. **The template in `anthill-fw/template/`** — the shape of every artifact you
+   derive (`dot-anthill` becomes `.anthill/`), with worked examples marked as
+   illustrative.
+3. **This guide and the root [`README.md`](../README.md)** — the model and the
+   procedure.
 
 Where a template's embedded sample and a live skill disagree, the live skill
 wins (samples are illustrative snapshots).
 
 ## Step 1 — Read the framework
 
-Read [`README.md`](README.md) for the model, then skim each skill in
-`.claude/skills/`. You need the whole model before deriving config, because
-the pieces share concepts (evidence-based done, exclusive resources,
+Read the root [`README.md`](../README.md) for the model, then skim each skill in
+`anthill-claude/skills/`. You need the whole model before deriving config,
+because the pieces share concepts (evidence-based done, exclusive resources,
 never-auto types, the controllers-own-item-state rule, questions reported
 upward to the parent agent).
 
-## Step 2 — Install the general-tier skills (verbatim)
+## Step 2 — Install the CLI, the plugin and the project template
 
-> **Mechanical — `anthill scaffold` does this.** If the CLI already
-> scaffolded, this copy is done and byte-identical; verify with
-> `anthill doctor` and move to Step 3. Do it by hand only on the manual path.
+> **Mechanical.** Verify with `anthill doctor` afterwards and move to Step 3.
 
-Copy the ten skills from this template's `.claude/skills/` into the new
-project's skills directory:
+1. **CLI:** `go install github.com/Dwight-D/anthill/anthill-cli/cmd/anthill@latest`;
+   `anthill version` prints the version. The CLI is the schema owner for the
+   backlog lifecycle.
+2. **Plugin**, inside Claude Code:
+   ```
+   /plugin marketplace add Dwight-D/anthill
+   /plugin install anthill@anthill
+   ```
+   The plugin is required: it carries the skills (invoked `/anthill:<skill>`),
+   the agent types, the `task-loop` workflow and the session hooks. To share it
+   with every collaborator, declare it in the project's `.claude/settings.json`
+   (`extraKnownMarketplaces` + `enabledPlugins`) — a user-owned config file,
+   edited by the user.
+3. **Template:** from the project root, `anthill init` (`--dry-run` previews;
+   `--key-prefix XXX` and `--workstream W` seed the item-key prefix and
+   workstream directories). It writes the `.anthill/` placeholder tree, the
+   `.gitignore` block and `CLAUDE.template.md`, and stamps
+   `.anthill/framework.md`. Running it again on an existing installation takes
+   template updates and never touches derived files. By hand: copy
+   `anthill-fw/template/` into the project, mapping `dot-` names to dotfiles.
+
+The plugin ships these skills:
 
 | Skill | Role |
 |---|---|
@@ -78,15 +97,20 @@ project's skills directory:
 | `dispatch-receive` | Worker contract (agent-only; first line of dispatch worker briefs) |
 | `expedite` | User-invoked triage + fast-track lane |
 | `rehydrate` | Supervisor session handoff: snapshot the task board to a durable file; a fresh session resumes via `supervisor` |
-| `delegate` | Hand one backlog item to the task loop (`anthill-claude:task-loop` workflow) and handle its outcome; requires the `anthill-claude` plugin |
-| `sync` | Advance the general tier to the CLI's embedded ref via `anthill sync`; reconcile conflicts |
+| `delegate` | Hand one backlog item to the task loop (`anthill:task-loop` workflow) and handle its outcome |
+| `session-profile`, `explore`, `worker-explore` | Session profiling and exploration helpers |
 
-**All ten skills copy verbatim — no exceptions.** There is nothing to edit in a
-skill during install. The one thing the `autonomous` skill needs per project —
-its proceed-list and decisions-log path — lives in `.anthill/autonomy.md`, which
-the skill loads at invocation; you derive that file in Step 3 like any other
-`.anthill/` config. **Local edits to general-tier skills are how installations
-diverge; don't.** Adaptations belong in `.anthill/`.
+**Project-copy mode.** A project that must pin its own skill versions runs
+`anthill skills install` (or `anthill init --skills`): rendered copies land in
+`.claude/skills/`, invoked by bare name (`/supervisor`), with the manifest
+`.anthill/skills.json`. `anthill skills list` shows each skill's state and
+`anthill skills remove` returns the project to plugin mode.
+
+There is nothing to edit in a skill during install. The one thing the
+`autonomous` skill needs per project — its proceed-list and decisions-log
+path — lives in `.anthill/autonomy.md`, which the skill loads at invocation;
+you derive that file in Step 3 like any other `.anthill/` config.
+**Adaptations belong in `.anthill/`.**
 
 Not part of Anthill: any project-specific skills (compile checks, domain
 tooling). The adopting project references its own equivalents as *dispatch
@@ -107,9 +131,7 @@ conversation with the user. Put these questions to them, in order:
    requirements. If none exists, flag building some as the first `dev`
    workstream item. → `supervisor/bindings.md`, `workstreams.md`.
 4. **What task-loop bindings does the project need?** The `delegate` skill
-   and the task loop require the `anthill-claude` plugin (see *Optional:
-   Anthill Claude mod* below; the task loop needs a release that ships the
-   `task-loop` workflow). Derive `.anthill/task-loop/bindings.md`: the build
+   and the task loop run the plugin's `anthill:task-loop` workflow. Derive `.anthill/task-loop/bindings.md`: the build
    gate, the test compile gate, one recipe per test mode the project uses,
    exclusive-resource leases, the branch and commit policy. For each test
    recipe fill `Arguments` (the exact name granularity the runner accepts),
@@ -141,7 +163,7 @@ use — the agenda from the user's first briefing.
 ## Step 4 — Always-on instruction file (user-owned)
 
 The project's always-on agent instructions (CLAUDE.md or equivalent) are the
-user's territory. [`CLAUDE.template.md`](CLAUDE.template.md) is a starting
+user's territory. [`CLAUDE.template.md`](template/CLAUDE.template.md) is a starting
 point — help the user author the minimal Anthill-relevant set: **safety
 invariants** (destructive-action ask-firsts, config-file ownership, anything
 irreversible in this domain), the rule that **elevated modes are entered only
@@ -151,12 +173,15 @@ pointer to `.anthill/backlog/`. Keep it small.
 
 ## Step 5 — Optional hardening
 
-- **Launcher** (unattended supervisor): `anthill supervise` ships with
-  the CLI; opt into it here. It starts a session
-  with elevated permissions + remote steering + `/supervisor <mission>` —
+- **Launcher** (unattended supervisor): `anthill supervise <mission>` ships
+  with the CLI; opt into it here. It starts a session
+  with elevated permissions + remote steering + `/anthill:supervisor <mission>`
+  (`/supervisor` when the project carries its own skill copy) —
   required because skills cannot self-escalate (harness design) and child agents
   inherit the launched mode. Name the launcher
   in `supervisor/bindings.md`.
+- **Edit lock**: `anthill lock claim <file> <worker>` / `anthill lock release
+  <file> <worker>` serialize edits to a shared file (exit 5 = held by another).
 - **`anthill` CLI as schema owner**: the backlog lifecycle — triage, claim,
   deliver, close — runs through `anthill backlog` verbs (listed in
   `backlog/bindings.md`), which guard, stamp, and log every transition.
@@ -165,7 +190,7 @@ pointer to `.anthill/backlog/`. Keep it small.
 
 ## Step 6 — Verify the installation
 
-1. **Config loads.** Invoke `supervisor` interactively — it must read bindings
+1. **Config loads.** Invoke `/anthill:supervisor` interactively — it must read bindings
    + agenda and, on a fresh install, correctly identify anything missing
    rather than proceeding.
 2. **Intake → triage → dispatch round trip.** Submit a trivial real
@@ -182,37 +207,23 @@ pointer to `.anthill/backlog/`. Keep it small.
 
 ## Ongoing discipline
 
-- **Two-tier.** General skills stay byte-identical to upstream; every
-  adaptation lives in `.anthill/`. Upgrading the framework = replacing skill
-  files.
+- **Two-tier.** The skills stay as the plugin ships them; every adaptation
+  lives in `.anthill/`. Upgrading the framework = updating the plugin and
+  re-running `anthill init`.
 - **Flag upstream, don't fork.** Gaps or findings about the framework itself
   are filed upstream to the Anthill repository (an issue or PR) — never fixed
   via local skill edits. An urgently needed local mitigation goes into
   `.anthill/` config and is named in the upstream report so the maintainer can
   supersede it.
-- **Sync downstream.** Periodically, re-copy the general-tier skills from the
-  upstream Anthill repository at a newer release than `.anthill/framework.md`'s
-  `synced-through` ref, then bump the ref. `anthill sync` does this
-  mechanically. When the upstream `CHANGELOG.md` entry names a backlog
-  migration, run it before the sync (`anthill backlog migrate`, with the
-  flags the entry gives).
+- **Upgrade.** `/plugin marketplace update anthill`, `/plugin update
+  anthill@anthill`, restart; `go install
+  github.com/Dwight-D/anthill/anthill-cli/cmd/anthill@latest`; then `anthill
+  init` and `anthill doctor` in the project. The plugin and CLI share one
+  version; `anthill doctor` reports skew. When a root `CHANGELOG.md` entry
+  names a backlog migration, run it (`anthill backlog migrate`, with the flags
+  the entry gives). Installations made by anthill 0.8 or earlier run `anthill
+  migrate` (see the root `CHANGELOG.md`).
 - **Posture.** Start propose-only: triage proposes (`dispatch: proposed`)
   with a disposition; the user approves (`approve`) or fast-tracks
   (`fast-track`, or the `expedite` skill); no agent approves. Loosen per
   workstream as the gates earn trust.
-
-## Optional: Anthill Claude mod
-
-`anthill-claude` is a Claude Code plugin (separate repository) that adds Claude-side
-enhancements to Anthill sessions, starting with a timestamp on each message.
-It is per-user, not part of the project's checked-in harness. Install it from
-within Claude Code:
-
-```
-/plugin marketplace add Dwight-D/anthill-claude
-/plugin install anthill-claude@anthill-claude
-```
-
-To share it with every collaborator of a project, declare it in the project's
-`.claude/settings.json` (`extraKnownMarketplaces` + `enabledPlugins`) — a
-user-owned config file, edited by the user.

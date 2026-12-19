@@ -1,22 +1,22 @@
 # Supervisor bindings — Anthill (framework + CLI)
 
 Project-specific tier of the supervisor mechanism. The general contract lives
-in `.claude/skills/supervisor/SKILL.md` and loads this file on invocation.
+in the plugin skill `supervisor` (`anthill-claude/skills/supervisor/SKILL.md`,
+invoked `/anthill:supervisor`) and loads this file on invocation.
 
 ## Launching an unattended supervisor session
 
 ```
-.\tools\supervise.ps1 <mission…>      # Windows (this project's primary env)
-bash tools/supervise.sh <mission…>    # POSIX
+anthill supervise <mission…>
 ```
 
-Launched from this parent directory (the installation root — both project
-repos sit below it). The launcher starts the session with elevated
+Launched from the repository root (the installation root; the three
+components sit below it). The launcher starts the session with elevated
 permissions (`--permission-mode bypassPermissions`) + remote steering +
-`/supervisor <mission>`. Elevation must happen at launch — the harness forbids
+`/anthill:supervisor <mission>`. Elevation must happen at launch — the harness forbids
 in-session escalation, and subagents inherit the launched mode. Do not put
 `bypassPermissions` in `defaultMode` — keep elevation a per-launch decision
-via the script.
+via the launcher.
 
 ## Worker cap and exclusive resources
 
@@ -58,9 +58,11 @@ peek task state, ping once, then recycle the worker.
 
 ## Real names workers get wrong
 
-- Skills are invoked by exact name: `dispatch`, `dispatch-receive`, `triage`,
-  `escalate`, `expedite`, `autonomous`, `supervisor`, `dispatch-loop`,
-  `wake-up`, `submit`, `sync`. No `/anthill` prefix; no pluralization.
+- Plugin skills are invoked by qualified name: `/anthill:dispatch`,
+  `/anthill:dispatch-receive`, `/anthill:triage`, `/anthill:expedite`,
+  `/anthill:autonomous`, `/anthill:supervisor`, `/anthill:submit`,
+  `/anthill:rehydrate`, `/anthill:delegate`; no pluralization. Agent types and
+  the workflow are qualified too (`anthill:coder`, `anthill:task-loop`).
 - The schema owner is the **installed** `anthill` binary on PATH — never a
   freshly built `anthill-cli/` binary (see `backlog/bindings.md`).
 - The Go evidence commands run **at the repository root** and always name

@@ -7,7 +7,7 @@ establishes (`spf13/cobra` root command, `internal/version`). Where a decision
 is a judgment call, it is marked and the alternative is noted; the genuine forks
 are collected in [Open questions](#7-open-questions-for-the-user).
 
-Module: `github.com/Dwight-D/anthill-cli`. Binary: `anthill`.
+Module: `github.com/Dwight-D/anthill` (the repository root; the CLI is `anthill-cli/cmd/anthill`). Binary: `anthill`. Install: `go install github.com/Dwight-D/anthill/anthill-cli/cmd/anthill@vX.Y.Z`; the install-related commands (`init`, `skills`, `migrate`, `doctor`) are specified in [`BOOTSTRAP_CLI_SPEC.md`](BOOTSTRAP_CLI_SPEC.md).
 
 **Backlog contract.** The backlog item schema, its lifecycle, and every
 `anthill backlog` verb are specified in [`BACKLOG_V2_SPEC.md`](BACKLOG_V2_SPEC.md)
@@ -126,7 +126,7 @@ Compact outline (proposed; `*` marks a subcommand not literally named in
 
 ```
 anthill
-├── init*                       scaffold a .anthill/ tree
+├── init*                       write the per-project .anthill/ template
 ├── doctor*                     environment + integrity health check
 ├── validate [--strict]         validate the whole tree (alias of backlog+escalation validate)
 ├── version                     print version (also --version on root)

@@ -27,3 +27,25 @@ Earlier history: `anthill-cli/CHANGELOG.md` (CLI through 0.8.0),
   template ref; the `sync` skill is removed. `anthill doctor` Section A checks structure,
   derivation, invariant files and legacy skill copies. framework.md carries `installed-with` and
   `skills` bullets.
+
+- Docs: the root README, `BOOTSTRAP.md`, `anthill-fw/INSTALLATION.md`, the CLAUDE.md files and the
+  CLI docs describe the install as CLI (`go install`) + plugin (`anthill@anthill`) + `anthill init`.
+  There is no `anthill-fw/README.md`; the root README carries the framework concepts.
+- Install, 0.16.0: `go install github.com/Dwight-D/anthill/anthill-cli/cmd/anthill@v0.16.0`;
+  `/plugin marketplace add Dwight-D/anthill`; `/plugin install anthill@anthill`; in a project,
+  `anthill init`. Skills are invoked `/anthill:<skill>`.
+
+### Migrating from anthill 0.8 / plugin anthill-claude 0.15
+
+1. Install the CLI: `go install github.com/Dwight-D/anthill/anthill-cli/cmd/anthill@v0.16.0` (same
+   binary name; it overwrites the old one in `GOBIN`).
+2. Replace the plugin: `/plugin uninstall anthill-claude@anthill-claude`, `/plugin marketplace
+   remove anthill-claude`, `/plugin marketplace add Dwight-D/anthill`, `/plugin install
+   anthill@anthill`, restart.
+3. In each project run `anthill migrate` (or `anthill migrate --keep-skills` to stay in
+   project-copy mode), review its output, run `anthill doctor`, commit. `migrate` removes pristine
+   skill copies and legacy `tools/` scripts, rewrites the `synced-through` provenance bullet to
+   `installed-with` and `skills`, runs `anthill init`, and lists lines to review.
+4. Replace `bash tools/filelock.sh ...` with `anthill lock ...` and `tools/supervise.*` with
+   `anthill supervise ...` wherever the project's own docs mention them. `anthill sync` and
+   `anthill scaffold` exit 2 with a pointer to `anthill init`.
