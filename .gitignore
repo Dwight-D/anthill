@@ -9,9 +9,5 @@ Thumbs.db
 # in by design — they are the harness's durable state.
 # <<< anthill scaffold <<<
 
-# Embedded project repositories — independent git repos, never tracked here.
-# This repo tracks only the Anthill installation that coordinates work on them.
-/anthill-cli/
-/anthill-fw/
-/anthill-claude/
+# anthill-factory is an independent repository checked out here; never tracked
 /anthill-factory/
