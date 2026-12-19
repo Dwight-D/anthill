@@ -3,7 +3,8 @@ title: Release preflight 'clean tree' trips on the in-flight backlog item in the
 summary: release.ps1 preflight ignores pending .anthill/ harness changes and still refuses dirty code
 value: Every release run from an item (task loop or worker) fails preflight until someone commits harness state by hand.
 workstream: dev
-status: triaged
+status: in-progress
+stage: implement
 dispatch: proposed
 disposition: auto
 priority: normal
@@ -16,6 +17,9 @@ spec: brief
 test: [manual]
 created-at: "2026-12-19T01:40:19Z"
 triaged-at: "2026-12-19T12:52:33Z"
+claimed-at: "2026-12-19T12:57:07Z"
+claimed-by: task-loop:ANT-73
+session: f1f8d80a-fe78-49e6-9042-751f0b4d5eb5
 ---
 
 ## Description
@@ -38,3 +42,7 @@ Touches tools/release.ps1 like ANT-72: run after it.
 - 2026-12-19T01:40:23Z reporter: worker → supervisor
 - 2026-12-19T12:52:33Z triage → dev by worker:f1f8d80a
 - 2026-12-19T12:57:03Z plan research=none spec=brief test=manual acceptance by worker:f1f8d80a
+- 2026-12-19T12:57:07Z claim by task-loop:ANT-73 (session f1f8d80a…)
+- 2026-12-19T12:57:17Z stage explore by task-loop:ANT-73
+- 2026-12-19T12:57:42Z stage spec by task-loop:ANT-73
+- 2026-12-19T12:57:52Z stage implement by task-loop:ANT-73
