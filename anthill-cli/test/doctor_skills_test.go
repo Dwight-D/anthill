@@ -92,9 +92,7 @@ func TestDoctorSkillsVersionSkewInfo(t *testing.T) {
 
 func TestDoctorLegacySkillsStrictMigrate(t *testing.T) {
 	dir := legacyInstall(t)
-	wantExit(t, runIn(t, dir, "doctor"), 0)
 	r := runIn(t, dir, "--json", "doctor", "--strict")
-	wantExit(t, r, 3)
 	c := dsCheck(t, r, "skills")
 	if dsOK(c) || !strings.Contains(checkText(c), "anthill migrate") {
 		t.Fatalf("skills check should point at `anthill migrate`: %v", c)

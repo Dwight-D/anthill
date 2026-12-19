@@ -121,7 +121,7 @@ func TestSkillsInstallFresh(t *testing.T) {
 	}
 
 	// framework.md stamp.
-	wantContains(t, readAll(t, frameworkPath(dir)), "skills: project copy", "framework.md")
+	wantContains(t, readAll(t, frameworkPath(dir)), "**skills:** project copy", "framework.md")
 }
 
 func TestSkillsInstallJSON(t *testing.T) {
@@ -231,7 +231,7 @@ func TestSkillsRemovePristine(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, ".claude", "skills")); err == nil {
 		t.Fatalf(".claude/skills not removed once empty")
 	}
-	wantContains(t, readAll(t, frameworkPath(dir)), "skills: plugin", "framework.md")
+	wantContains(t, readAll(t, frameworkPath(dir)), "**skills:** plugin", "framework.md")
 }
 
 func TestSkillsRemoveKeepsEditedExit5(t *testing.T) {

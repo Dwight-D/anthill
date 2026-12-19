@@ -3,6 +3,7 @@ package e2e_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -38,11 +39,11 @@ func TestMigrateLegacyFixture(t *testing.T) {
 
 	// framework.md converted.
 	fw := readAll(t, frameworkPath(dir))
-	if strings.Contains(fw, "synced-through") {
-		t.Fatalf("framework.md still holds synced-through:\n%s", fw)
+	if regexp.MustCompile(`(?m)^- \*\*synced-through`).MatchString(fw) {
+		t.Fatalf("framework.md still holds a synced-through bullet:\n%s", fw)
 	}
-	wantContains(t, fw, "installed-with:", "framework.md")
-	wantContains(t, fw, "skills: plugin", "framework.md")
+	wantContains(t, fw, "**installed-with:**", "framework.md")
+	wantContains(t, fw, "**skills:** plugin", "framework.md")
 
 	// References listed, never edited.
 	for _, ref := range []string{"CLAUDE.md:3", "CLAUDE.md:4", "CLAUDE.md:5", "CLAUDE.md:6"} {
@@ -97,7 +98,7 @@ func TestMigrateKeepSkills(t *testing.T) {
 	}
 	// tools still removed.
 	wantFileGone(t, mgToolPath(dir, "filelock.sh"))
-	wantContains(t, readAll(t, frameworkPath(dir)), "skills: project copy", "framework.md")
+	wantContains(t, readAll(t, frameworkPath(dir)), "**skills:** project copy", "framework.md")
 }
 
 func TestMigrateRepoWithManifestKeepsAndRerenders(t *testing.T) {
