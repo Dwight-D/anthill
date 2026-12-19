@@ -13,7 +13,7 @@ not as a program you run.
 
 This repository is a **template**. Clone it (or copy its two tiers into an
 existing repo), then derive the project-specific layer with the user. See
-[`INSTALLATION.md`](INSTALLATION.md).
+[`INSTALLATION.md`](anthill-fw/INSTALLATION.md).
 
 ### Upgrades
 
@@ -59,12 +59,12 @@ Every part of Anthill is split into two informational tiers, and the split is
 **physical**:
 
 1. **General tier — portable verbatim.** The orchestration skills in
-   [`.claude/skills/`](.claude/skills). Roles, flows, invariants, and the
+   [`.claude/skills/`](anthill-fw/.claude/skills). Roles, flows, invariants, and the
    reasoning behind them — they apply almost anywhere and are copied into a
    new project unchanged. Local edits to these are how installations
    diverge; don't make them.
 2. **Specific tier — derived per project.** The configuration under
-   [`.anthill/`](.anthill). Your work-type taxonomy, your exclusive-resource
+   [`.anthill/`](anthill-fw/.anthill). Your work-type taxonomy, your exclusive-resource
    constraints, your tooling bindings. A skill loads its config from
    `.anthill/` on invocation, so composition is runtime, not rewrite.
 
@@ -138,5 +138,5 @@ bindings — they teach the *shape* of an adaptation, never content to copy.
 
 This repository is the framework's upstream source of truth. A consuming
 project records which upstream release it tracks in
-[`.anthill/framework.md`](.anthill/framework.md) and upgrades by re-copying the
+[`.anthill/framework.md`](anthill-fw/.anthill/framework.md) and upgrades by re-copying the
 general-tier skills from here (or running `anthill sync`).

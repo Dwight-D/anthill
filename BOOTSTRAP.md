@@ -57,7 +57,7 @@ to Step 2.
 repository (the source of this document). Copy both tiers verbatim into the
 target project: `.claude/skills/` (the ten general-tier skills) and the
 `.anthill/` placeholder config tree, plus `CLAUDE.template.md`, `tools/`, and
-`.gitignore`. See [`INSTALLATION.md`](INSTALLATION.md) **Step 2**. Then go to
+`.gitignore`. See [`INSTALLATION.md`](anthill-fw/INSTALLATION.md) **Step 2**. Then go to
 Step 2 below.
 
 > Whichever branch you took, the mechanical result is identical: the ten
@@ -67,7 +67,7 @@ Step 2 below.
 
 ## Step 2 — Drive the derivation session
 
-Open [`INSTALLATION.md`](INSTALLATION.md) and execute **Steps 3 through 6** with
+Open [`INSTALLATION.md`](anthill-fw/INSTALLATION.md) and execute **Steps 3 through 6** with
 the user:
 
 - **Step 3** — author `.anthill/` from the target environment (workstream
@@ -87,4 +87,4 @@ starting line and tells you which steps a tool already did for you.
 
 `anthill bootstrap` prints a pointer back to this file — so a user can say
 "run `anthill bootstrap` and follow the instructions" and you land here. The
-full command surface is specified in [`CLI_SPEC.md`](CLI_SPEC.md).
+full command surface is specified in [`CLI_SPEC.md`](anthill-fw/CLI_SPEC.md).
