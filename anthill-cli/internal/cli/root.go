@@ -66,6 +66,8 @@ func newRootCommand(a *App) *cobra.Command {
 		a.newEscalationCommand(),
 		a.newInitCommand(),
 		a.newDoctorCommand(),
+		a.newSkillsCommand(),
+		a.newMigrateCommand(),
 		a.newValidateCommand(),
 		a.newVersionCommand(),
 		a.newBootstrapCommand(),

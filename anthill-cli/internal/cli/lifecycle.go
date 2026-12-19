@@ -1,16 +1,20 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Dwight-D/anthill/anthill-cli/internal/backlog"
 	"github.com/Dwight-D/anthill/anthill-cli/internal/bootstrap"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/skills"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/version"
 )
 
 // workstreamNameRe is the accepted shape of a --workstream name: a directory
@@ -33,10 +37,10 @@ type initView struct {
 
 func (a *App) newInitCommand() *cobra.Command {
 	var extra []string
-	var force, dryRun bool
+	var force, dryRun, withSkills bool
 	var keyPrefix string
 	cmd := &cobra.Command{
-		Use:   "init [--key-prefix XXX] [--workstream W]... [--force] [--dry-run]",
+		Use:   "init [--key-prefix XXX] [--workstream W]... [--force] [--dry-run] [--skills]",
 		Short: "Install or update the per-project Anthill template (.anthill/, .gitignore block)",
 		Long: "init writes the per-project Anthill installation into the target (--root, else " +
 			"ANTHILL_ROOT, else the current directory; no walk-up): the .anthill/ tree, the " +
@@ -84,7 +88,32 @@ func (a *App) newInitCommand() *cobra.Command {
 			if err != nil {
 				return internalErr(err.Error())
 			}
+			var skillsRes *skills.InstallResult
+			if withSkills {
+				var serr error
+				skillsRes, serr = skills.Install(target, skills.Options{Force: force, DryRun: dryRun})
+				if serr != nil {
+					return internalErr(serr.Error())
+				}
+			}
+			refusedErr := func() error {
+				if skillsRes != nil && len(skillsRes.Refused) > 0 {
+					return conflictErr("skills with locally edited files were not installed (--force overwrites): " +
+						strings.Join(skillsRes.Refused, ", "))
+				}
+				return nil
+			}
 			if a.json {
+				if skillsRes != nil {
+					if err := a.emitJSON(map[string]any{"init": initView{
+						Root: target, DryRun: dryRun, Created: orEmpty(res.Created), Updated: orEmpty(res.Updated),
+						Unchanged: orEmpty(res.Unchanged), Kept: orEmpty(res.Kept), LocallyEdited: orEmpty(res.LocallyEdited),
+						Gitignore: res.Gitignore, KeyPrefix: res.KeyPrefix, Workstreams: orEmpty(res.Workstreams),
+						InstalledWith: res.InstalledWith}, "skills": skillsRes}); err != nil {
+						return err
+					}
+					return refusedErr()
+				}
 				return a.emitJSON(initView{
 					Root:          target,
 					DryRun:        dryRun,
@@ -100,12 +129,16 @@ func (a *App) newInitCommand() *cobra.Command {
 				})
 			}
 			a.printInitManifest(target, res, dryRun)
-			return nil
+			if skillsRes != nil {
+				a.printInstall(skillsRes, dryRun)
+			}
+			return refusedErr()
 		},
 	}
 	cmd.Flags().StringArrayVar(&extra, "workstream", nil, "create an extra workstream and add it to sweep-order (repeatable)")
 	cmd.Flags().BoolVar(&force, "force", false, "overwrite locally edited framework-invariant files")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "compute and print the manifest without writing anything")
+	cmd.Flags().BoolVar(&withSkills, "skills", false, "also write project copies of the skills (anthill skills install)")
 	cmd.Flags().StringVar(&keyPrefix, "key-prefix", "", "item key prefix, 2-5 letters (default: first three letters of the root dir name)")
 	return cmd
 }
@@ -217,6 +250,7 @@ func (a *App) sectionAChecks(root string) []checkResult {
 
 	checks = append(checks, a.invariantFilesCheck(root))
 	checks = append(checks, a.skillsCheck(root))
+	checks = append(checks, a.skillsVersionCheck(root), a.pluginCheck(), a.legacyToolsCheck(root))
 	return checks
 }
 
@@ -257,8 +291,26 @@ func (a *App) invariantFilesCheck(root string) checkResult {
 // legacy copy is a strict finding ("run anthill migrate") and a different skill
 // that uses an Anthill name is informational.
 func (a *App) skillsCheck(root string) checkResult {
-	if _, err := os.Stat(filepath.Join(root, ".anthill", "skills.json")); err == nil {
-		return checkResult{"A", "skills", true, "project copies recorded in .anthill/skills.json", sevHard}
+	if m, found, err := skills.LoadManifest(root); err != nil {
+		return checkResult{"A", "skills", false, "unreadable .anthill/skills.json: " + err.Error(), sevHard}
+	} else if found {
+		var bad []string
+		for p, h := range m.Files {
+			data, rerr := os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
+			switch {
+			case rerr != nil:
+				bad = append(bad, p+" (missing)")
+			case skills.Hash(data) != h:
+				bad = append(bad, p+" (edited)")
+			}
+		}
+		sort.Strings(bad)
+		if len(bad) > 0 {
+			return checkResult{"A", "skills", false,
+				"project copies differ from .anthill/skills.json — run `anthill skills install`: " + strings.Join(bad, ", "), sevHard}
+		}
+		return checkResult{"A", "skills", true,
+			fmt.Sprintf("%d project copy file(s) match .anthill/skills.json", len(m.Files)), sevHard}
 	}
 	copies, err := bootstrap.CheckSkillCopies(root)
 	if err != nil {
@@ -503,4 +555,91 @@ func contains(s []string, v string) bool {
 		}
 	}
 	return false
+}
+
+// skillsVersionCheck compares the manifest version with the CLI version.
+func (a *App) skillsVersionCheck(root string) checkResult {
+	m, found, err := skills.LoadManifest(root)
+	switch {
+	case err != nil:
+		return checkResult{"A", "skills-version", false, err.Error(), sevInfo}
+	case !found:
+		return checkResult{"A", "skills-version", true, "no project copies (no manifest)", sevInfo}
+	case m.Version != version.Version:
+		return checkResult{"A", "skills-version", false,
+			fmt.Sprintf("project copies were installed with anthill %s, CLI is %s — run `anthill skills install`", m.Version, version.Version), sevInfo}
+	}
+	return checkResult{"A", "skills-version", true, "project copies match CLI version " + version.Version, sevInfo}
+}
+
+// pluginCheck reports the anthill plugin records of the user's Claude Code
+// installation ($CLAUDE_CONFIG_DIR/plugins/installed_plugins.json).
+func (a *App) pluginCheck() checkResult {
+	dir := os.Getenv("CLAUDE_CONFIG_DIR")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return checkResult{"A", "plugin", true, "no home directory; plugin records not checked", sevInfo}
+		}
+		dir = filepath.Join(home, ".claude")
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "plugins", "installed_plugins.json"))
+	if err != nil {
+		return checkResult{"A", "plugin", true, "no installed_plugins.json: anthill plugin not installed", sevInfo}
+	}
+	var doc struct {
+		Plugins map[string][]struct {
+			Scope   string `json:"scope"`
+			Version string `json:"version"`
+		} `json:"plugins"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return checkResult{"A", "plugin", false, "unreadable installed_plugins.json: " + err.Error(), sevInfo}
+	}
+	var ids []string
+	for id := range doc.Plugins {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	var found, problems []string
+	for _, id := range ids {
+		name, _, _ := strings.Cut(id, "@")
+		switch name {
+		case "anthill":
+			for _, rec := range doc.Plugins[id] {
+				found = append(found, fmt.Sprintf("%s scope=%s version=%s", id, rec.Scope, rec.Version))
+				if rec.Version != version.Version {
+					problems = append(problems, fmt.Sprintf("%s version %s differs from CLI %s", id, rec.Version, version.Version))
+				}
+			}
+		case "anthill-claude":
+			problems = append(problems, "leftover plugin "+id+" (replaced by anthill@anthill)")
+		}
+	}
+	if len(found) == 0 && len(problems) == 0 {
+		return checkResult{"A", "plugin", true, "anthill plugin not installed", sevInfo}
+	}
+	detail := strings.Join(found, "; ")
+	if len(problems) > 0 {
+		if detail != "" {
+			detail += "; "
+		}
+		return checkResult{"A", "plugin", false, detail + strings.Join(problems, "; "), sevInfo}
+	}
+	return checkResult{"A", "plugin", true, detail, sevInfo}
+}
+
+// legacyToolsCheck flags the pre-0.16 tools/ scripts that `anthill migrate`
+// removes.
+func (a *App) legacyToolsCheck(root string) checkResult {
+	var present []string
+	for _, t := range legacyTools {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(t))); err == nil {
+			present = append(present, t)
+		}
+	}
+	if len(present) == 0 {
+		return checkResult{"A", "legacy-tools", true, "no legacy tools/ scripts", sevInfo}
+	}
+	return checkResult{"A", "legacy-tools", false, "legacy script(s) — run `anthill migrate`: " + strings.Join(present, ", "), sevInfo}
 }

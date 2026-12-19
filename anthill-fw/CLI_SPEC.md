@@ -88,10 +88,12 @@ user."). Zero side effects — safe to run in any directory, in or out of a repo
 - Does **not** embed the install procedure — the fetched Markdown is
   authoritative so instructions cannot drift from the binary.
 
-### `anthill init [--key-prefix XXX] [--workstream W]... [--force] [--dry-run]`
+### `anthill init [--key-prefix XXX] [--workstream W]... [--force] [--dry-run] [--skills]`
 
 Installs or updates the per-project template. Target: `--root`, else
-`ANTHILL_ROOT`, else the current directory (no walk-up). Writes no skills.
+`ANTHILL_ROOT`, else the current directory (no walk-up). Writes no skills
+unless `--skills` is given, which runs `anthill skills install` afterwards
+(exit 5 when a skill was refused).
 Idempotent: running it on an existing installation is how a project takes
 template updates.
 
@@ -115,6 +117,56 @@ placeholder (`--key-prefix`, default from the directory name); creates
   "installed_with" }`.
 - **Exit codes.** 0 (including locally edited files kept); 2 invalid
   `--key-prefix` or `--workstream`.
+
+### `anthill skills install | remove | list`
+
+Project-copy mode: rendered copies of the plugin's `project`-mode skills in
+`.claude/skills/<skill>/`. Target: `--root`, else `ANTHILL_ROOT`, else the
+current directory. A copy is the plugin's skill text with every token
+`anthill:<name>` rewritten to `<name>` exactly when `<name>` is an installed
+skill; agent types, `anthill:task-loop` and `plugin-only` skills are left
+unchanged. The manifest `.anthill/skills.json` is
+`{"version": "<cli version>", "files": {"<path>": "<sha256 of rendered bytes>"}}`.
+
+- **`install [--force] [--dry-run]`** — per file: absent, write; identical to
+  the rendering, skip; pristine (manifest hash or legacy blob match),
+  overwrite; otherwise the whole skill is refused (the others are still
+  processed) unless `--force`. Records the manifest and stamps framework.md
+  `skills: project copy, anthill <version> (<date>)`. Exit 5 when a skill was
+  refused. `--json`: `{ "root", "dry_run", "install": { "written", "unchanged",
+  "refused", "skills", "removed" } }`.
+- **`remove [--dry-run]`** — deletes every pristine copy of every Anthill skill
+  name (current or retired, e.g. `sync`), emptied directories and the
+  manifest; stamps `skills: plugin`. Copies that are not pristine stay and are
+  listed; exit 5 when any stayed. `--json`: `{ "root", "dry_run", "remove":
+  { "removed", "kept" } }`.
+- **`list`** — one row per Anthill skill: name, install mode (`project`,
+  `plugin-only`, `retired`), state (`plugin`, `project copy`, `project copy,
+  edited`, `legacy copy`, `other skill with this name`). `--json`: `{ "root",
+  "skills": [ { "name", "mode", "state" } ] }`.
+
+### `anthill migrate [--keep-skills] [--dry-run]`
+
+Converts an installation made by an `anthill` earlier than 0.16.0. Requires an
+existing `.anthill/` (exit 4 otherwise). Idempotent. Steps:
+
+1. Provenance: in `.anthill/framework.md` the `synced-through` bullet becomes
+   `installed-with` and `skills` bullets; the rest of the file is untouched.
+2. Skills: a repository holding `.anthill/skills.json` gets `skills install`
+   and keeps its copies; otherwise `skills remove`, or with `--keep-skills`
+   `skills install`.
+3. Tools: deletes `tools/filelock.sh`, `tools/supervise.ps1`,
+   `tools/supervise.sh` when each is a legacy blob; keeps and lists the others;
+   removes `tools/` when empty.
+4. Runs `anthill init` on the root.
+5. Lists "references to review" as `file:line`: lines in `CLAUDE.md` and
+   `.anthill/**/*.md` that mention `tools/filelock.sh`, `tools/supervise`,
+   `anthill sync`, `anthill scaffold` or `.claude/skills/`. Never edits them.
+
+Exit 0 when everything converted; 5 when something was kept because of local
+edits. `--json`: `{ "root", "dry_run", "skills_mode", "skills_install",
+"skills_remove", "tools_removed", "tools_kept", "framework_md", "init",
+"references_to_review" }`.
 
 ### `anthill version`
 
@@ -140,9 +192,19 @@ One `doctor` covering both roles, reported as two labeled sections. Read-only.
 - **invariant files** — each framework-invariant file is identical to the
   template. A missing file or a pristine legacy copy is a `--strict` finding
   ("run `anthill init`"); a locally edited file is information.
-- **skills** — without a `.anthill/skills.json` manifest: a legacy skill copy
-  in `.claude/skills/` is a `--strict` finding ("run `anthill migrate`"); a
-  non-Anthill skill using an Anthill skill name is information.
+- **skills** — with a `.anthill/skills.json` manifest: every listed file must
+  exist and match its hash (missing or edited is a hard failure); without one:
+  a legacy skill copy in `.claude/skills/` is a `--strict` finding ("run
+  `anthill migrate`"); a non-Anthill skill using an Anthill skill name is
+  information.
+- **skills-version** — the manifest `version` equals the CLI version
+  (information).
+- **plugin** — reads `$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json`
+  (default `~/.claude/plugins/…`), reports every `anthill@*` record with scope
+  and version, flags a version different from the CLI's and a leftover
+  `anthill-claude@*` record (information).
+- **legacy-tools** — flags leftover `tools/filelock.sh` / `tools/supervise.*`
+  (information; `anthill migrate` removes them).
 
 **Section B — runtime data integrity** (from `docs/CLI_INTERFACE_SPEC.md`):
 `.anthill/` discoverable, required config present, `workstreams.md` sweep-order

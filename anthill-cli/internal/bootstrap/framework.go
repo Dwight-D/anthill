@@ -82,3 +82,66 @@ func markerSpan(lines []string, marker string) (start, end int, ok bool) {
 	}
 	return start, end, true
 }
+
+// SyncedThroughMarker is the bullet the pre-0.16 CLI stamped into framework.md.
+const SyncedThroughMarker = "- **synced-through:**"
+
+// ConvertSyncedThrough replaces the synced-through bullet of framework.md
+// content (the bullet line and its indented continuation lines) with an
+// installed-with and a skills bullet carrying the given values. A previously
+// stamped installed-with bullet (line plus continuation lines) is removed so
+// the file holds exactly one. Everything else is untouched and the newline
+// style is preserved. The second result is false, with content returned
+// unchanged, when no synced-through bullet exists.
+func ConvertSyncedThrough(content []byte, installedWith, skills string) ([]byte, bool) {
+	text := string(content)
+	nl := "\n"
+	if strings.Contains(text, "\r\n") {
+		nl = "\r\n"
+	}
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	span := func(marker string) (int, int, bool) {
+		for i, ln := range lines {
+			if strings.HasPrefix(strings.TrimSpace(ln), marker) && !strings.HasPrefix(ln, " ") {
+				end := i
+				for j := i + 1; j < len(lines); j++ {
+					if strings.HasPrefix(lines[j], "  ") && strings.TrimSpace(lines[j]) != "" {
+						end = j
+						continue
+					}
+					break
+				}
+				return i, end, true
+			}
+		}
+		return 0, 0, false
+	}
+	s, e, ok := span(SyncedThroughMarker)
+	if !ok {
+		return content, false
+	}
+	out := append([]string{}, lines[:s]...)
+	out = append(out, InstalledWithMarker+" "+installedWith, SkillsMarker+" "+skills)
+	out = append(out, lines[e+1:]...)
+	lines = out
+	// Drop an older installed-with bullet (any occurrence other than ours).
+	for i := 0; i < len(lines); i++ {
+		if !strings.HasPrefix(lines[i], InstalledWithMarker) || lines[i] == InstalledWithMarker+" "+installedWith {
+			continue
+		}
+		end := i
+		for j := i + 1; j < len(lines); j++ {
+			if strings.HasPrefix(lines[j], "  ") && strings.TrimSpace(lines[j]) != "" {
+				end = j
+				continue
+			}
+			break
+		}
+		lines = append(lines[:i], lines[end+1:]...)
+		i--
+	}
+	return []byte(strings.Join(lines, nl)), true
+}
+
+// WriteFile atomically writes data to path, creating parent directories.
+func WriteFile(path string, data []byte) error { return atomicWrite(path, data, 0o644) }

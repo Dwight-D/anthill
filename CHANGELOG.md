@@ -7,6 +7,11 @@ Earlier history: `anthill-cli/CHANGELOG.md` (CLI through 0.8.0),
 
 ## Unreleased
 
+- `anthill skills install|remove|list` and `anthill init --skills`: project-copy mode with rendered
+  skills and the manifest `.anthill/skills.json`. `anthill migrate` converts pre-0.16 installations.
+  `anthill doctor` adds `skills-version`, `plugin` and `legacy-tools` checks and verifies copies
+  against the manifest.
+
 - Monorepo layout: one Go module at the repository root (`github.com/Dwight-D/anthill`);
   skills live in `anthill-claude/skills/`, the per-project template in
   `anthill-fw/template/` (dot- names); the CLI embeds both. The install payload is unchanged.
