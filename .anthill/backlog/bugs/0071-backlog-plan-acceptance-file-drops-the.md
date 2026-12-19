@@ -3,7 +3,8 @@ title: backlog plan --acceptance-file drops the first line when the file has a U
 summary: CLI strips a leading UTF-8 BOM from every file it reads as input (--acceptance-file, --plan-file, --description-file)
 value: Windows PowerShell 5.1 writes a BOM with Set-Content -Encoding utf8; the first acceptance criterion silently vanishes from the parsed list.
 workstream: bugs
-status: triaged
+status: in-progress
+stage: write-tests
 dispatch: proposed
 disposition: auto
 priority: normal
@@ -16,6 +17,9 @@ spec: brief
 test: [unit]
 created-at: "2026-12-19T00:15:44Z"
 triaged-at: "2026-12-19T12:52:33Z"
+claimed-at: "2026-12-19T12:52:59Z"
+claimed-by: task-loop:ANT-71
+session: f1f8d80a-fe78-49e6-9042-751f0b4d5eb5
 ---
 
 ## Description
@@ -38,3 +42,8 @@ Clear repro; bounded to the CLI's input-file read path.
 - 2026-12-19T00:15:44Z reporter: worker → supervisor
 - 2026-12-19T12:52:33Z triage → bugs by worker:f1f8d80a
 - 2026-12-19T12:52:54Z plan research=none spec=brief test=unit acceptance by worker:f1f8d80a
+- 2026-12-19T12:52:59Z claim by task-loop:ANT-71 (session f1f8d80a…)
+- 2026-12-19T12:53:27Z stage explore by task-loop:ANT-71
+- 2026-12-19T12:53:52Z stage spec by task-loop:ANT-71
+- 2026-12-19T12:54:03Z stage implement by task-loop:ANT-71
+- 2026-12-19T12:54:38Z stage write-tests by task-loop:ANT-71
