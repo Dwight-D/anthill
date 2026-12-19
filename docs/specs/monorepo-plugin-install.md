@@ -554,6 +554,7 @@ git commit -m "Monorepo: move the framework into anthill-fw/ (README.md and BOOT
 ```bash
 git fetch --no-tags /e/Dev/frameworks/anthill main:refs/remotes/parent/main
 git merge --allow-unrelated-histories --no-ff -m "Monorepo: merge the Anthill installation harness" parent/main
+export MSYS_NO_PATHCONV=1   # Git Bash would rewrite `parent/main:.anthill` as a path
 for p in .anthill .claude .gitignore CLAUDE.md tools docs; do
   [ "$(git rev-parse HEAD:$p)" = "$(git rev-parse parent/main:$p)" ] || echo "MISMATCH $p"; done
 ```
