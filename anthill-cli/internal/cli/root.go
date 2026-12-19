@@ -8,7 +8,6 @@ import (
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 
-	"github.com/Dwight-D/anthill/anthill-cli/internal/bootstrap"
 	"github.com/Dwight-D/anthill/anthill-cli/internal/version"
 )
 
@@ -54,7 +53,7 @@ func newRootCommand(a *App) *cobra.Command {
 			return cmd.Help()
 		},
 	}
-	cmd.SetVersionTemplate(version.String() + "\ntemplate ref: " + bootstrap.TemplateRef + "\n")
+	cmd.SetVersionTemplate(version.String() + "\n")
 
 	pf := cmd.PersistentFlags()
 	pf.StringVar(&a.rootFlag, "root", "", "directory containing .anthill/ (default: search upward from CWD)")

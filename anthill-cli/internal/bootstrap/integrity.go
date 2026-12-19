@@ -6,66 +6,152 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	anthill "github.com/Dwight-D/anthill"
+
+	"github.com/Dwight-D/anthill/anthill-cli/internal/bootstrap/legacy"
 )
 
-// SkillResult is one general-tier skill's integrity verdict against the pinned
-// template.
-type SkillResult struct {
-	Name   string
-	OK     bool
-	Detail string
+// InvariantState classifies one framework-invariant file of an installation
+// against the template.
+type InvariantState string
+
+const (
+	// InvariantOK: present and identical to the template.
+	InvariantOK InvariantState = "ok"
+	// InvariantMissing: absent from the installation.
+	InvariantMissing InvariantState = "missing"
+	// InvariantLegacy: differs from the template and is a pristine legacy
+	// copy (`anthill init` brings it up to date).
+	InvariantLegacy InvariantState = "legacy"
+	// InvariantEdited: differs from the template and matches no legacy blob
+	// (a local edit; `anthill init` keeps it unless --force).
+	InvariantEdited InvariantState = "edited"
+)
+
+// InvariantResult is one framework-invariant file's verdict.
+type InvariantResult struct {
+	Path  string
+	State InvariantState
 }
 
-// CheckSkillIntegrity compares every installed general-tier skill under
-// installDir/.claude/skills against the embedded pinned template. Each skill is
-// OK when all its files are present and byte-identical to the pinned version —
-// there are no exempted regions. A missing or diverging file marks the skill
-// not-OK — the exact local-edit drift the two-tier split prevents.
-func CheckSkillIntegrity(installDir string) ([]SkillResult, error) {
-	names, err := SkillNames()
-	if err != nil {
-		return nil, err
+// CheckInvariantFiles compares every framework-invariant file under installDir
+// with the template.
+func CheckInvariantFiles(installDir string) ([]InvariantResult, error) {
+	var out []InvariantResult
+	for _, p := range FrameworkInvariantFiles() {
+		tmpl, err := ReadTemplateFile(p)
+		if err != nil {
+			return nil, err
+		}
+		data, rerr := os.ReadFile(filepath.Join(installDir, filepath.FromSlash(p)))
+		switch {
+		case os.IsNotExist(rerr):
+			out = append(out, InvariantResult{p, InvariantMissing})
+		case rerr != nil:
+			return nil, rerr
+		case filesEqual(data, tmpl):
+			out = append(out, InvariantResult{p, InvariantOK})
+		case legacy.Match(p, data):
+			out = append(out, InvariantResult{p, InvariantLegacy})
+		default:
+			out = append(out, InvariantResult{p, InvariantEdited})
+		}
 	}
-	files, err := SkillFiles()
-	if err != nil {
-		return nil, err
-	}
-	bySkill := map[string][]string{}
-	for _, p := range files {
-		n := SkillNameOf(p)
-		bySkill[n] = append(bySkill[n], p)
-	}
+	return out, nil
+}
 
-	results := make([]SkillResult, 0, len(names))
-	for _, name := range names {
-		var problems []string
-		for _, p := range bySkill[name] {
-			tmpl, terr := ReadTemplateFile(p)
-			if terr != nil {
-				return nil, terr
-			}
-			dest := filepath.Join(installDir, filepath.FromSlash(p))
-			installed, rerr := os.ReadFile(dest)
-			if rerr != nil {
-				if os.IsNotExist(rerr) {
-					problems = append(problems, "missing "+p)
-					continue
-				}
-				return nil, rerr
-			}
-			if !filesEqual(installed, tmpl) {
-				problems = append(problems, "local edit in "+p)
-			}
-		}
-		r := SkillResult{Name: name, OK: len(problems) == 0}
-		if r.OK {
-			r.Detail = "byte-identical to pinned template"
-		} else {
-			r.Detail = strings.Join(problems, "; ")
-		}
-		results = append(results, r)
+// retiredSkillNames are skill names the pre-0.16 CLI installed that the plugin
+// no longer ships.
+var retiredSkillNames = []string{"sync"}
+
+// AnthillSkillNames returns every Anthill skill name, current and retired,
+// sorted: the names a project's .claude/skills/ may hold an Anthill copy of.
+func AnthillSkillNames() ([]string, error) {
+	entries, err := fs.ReadDir(anthill.Skills(), ".")
+	if err != nil {
+		return nil, err
 	}
-	return results, nil
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() {
+			names = append(names, e.Name())
+		}
+	}
+	for _, r := range retiredSkillNames {
+		found := false
+		for _, n := range names {
+			if n == r {
+				found = true
+			}
+		}
+		if !found {
+			names = append(names, r)
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+// SkillCopyState classifies a skill directory found in a project's
+// .claude/skills/ that carries an Anthill skill name.
+type SkillCopyState string
+
+const (
+	// SkillLegacyCopy: at least one file of the directory is a legacy blob of
+	// its install path (a copy made by the pre-0.16 CLI).
+	SkillLegacyCopy SkillCopyState = "legacy copy"
+	// SkillOther: no file matches a legacy blob; a different skill that uses
+	// the name.
+	SkillOther SkillCopyState = "other skill with this name"
+)
+
+// SkillCopyResult is one skill directory under .claude/skills/ bearing an
+// Anthill skill name.
+type SkillCopyResult struct {
+	Name  string
+	State SkillCopyState
+}
+
+// CheckSkillCopies lists the skill directories under installDir/.claude/skills
+// whose name is an Anthill skill name, classified legacy copy or other skill.
+// Names with no directory are not listed.
+func CheckSkillCopies(installDir string) ([]SkillCopyResult, error) {
+	names, err := AnthillSkillNames()
+	if err != nil {
+		return nil, err
+	}
+	var out []SkillCopyResult
+	for _, name := range names {
+		dir := filepath.Join(installDir, ".claude", "skills", name)
+		info, serr := os.Stat(dir)
+		if serr != nil || !info.IsDir() {
+			continue
+		}
+		state := SkillOther
+		werr := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				return nil
+			}
+			rel, _ := filepath.Rel(installDir, path)
+			data, rerr := os.ReadFile(path)
+			if rerr != nil {
+				return rerr
+			}
+			if legacy.Match(filepath.ToSlash(rel), data) {
+				state = SkillLegacyCopy
+			}
+			return nil
+		})
+		if werr != nil {
+			return nil, werr
+		}
+		out = append(out, SkillCopyResult{name, state})
+	}
+	return out, nil
 }
 
 // CheckStructure returns the expected .anthill/ skeleton directories that are
@@ -153,51 +239,4 @@ func DerivationStatus(installDir string) ([]string, error) {
 	}
 	sort.Strings(undrived)
 	return undrived, nil
-}
-
-// SyncState reports an install's synced-through ref against the embedded ref.
-type SyncState struct {
-	InstalledRef string // recorded ref ("" if unstamped / manual)
-	EmbeddedRef  string
-	UpToDate     bool
-	Detail       string
-}
-
-// SyncStatus reads installDir/.anthill/framework.md synced-through and compares
-// it to the embedded TemplateRef.
-func SyncStatus(installDir string) (SyncState, error) {
-	st := SyncState{EmbeddedRef: TemplateRef}
-	path := filepath.Join(installDir, filepath.FromSlash(frameworkRelPath))
-	content, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			st.Detail = "framework.md not found"
-			return st, nil
-		}
-		return st, err
-	}
-	ref, rerr := ReadSyncedThroughRef(content)
-	if rerr != nil {
-		st.Detail = "no synced-through line in framework.md"
-		return st, nil
-	}
-	st.InstalledRef = ref
-	switch {
-	case ref == "":
-		st.Detail = "synced-through unstamped (manual install)"
-	case ref == TemplateRef:
-		st.UpToDate = true
-		st.Detail = "up-to-date (" + shortRef(ref) + ")"
-	default:
-		st.Detail = "behind: install " + shortRef(ref) + " vs embedded " + shortRef(TemplateRef)
-	}
-	return st, nil
-}
-
-// shortRef abbreviates a 40-char commit ref for display.
-func shortRef(ref string) string {
-	if len(ref) > 12 {
-		return ref[:12]
-	}
-	return ref
 }

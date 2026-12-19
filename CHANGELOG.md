@@ -14,3 +14,11 @@ Earlier history: `anthill-cli/CHANGELOG.md` (CLI through 0.8.0),
   `anthill:<skill>`, agent types as `anthill:<type>`, the workflow as `anthill:task-loop`. The
   marketplace file moves to the repository root (`.claude-plugin/marketplace.json`). Each SKILL.md
   carries `metadata.anthill-install` (`project` or `plugin-only`).
+- `anthill init` installs and updates the per-project template (the `.anthill/` tree, the
+  `.gitignore` block, `CLAUDE.template.md` into a fresh project) and writes no skills. It is
+  idempotent: pristine legacy framework-invariant files are updated, locally edited ones kept
+  (`--force` overwrites), derived files never touched. Consumer action: run `anthill init`.
+- `anthill scaffold` and `anthill sync` are hidden stubs that exit 2; `anthill version` prints no
+  template ref; the `sync` skill is removed. `anthill doctor` Section A checks structure,
+  derivation, invariant files and legacy skill copies. framework.md carries `installed-with` and
+  `skills` bullets.

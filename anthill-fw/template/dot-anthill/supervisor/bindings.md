@@ -1,13 +1,13 @@
 # Supervisor bindings — <YOUR PROJECT>
 
 > **PROJECT-SPECIFIC TIER — TEMPLATE.** Swap this file's content for your
-> own domain. The general supervisor contract lives in
-> `.claude/skills/supervisor/SKILL.md` and loads this file on invocation.
+> own domain. The general supervisor contract lives in the `supervisor` skill
+> (the `anthill` plugin, or a project copy) and loads this file on invocation.
 > Derive every value below with the user. Delete this quote block once done.
 
 Project-specific tier of the supervisor mechanism. The general contract
-lives in `.claude/skills/supervisor/SKILL.md` and loads this file on
-invocation.
+lives in the `supervisor` skill (the `anthill` plugin, or a project copy) and
+loads this file on invocation.
 
 ## Worker cap and exclusive resources
 

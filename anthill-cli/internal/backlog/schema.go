@@ -315,3 +315,18 @@ func (s *Store) numberTakenElsewhere(n int, except string) (bool, error) {
 	}
 	return false, nil
 }
+
+// AppendSweepOrder adds workstream ws to the `sweep-order` list in
+// workstreams.md frontmatter when it is not listed, editing the file textually.
+func (s *Store) AppendSweepOrder(ws string) error {
+	listed, err := s.ListedSweepOrder()
+	if err != nil {
+		return err
+	}
+	for _, w := range listed {
+		if w == ws {
+			return nil
+		}
+	}
+	return s.stampKey("sweep-order", strings.Join(append(listed, ws), ", "))
+}

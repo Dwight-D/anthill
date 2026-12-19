@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
+	"regexp"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -13,17 +13,41 @@ import (
 	"github.com/Dwight-D/anthill/anthill-cli/internal/bootstrap"
 )
 
-// defaultWorkstreams are the streams init seeds by default.
-var defaultWorkstreams = []string{"bugs", "cli", "dev", "process"}
+// workstreamNameRe is the accepted shape of a --workstream name: a directory
+// name under .anthill/backlog/.
+var workstreamNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+type initView struct {
+	Root          string   `json:"root"`
+	DryRun        bool     `json:"dry_run"`
+	Created       []string `json:"created"`
+	Updated       []string `json:"updated"`
+	Unchanged     []string `json:"unchanged"`
+	Kept          []string `json:"kept"`
+	LocallyEdited []string `json:"locally_edited"`
+	Gitignore     string   `json:"gitignore"`
+	KeyPrefix     string   `json:"key_prefix,omitempty"`
+	Workstreams   []string `json:"workstreams"`
+	InstalledWith string   `json:"installed_with,omitempty"`
+}
 
 func (a *App) newInitCommand() *cobra.Command {
 	var extra []string
-	var force bool
+	var force, dryRun bool
 	var keyPrefix string
 	cmd := &cobra.Command{
-		Use:   "init [--key-prefix XXX]",
-		Short: "Scaffold a fresh .anthill/ tree",
-		Args:  cobra.NoArgs,
+		Use:   "init [--key-prefix XXX] [--workstream W]... [--force] [--dry-run]",
+		Short: "Install or update the per-project Anthill template (.anthill/, .gitignore block)",
+		Long: "init writes the per-project Anthill installation into the target (--root, else " +
+			"ANTHILL_ROOT, else the current directory; no walk-up): the .anthill/ tree, the " +
+			".gitignore framework block and, into a project that had no .anthill/, " +
+			"CLAUDE.template.md. It writes no skills: they come from the anthill plugin, or " +
+			"project copies via `anthill skills install`. It is idempotent: running it on an " +
+			"existing installation is how a project takes template updates. Framework-invariant " +
+			"files that are pristine legacy copies are updated; locally edited ones are kept " +
+			"unless --force. Every other .anthill file is written when absent and never touched " +
+			"afterwards.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			target := a.rootFlag
 			if target == "" {
@@ -37,77 +61,88 @@ func (a *App) newInitCommand() *cobra.Command {
 					target = cwd
 				}
 			}
-			anthill := filepath.Join(target, ".anthill")
-			if _, err := os.Stat(anthill); err == nil && !force {
-				return preconditionErr(".anthill/ already exists at " + target + "; pass --force to populate without clobbering")
-			}
-			if keyPrefix == "" {
-				keyPrefix = backlog.DefaultKeyPrefix(target)
-			}
-			keyPrefix = strings.ToUpper(strings.TrimSpace(keyPrefix))
-			if !backlog.ValidPrefix(keyPrefix) {
+			prefix := strings.ToUpper(strings.TrimSpace(keyPrefix))
+			if prefix != "" && !backlog.ValidPrefix(prefix) {
 				return usageErr("--key-prefix must be 2 to 5 letters (e.g. ANT)")
 			}
-			streams := append([]string{}, defaultWorkstreams...)
+			var streams []string
 			for _, w := range extra {
-				if w != "" && !contains(streams, w) {
+				if w == "" {
+					continue
+				}
+				if !workstreamNameRe.MatchString(w) || w == backlog.IntakeDir ||
+					w == backlog.DoneDir || w == backlog.DiscardedDir || w == backlog.WorkDir {
+					return usageErr("--workstream " + w + " is not a valid workstream name")
+				}
+				if !contains(streams, w) {
 					streams = append(streams, w)
 				}
 			}
-			dirs := []string{
-				filepath.Join(anthill, "backlog", "intake"),
-				filepath.Join(anthill, "escalations"),
-			}
-			for _, w := range streams {
-				dirs = append(dirs, filepath.Join(anthill, "backlog", w))
-			}
-			for _, d := range dirs {
-				if err := os.MkdirAll(d, 0o755); err != nil {
-					return internalErr(err.Error())
-				}
-			}
-			ws := "---\n" +
-				"schema: " + strconv.Itoa(backlog.CurrentSchema) + "\n" +
-				"key-prefix: " + keyPrefix + "\n" +
-				"sweep-order: " + strings.Join(streams, ", ") + "\n" +
-				"never-implicit:\n" +
-				"change-types: doc, tooling, bugfix, audit, verify, rename, removal, design, subjective\n" +
-				"never-auto-change-types: rename, removal, design, subjective\n" +
-				"---\n\n# Backlog workstreams\n"
-			files := map[string]string{
-				filepath.Join(anthill, "backlog", "CHANGELOG.md"):   "# Improvement Changelog\n\nOne line per closed item, newest first.\n\n## Done\n\n## Discarded (triaged out, not done)\n",
-				filepath.Join(anthill, "backlog", "workstreams.md"): ws,
-				filepath.Join(anthill, "escalations", "LOG.md"):     "# Escalations log\n",
-			}
-			for path, content := range files {
-				if _, err := os.Stat(path); err == nil {
-					continue // never overwrite an existing config file
-				}
-				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-					return internalErr(err.Error())
-				}
-			}
-			// An existing workstreams.md (a scaffolded tree) may still carry the
-			// template's unfilled key-prefix placeholder: fill it in place.
-			store := backlog.NewStore(target)
-			if have, err := store.KeyPrefix(); err == nil && have == "" {
-				if err := store.StampKeyPrefix(keyPrefix); err != nil {
-					return internalErr(err.Error())
-				}
+			res, err := bootstrap.Init(target, bootstrap.InitOptions{
+				Force: force, DryRun: dryRun, KeyPrefix: prefix, Workstreams: streams,
+			})
+			if err != nil {
+				return internalErr(err.Error())
 			}
 			if a.json {
-				return a.emitJSON(map[string]any{
-					"root": target, "workstreams": streams, "key-prefix": keyPrefix, "initialized": true,
+				return a.emitJSON(initView{
+					Root:          target,
+					DryRun:        dryRun,
+					Created:       orEmpty(res.Created),
+					Updated:       orEmpty(res.Updated),
+					Unchanged:     orEmpty(res.Unchanged),
+					Kept:          orEmpty(res.Kept),
+					LocallyEdited: orEmpty(res.LocallyEdited),
+					Gitignore:     res.Gitignore,
+					KeyPrefix:     res.KeyPrefix,
+					Workstreams:   orEmpty(res.Workstreams),
+					InstalledWith: res.InstalledWith,
 				})
 			}
-			a.note("initialized .anthill/ at %s (workstreams: %s; key-prefix %s)", target, strings.Join(streams, ", "), keyPrefix)
+			a.printInitManifest(target, res, dryRun)
 			return nil
 		},
 	}
-	cmd.Flags().StringArrayVar(&extra, "workstream", nil, "seed an extra workstream (repeatable)")
-	cmd.Flags().BoolVar(&force, "force", false, "populate an existing dir without clobbering present files")
+	cmd.Flags().StringArrayVar(&extra, "workstream", nil, "create an extra workstream and add it to sweep-order (repeatable)")
+	cmd.Flags().BoolVar(&force, "force", false, "overwrite locally edited framework-invariant files")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "compute and print the manifest without writing anything")
 	cmd.Flags().StringVar(&keyPrefix, "key-prefix", "", "item key prefix, 2-5 letters (default: first three letters of the root dir name)")
 	return cmd
+}
+
+func (a *App) printInitManifest(target string, r *bootstrap.InitResult, dryRun bool) {
+	prefix := ""
+	if dryRun {
+		prefix = "(dry-run) "
+	}
+	a.answer("%sinit %s: %d created, %d updated, %d kept, %d locally edited, %d unchanged",
+		prefix, target, len(r.Created), len(r.Updated), len(r.Kept), len(r.LocallyEdited), len(r.Unchanged))
+	for _, p := range r.Created {
+		a.answer("  + %s", p)
+	}
+	for _, p := range r.Updated {
+		a.answer("  ~ %s (updated to the template)", p)
+	}
+	for _, p := range r.Kept {
+		a.answer("  = %s (kept: project file differs from the template)", p)
+	}
+	for _, p := range r.LocallyEdited {
+		a.answer("  ! %s (locally edited: kept; --force overwrites)", p)
+	}
+	switch r.Gitignore {
+	case bootstrap.GitignoreSkipped:
+		a.answer("  . .gitignore: skipped (%s)", r.GitignoreNote)
+	default:
+		a.answer("  . .gitignore: %s", r.Gitignore)
+	}
+	if r.KeyPrefix != "" {
+		a.answer("  key-prefix: %s", r.KeyPrefix)
+	}
+	if r.InstalledWith != "" {
+		a.answer("  installed-with: %s", r.InstalledWith)
+	}
+	a.answer("Skills: the anthill plugin (`/plugin marketplace add Dwight-D/anthill`, " +
+		"`/plugin install anthill@anthill`), or `anthill skills install` for project copies.")
 }
 
 // severity classifies how an unhealthy check affects the doctor exit code.
@@ -135,8 +170,8 @@ func (a *App) newDoctorCommand() *cobra.Command {
 		Use:   "doctor",
 		Short: "Install-integrity + runtime data health check (read-only)",
 		Long: "doctor reports two labeled sections: Section A checks install integrity " +
-			"(general-tier skills byte-identical to the pinned template, expected .anthill/ " +
-			"structure, remaining derivation placeholders, sync status) and Section B checks " +
+			"(expected .anthill/ structure, remaining derivation placeholders, framework-invariant " +
+			"files against the template, project skill copies) and Section B checks " +
 			"runtime data integrity (discoverable tree, config present, sweep order, backlog " +
 			"and escalation validity). --strict also fails on remaining placeholders.",
 		Args: cobra.NoArgs,
@@ -157,29 +192,9 @@ func (a *App) newDoctorCommand() *cobra.Command {
 	return cmd
 }
 
-// sectionAChecks builds the install-integrity checks against the pinned template.
+// sectionAChecks builds the install-integrity checks against the template.
 func (a *App) sectionAChecks(root string) []checkResult {
 	var checks []checkResult
-
-	// skill integrity — every general-tier skill byte-identical to the pinned
-	// template; there are no exempted regions.
-	if skills, err := bootstrap.CheckSkillIntegrity(root); err != nil {
-		checks = append(checks, checkResult{"A", "skill-integrity", false, err.Error(), sevHard})
-	} else {
-		var bad []string
-		for _, s := range skills {
-			if !s.OK {
-				bad = append(bad, s.Name+" ("+s.Detail+")")
-			}
-		}
-		if len(bad) == 0 {
-			checks = append(checks, checkResult{"A", "skill-integrity", true,
-				fmt.Sprintf("%d general-tier skills match the pinned template", len(skills)), sevHard})
-		} else {
-			checks = append(checks, checkResult{"A", "skill-integrity", false,
-				"illegal local edits — " + strings.Join(bad, "; "), sevHard})
-		}
-	}
 
 	// structure — expected .anthill/ tree present.
 	if missing, err := bootstrap.CheckStructure(root); err != nil {
@@ -200,13 +215,72 @@ func (a *App) sectionAChecks(root string) []checkResult {
 			fmt.Sprintf("%d file(s) still hold template placeholders: %s", len(undrived), strings.Join(undrived, ", ")), sevStrict})
 	}
 
-	// sync status — installed synced-through vs embedded ref (informational).
-	if st, err := bootstrap.SyncStatus(root); err != nil {
-		checks = append(checks, checkResult{"A", "sync-status", false, err.Error(), sevInfo})
-	} else {
-		checks = append(checks, checkResult{"A", "sync-status", st.UpToDate, st.Detail, sevInfo})
-	}
+	checks = append(checks, a.invariantFilesCheck(root))
+	checks = append(checks, a.skillsCheck(root))
 	return checks
+}
+
+// invariantFilesCheck compares the framework-invariant files with the template:
+// a missing file or a pristine legacy copy is a strict finding ("run anthill
+// init"); a locally edited file is informational.
+func (a *App) invariantFilesCheck(root string) checkResult {
+	res, err := bootstrap.CheckInvariantFiles(root)
+	if err != nil {
+		return checkResult{"A", "invariant-files", false, err.Error(), sevHard}
+	}
+	var stale, edited []string
+	for _, r := range res {
+		switch r.State {
+		case bootstrap.InvariantMissing:
+			stale = append(stale, r.Path+" (missing)")
+		case bootstrap.InvariantLegacy:
+			stale = append(stale, r.Path+" (older template version)")
+		case bootstrap.InvariantEdited:
+			edited = append(edited, r.Path)
+		}
+	}
+	switch {
+	case len(stale) > 0:
+		detail := "out of date — run `anthill init`: " + strings.Join(stale, ", ")
+		if len(edited) > 0 {
+			detail += "; locally edited: " + strings.Join(edited, ", ")
+		}
+		return checkResult{"A", "invariant-files", false, detail, sevStrict}
+	case len(edited) > 0:
+		return checkResult{"A", "invariant-files", false, "locally edited: " + strings.Join(edited, ", "), sevInfo}
+	}
+	return checkResult{"A", "invariant-files", true,
+		fmt.Sprintf("%d framework-invariant files match the template", len(res)), sevStrict}
+}
+
+// skillsCheck reports the project's Anthill skill copies. Without a manifest a
+// legacy copy is a strict finding ("run anthill migrate") and a different skill
+// that uses an Anthill name is informational.
+func (a *App) skillsCheck(root string) checkResult {
+	if _, err := os.Stat(filepath.Join(root, ".anthill", "skills.json")); err == nil {
+		return checkResult{"A", "skills", true, "project copies recorded in .anthill/skills.json", sevHard}
+	}
+	copies, err := bootstrap.CheckSkillCopies(root)
+	if err != nil {
+		return checkResult{"A", "skills", false, err.Error(), sevHard}
+	}
+	var legacyCopies, others []string
+	for _, c := range copies {
+		if c.State == bootstrap.SkillLegacyCopy {
+			legacyCopies = append(legacyCopies, c.Name)
+		} else {
+			others = append(others, c.Name)
+		}
+	}
+	switch {
+	case len(legacyCopies) > 0:
+		return checkResult{"A", "skills", false,
+			"legacy skill copies in .claude/skills — run `anthill migrate`: " + strings.Join(legacyCopies, ", "), sevStrict}
+	case len(others) > 0:
+		return checkResult{"A", "skills", false,
+			"other skill(s) use an Anthill skill name: " + strings.Join(others, ", "), sevInfo}
+	}
+	return checkResult{"A", "skills", true, "no project skill copies (plugin mode)", sevHard}
 }
 
 // sectionBChecks builds the runtime data-integrity checks. It also returns the

@@ -6,14 +6,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
-	"strings"
 )
 
 // PayloadFiles returns every regular file in the embedded template payload as a
-// sorted list of slash-separated paths rooted at the payload top (e.g.
-// ".claude/skills/autonomous/SKILL.md", "CLAUDE.template.md"). Directories are
-// not included; empty payload directories are represented by their .gitkeep /
-// .gitignore marker files.
+// sorted list of slash-separated install paths rooted at the payload top (e.g.
+// ".anthill/README.md", "CLAUDE.template.md"). Directories are not included;
+// empty payload directories are represented by their .gitkeep / .gitignore
+// marker files.
 func PayloadFiles() ([]string, error) {
 	tfs := TemplateFS()
 	var files []string
@@ -61,19 +60,12 @@ func ReadTemplateFile(p string) ([]byte, error) {
 	return fs.ReadFile(TemplateFS(), p)
 }
 
-// frameworkInvariantFiles are the non-skill payload paths that `sync`
-// reconciles alongside the general-tier skills. Inclusion criteria — a file
-// qualifies only if it is ALL of:
-//   - framework-owned (authored upstream, not derived per install: carries none
-//     of the derivation markers),
-//   - byte-identical across every install (no `<YOUR PROJECT>` fill-ins), and
-//   - stateless (not a runtime log/changelog/agenda that accrues content).
-//
-// This is a curated allowlist rather than "every marker-free file" on purpose:
-// runtime-state files (CHANGELOG.md, LOG.md, decisions.md, agenda.md) and inert
-// .gitkeep/.gitignore markers are also marker-free but must never be
-// overwritten by sync. Adding a file here makes it follow upstream on `sync`
-// exactly like a skill (re-copied verbatim when behind, conflict on local edit).
+// frameworkInvariantFiles are the template paths whose content is identical in
+// every installation: framework-owned, free of per-project fill-ins, and
+// stateless. `anthill init` brings them up to the template when they are
+// pristine legacy copies and keeps them when locally edited. The list is a
+// curated allowlist: runtime-state files (CHANGELOG.md, LOG.md, decisions.md,
+// agenda.md) and the inert .gitkeep / .gitignore markers are never in it.
 var frameworkInvariantFiles = []string{
 	".anthill/README.md",
 	".anthill/backlog/README.md",
@@ -81,65 +73,25 @@ var frameworkInvariantFiles = []string{
 	".anthill/escalations/README.md",
 	".anthill/supervisor/brief-template.md",
 	".anthill/supervisor/scratchpad/README.md",
-	"tools/filelock.sh",
-	"tools/supervise.ps1",
-	"tools/supervise.sh",
 }
 
-// FrameworkInvariantFiles returns the curated non-skill payload paths that sync
-// reconciles verbatim (see frameworkInvariantFiles), sorted.
+// FrameworkInvariantFiles returns the framework-invariant install paths,
+// sorted.
 func FrameworkInvariantFiles() []string {
 	out := append([]string(nil), frameworkInvariantFiles...)
 	sort.Strings(out)
 	return out
 }
 
-// SkillFiles returns the payload files that belong to the general-tier skills
-// (anything under ".claude/skills/"), sorted.
-func SkillFiles() ([]string, error) {
-	all, err := PayloadFiles()
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, p := range all {
-		if strings.HasPrefix(p, ".claude/skills/") {
-			out = append(out, p)
+// IsFrameworkInvariant reports whether the install path p is a
+// framework-invariant file.
+func IsFrameworkInvariant(p string) bool {
+	for _, f := range frameworkInvariantFiles {
+		if f == p {
+			return true
 		}
 	}
-	return out, nil
-}
-
-// SkillNameOf returns the skill name for a payload path under
-// ".claude/skills/<name>/...", or "" if the path is not a skill file.
-func SkillNameOf(p string) string {
-	const prefix = ".claude/skills/"
-	if !strings.HasPrefix(p, prefix) {
-		return ""
-	}
-	rest := p[len(prefix):]
-	if i := strings.IndexByte(rest, '/'); i >= 0 {
-		return rest[:i]
-	}
-	return rest
-}
-
-// SkillNames returns the sorted set of general-tier skill names in the payload.
-func SkillNames() ([]string, error) {
-	files, err := SkillFiles()
-	if err != nil {
-		return nil, err
-	}
-	seen := map[string]bool{}
-	var names []string
-	for _, p := range files {
-		if n := SkillNameOf(p); n != "" && !seen[n] {
-			seen[n] = true
-			names = append(names, n)
-		}
-	}
-	sort.Strings(names)
-	return names, nil
+	return false
 }
 
 // InsideGitRepo reports whether dir (or any ancestor) contains a ".git" entry
@@ -182,7 +134,7 @@ func atomicWrite(path string, data []byte, perm os.FileMode) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".anthill-scaffold-*")
+	tmp, err := os.CreateTemp(dir, ".anthill-init-*")
 	if err != nil {
 		return err
 	}
@@ -201,13 +153,4 @@ func atomicWrite(path string, data []byte, perm os.FileMode) error {
 		_ = os.Remove(path)
 	}
 	return os.Rename(tmpName, path)
-}
-
-// fileModeFor picks the on-disk mode for a scaffolded payload path: launcher
-// shell scripts are executable, everything else is a normal file.
-func fileModeFor(slashPath string) os.FileMode {
-	if strings.HasPrefix(slashPath, "tools/") && strings.HasSuffix(slashPath, ".sh") {
-		return 0o755
-	}
-	return 0o644
 }
