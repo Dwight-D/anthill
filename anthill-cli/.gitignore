@@ -1,0 +1,12 @@
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+.claude/worktrees/
+
+# Go build output
+/anthill
+/anthill.exe
+*.test
