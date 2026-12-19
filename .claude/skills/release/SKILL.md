@@ -1,40 +1,53 @@
 ---
 name: release
-description: Release the anthill CLI - bump version, cut the changelog,
-  commit, tag, push, install, and verify. Use when the user asks to
-  release, publish, or cut a new version of the CLI, or when an approved
-  mission ends in a release. Never release on your own initiative.
+description: Release Anthill (CLI and plugin share one version) - run the
+  gates, bump the plugin version, cut the changelog, commit, tag, push,
+  install, and verify. Use when the user asks to release, publish, or cut a
+  new version, or when an approved mission ends in a release. Never release
+  on your own initiative.
 ---
 
-# release (project skill — anthill CLI)
+# release (project skill — Anthill monorepo)
 
-This is a project-specific skill of the parent workspace, not part of the
-Anthill framework's general tier. It drives
-`anthill-cli/tools/release.ps1`.
+A project-specific skill of this repository, not part of the Anthill
+framework's general tier. It drives `tools/release.ps1` from the repository
+root. The version lives in `anthill-claude/.claude-plugin/plugin.json`; the
+CLI embeds it, so one bump releases both. Claude Code updates an installed
+plugin only when that version changes.
 
 ## Procedure
 
-1. Pick the next semantic version from `anthill-cli/CHANGELOG.md` — the
-   `## Unreleased` section is what ships. No Unreleased section usually
-   means there is nothing to release; confirm with the user.
-2. If the release should carry new framework prose, re-vendor the
-   embedded template first (copy `anthill-fw`'s payload files into
-   `anthill-cli/internal/bootstrap/template/`, LF endings, and bump
-   `TemplateRef` in `internal/bootstrap/embed.go`). The script only
-   *warns* about a stale ref; it does not re-vendor.
-3. Run:
+1. Read the `## Unreleased` section of `CHANGELOG.md`: it is what ships. No
+   entries means nothing to release; confirm with the user. Pick the next
+   semantic version (additive features -> minor, fixes only -> patch) or use
+   the version the user gave.
+2. Rehearse:
 
    ```
-   .\anthill-cli\tools\release.ps1 -Version <X.Y.Z>
+   .\tools\release.ps1 -Version <X.Y.Z> -DryRun
    ```
 
-   The script preflights (clean tree, on `main`, not behind origin, tag
-   free), runs `go build`/`go test`, bumps
-   `internal/version/version.go`, dates the changelog's Unreleased
-   section, commits `release: bump version to X.Y.Z`, tags `vX.Y.Z`,
-   pushes `main` + tag, `go install`s, and verifies the installed binary
-   reports the new version.
-4. Report the script's final OK line (or its failure) to the user.
+   It runs preflight (on `main`, clean tree, `main == origin/main`, version
+   greater than the current one, tag free locally and on origin) and every
+   gate (Go build/vet/test; plugin `node --test tests/`, `claude plugin
+   validate .`, `claude plugin test .`; marketplace `claude plugin validate .`),
+   prints the planned edits, and changes nothing.
+3. Release:
 
-After a release that re-embedded a new template ref, consumer installs
-(including this parent one) pick it up via `anthill sync`.
+   ```
+   .\tools\release.ps1 -Version <X.Y.Z>
+   ```
+
+   It bumps `plugin.json`, dates the changelog, re-runs the Go tests, commits
+   `Release vX.Y.Z`, tags `vX.Y.Z` (annotated), pushes `main` and the tag,
+   `go install`s the CLI and checks `anthill version`, then installs the
+   public module at `@vX.Y.Z` from a temp directory and checks it too.
+4. Report the script's final OK line (or its failure), then give the user the
+   update steps it prints: `/plugin marketplace update anthill`,
+   `/plugin update anthill@anthill`, restart, and `anthill init` in each
+   consumer project.
+
+## Notes
+
+- Never force-push. On a rejected push, fetch and rebase, then re-run.
+- Release only from `main`; unmerged branches do not ship.

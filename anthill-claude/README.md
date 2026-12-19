@@ -33,6 +33,12 @@ A session that coordinates agents pays its whole context again on every turn. Tw
 
 Files: `hooks/scripts/supervisor-compact.mjs`, `tests/supervisor-compact.spec.mjs`.
 
+### CLI version check
+
+A `SessionStart` hook (matcher `startup`, `hooks/scripts/cli-version.mjs`) compares the installed `anthill` CLI (`anthill version --json`) with this plugin's version. In a project holding `.anthill/`, a missing or older CLI produces a message (user and model both see it) with the `go install` command; an equal or newer CLI, a project without `.anthill/`, or any failure prints nothing. It always exits 0.
+
+Files: `hooks/scripts/cli-version.mjs`, `tests/cli-version.spec.mjs`.
+
 ### session-profile
 
 ```

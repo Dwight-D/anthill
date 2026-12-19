@@ -5,7 +5,7 @@ on:
   pull_request:
 
 jobs:
-  build-test:
+  go:
     runs-on: ubuntu-latest
     steps:
       - name: Check out code
@@ -27,3 +27,18 @@ jobs:
 
       - name: Test
         run: go test -count=1 . ./anthill-cli/...
+
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Test
+        working-directory: anthill-claude
+        run: node --test tests/
