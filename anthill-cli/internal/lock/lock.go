@@ -41,8 +41,8 @@ type Result struct {
 	File    string  `json:"file"`
 	Worker  string  `json:"worker"`
 	Outcome Outcome `json:"outcome"`
-	Holder  string  `json:"holder,omitempty"`  // current/previous holder when relevant
-	AgeMin  int     `json:"age_min,omitempty"` // age of the lock found
+	Holder  string  `json:"holder,omitempty"` // current/previous holder when relevant
+	AgeMin  int     `json:"age_min"`          // age of the lock found
 }
 
 // Entry is one held lock.
