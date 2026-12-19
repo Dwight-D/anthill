@@ -20,7 +20,7 @@ func fixture(t *testing.T) []byte {
 
 // BlobHash is git's blob sha1: the empty blob has a well-known hash.
 func TestBlobHashKnownVectors(t *testing.T) {
-	if got := BlobHash(nil); got != "e69de29bb2d1d6434b8b29ae775ad8c7e48e4f53" {
+	if got := BlobHash(nil); got != "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391" {
 		t.Fatalf("empty blob hash = %s", got)
 	}
 	if got := BlobHash([]byte("hello\n")); got != "ce013625030ba8dba906f756967f9e9ca394464a" {
