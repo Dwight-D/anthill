@@ -5,7 +5,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
-const PLUGIN = 'anthill-claude'
+const PLUGIN = 'anthill'
 
 // Keyed by canonical ref; `key` is the number within the scope (PAY-3 and global 3 share it).
 const NODES: Record<string, { key: number; title: string; type: string | null; summary: string; content: string | null }> = {

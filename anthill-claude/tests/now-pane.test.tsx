@@ -5,7 +5,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
-const PLUGIN = 'anthill-claude'
+const PLUGIN = 'anthill'
 const ROOT = 'E:\\Dev\\frameworks\\anthill'
 const WORKSTREAMS = '---\nschema: 3\nkey-prefix: ANT\nsequence: 9\n---\n# Workstreams\n'
 
