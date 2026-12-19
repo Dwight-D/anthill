@@ -14,8 +14,8 @@ and where the skills come from.
   release and a plugin update.
 - **Framework source:** this repository, `github.com/Dwight-D/anthill`.
   Releases are tagged `vX.Y.Z`, one version for the CLI and the plugin.
-- **installed-with:** `anthill 0.8.0 (2026-12-07)`; `anthill init` updates it.
-- **skills:** `plugin` (`anthill@anthill`, from the marketplace `anthill` in
+- **installed-with:** anthill 0.16.0 (2026-12-19)
+- **skills:** plugin
   this repository). `.claude/skills/` holds only the project skill `release`.
 
 ## Two-tier discipline

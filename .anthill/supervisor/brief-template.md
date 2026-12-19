@@ -52,7 +52,7 @@ Yours: <files/folders>
 Off-limits: <the other worker's territory, named>
 Shared resources: <rules per .anthill/supervisor/bindings.md — VCS
 discipline, resource turn-taking. A shared file outside every worker's
-territory is edited under `tools/filelock.sh` (claim, edit, gate, commit,
+territory is edited under `anthill lock` (claim, edit, gate, commit,
 release), never by asking the supervisor for a turn>
 
 REPORTING

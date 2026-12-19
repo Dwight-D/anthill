@@ -2,8 +2,8 @@
 
 Everything the Anthill harness produces or consumes lives here, checked in
 with the project. This is the **specific tier**: the general-tier mechanisms
-live in `.claude/skills/` (portable verbatim) and load their config from
-this directory on invocation.
+are the Anthill skills (from the `anthill` plugin, or project copies) and
+load their config from this directory on invocation.
 
 Every file here is one of two classes:
 
@@ -18,7 +18,7 @@ Every file here is one of two classes:
 ```
 .anthill/
   README.md            # this file
-  framework.md         # config  — provenance + sync state against the upstream repo
+  framework.md         # config  — provenance: installed-with + skills source
   resources.md         # config  — exclusive-resource inventory + derived caps
   autonomy.md          # config  — autonomous-worker proceed-list + decisions-log path
   decisions.md         # runtime — routine-choice log for autonomous work
@@ -48,6 +48,6 @@ Every file here is one of two classes:
 
 ## Adoption rule
 
-Take the `.claude/skills/` general tier unchanged; **derive** this directory
-from your environment. Runtime artifacts start empty (the agenda seeds from
+Take the Anthill skills unchanged (the `anthill` plugin, or project copies via
+`anthill skills install`); **derive** this directory from your environment. Runtime artifacts start empty (the agenda seeds from
 the user's first briefing). See `INSTALLATION.md` at the repo root.

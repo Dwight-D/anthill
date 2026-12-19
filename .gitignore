@@ -1,13 +1,16 @@
-# >>> anthill scaffold (framework ignore rules) >>>
+# >>> anthill (framework ignore rules) >>>
 # OS / editor cruft
 .DS_Store
 Thumbs.db
 *.swp
 
+# Task-loop worktrees (controller-created, one per run)
+.anthill/worktrees/
+
 # The supervisor scratchpad is runtime-only (its own .gitignore keeps README).
-# Runtime backlog items, agenda contents, and escalation records ARE checked
-# in by design — they are the harness's durable state.
-# <<< anthill scaffold <<<
+# Runtime backlog items and agenda contents ARE checked in by design — they are
+# the harness's durable state.
+# <<< anthill <<<
 
 # Go build output
 /anthill
