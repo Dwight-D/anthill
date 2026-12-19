@@ -163,7 +163,7 @@ test('1.5 presets are shorthand for until and gates (F-IP-L01): build runs to de
 test('1.6 spec preset: until spec, escalate gates: full spec by the spec-writer, then a review stop on spec.md', async () => {
   const { r, stages, calls } = await run(withKey({ preset: 'spec' }), { state: () => st({ filled: [], plan: { spec: 'full' } }) })
   assert.deepEqual(stages, ['explore', 'spec'])
-  assert.equal(callOf(calls, 'spec').opts.agentType, 'anthill-claude:loop-thinker')
+  assert.equal(callOf(calls, 'spec').opts.agentType, 'anthill:loop-thinker')
   assert.equal(callOf(calls, 'spec').opts.model, 'opus')
   assert.equal(r.outcome, 'review')
   assert.equal(r.stage, 'spec-review')
@@ -222,7 +222,7 @@ test('2.2 without args.state one preflight agent runs first, with the exact comm
 test('2.3 the preflight role is loop-thinker, haiku, low, with an { exitCode, stdout } schema', async () => {
   const { calls } = await run(withKey(), { preflight: () => pre(st()) })
   const c = calls[0]
-  assert.equal(c.opts.agentType, 'anthill-claude:loop-thinker')
+  assert.equal(c.opts.agentType, 'anthill:loop-thinker')
   assert.equal(c.opts.model, 'haiku')
   assert.equal(c.opts.effort, 'low')
   assert.ok(c.opts.label.endsWith(` ${KEY}`))
@@ -467,7 +467,7 @@ test('3.6 a plan field holding a path is decided: no plan stage, no research, no
 test('3.7 the lead role: loop-thinker, sonnet, medium; prompt starts with the frame and names its stage command', async () => {
   const { calls } = await run(withKey(), { state: st({ plan: { research: '' } }), plan: lead({ decided: ['research'] }) })
   const c = callOf(calls, 'plan')
-  assert.equal(c.opts.agentType, 'anthill-claude:loop-thinker')
+  assert.equal(c.opts.agentType, 'anthill:loop-thinker')
   assert.equal(c.opts.model, 'sonnet')
   assert.equal(c.opts.effort, 'medium')
   assert.ok(c.prompt.startsWith(FRAME))
@@ -605,7 +605,7 @@ test('3.23 a brief spec the lead did not write in the plan call gets one separat
     plan: lead({ research: 'none', spec: 'brief', decided: ['research', 'spec'], wroteBriefSpec: false }),
   })
   assert.deepEqual(stages, ['plan', 'spec', 'implement'])
-  assert.equal(callOf(calls, 'spec').opts.agentType, 'anthill-claude:loop-thinker')
+  assert.equal(callOf(calls, 'spec').opts.agentType, 'anthill:loop-thinker')
   assert.equal(callOf(calls, 'spec').opts.model, 'sonnet')
 })
 
@@ -638,7 +638,7 @@ test('3.27 research stage: runs when needed and the slot is empty; not when the 
   assert.ok(x.stages.includes('research'))
   assert.ok(x.stages.indexOf('research') < x.stages.indexOf('implement'))
   assert.equal(callOf(x.calls, 'research').opts.model, 'opus')
-  assert.equal(callOf(x.calls, 'research').opts.agentType, 'anthill-claude:loop-researcher')
+  assert.equal(callOf(x.calls, 'research').opts.agentType, 'anthill:loop-researcher')
   x = await run(withKey(), { state: st({ filled: ['context', 'spec', 'research'], plan: { research: 'needed' } }) })
   assert.ok(!x.stages.includes('research'))
 })
@@ -773,7 +773,7 @@ test('4.5 research gate escalate from the launch reviews after the researcher', 
 test('5.1 api slot filled on the trivial path: no implement from scratch; an implementer RESUME call re-checks and the controller delivers', async () => {
   const { r, calls, stages } = await run(withKey(), { state: st({ filled: ['context', 'spec', 'api'] }) })
   assert.deepEqual(stages, ['implement'])
-  assert.equal(calls[0].opts.agentType, 'anthill-claude:loop-coder')
+  assert.equal(calls[0].opts.agentType, 'anthill:loop-coder')
   assert.ok(calls[0].prompt.includes('RESUME'))
   assert.equal(r.outcome, 'delivered')
   assert.equal(r.deliveredBy, 'implementer')
@@ -882,12 +882,12 @@ test('6.3 a mix of a tested and an untested mode is on the tested path', async (
 
 test('6.4 a ui-flow item runs the test-runner on loop-frontend-tester; other tested modes use loop-coder', async () => {
   let x = await run(withKey(), { state: st({ plan: { test: ['ui-flow'] } }) })
-  assert.equal(callOf(x.calls, 'run-tests').opts.agentType, 'anthill-claude:loop-frontend-tester')
-  assert.equal(callOf(x.calls, 'implement').opts.agentType, 'anthill-claude:loop-coder')
+  assert.equal(callOf(x.calls, 'run-tests').opts.agentType, 'anthill:loop-frontend-tester')
+  assert.equal(callOf(x.calls, 'implement').opts.agentType, 'anthill:loop-coder')
   x = await run(withKey(), { state: st({ plan: { test: ['unit', 'ui-flow'] } }) })
-  assert.equal(callOf(x.calls, 'run-tests').opts.agentType, 'anthill-claude:loop-frontend-tester')
+  assert.equal(callOf(x.calls, 'run-tests').opts.agentType, 'anthill:loop-frontend-tester')
   x = await run(withKey(), { state: st({ plan: { test: ['http'] } }) })
-  assert.equal(callOf(x.calls, 'run-tests').opts.agentType, 'anthill-claude:loop-coder')
+  assert.equal(callOf(x.calls, 'run-tests').opts.agentType, 'anthill:loop-coder')
 })
 
 // ---------------------------------------------------------------- 7. gates
@@ -966,7 +966,7 @@ test('8.1 product-bug: the implementer fixes (no delivery, no test commands), th
   assert.ok(fix.prompt.includes('FIX ROUND 1'))
   assert.ok(fix.prompt.includes('EVIDENCE: no'))
   assert.ok(!fix.prompt.includes('RUN-CMD-XYZ'))
-  assert.equal(fix.opts.agentType, 'anthill-claude:loop-coder')
+  assert.equal(fix.opts.agentType, 'anthill:loop-coder')
   assert.equal(r.fixRounds, 1)
   assert.equal(r.outcome, 'delivered')
   assert.equal(r.deliveredBy, 'test-runner')
@@ -1146,7 +1146,7 @@ test('10.4 every call carries its role type, model, effort, a schema and a label
   for (const c of calls) {
     // a brief spec is written by the lead (sonnet, medium); a full spec by the spec-writer
     const [type, model, effort] = c.stage === 'spec' && r2.calls.includes(c) ? ['loop-thinker', 'sonnet', 'medium'] : want[c.stage]
-    assert.equal(c.opts.agentType, `anthill-claude:${type}`, c.stage)
+    assert.equal(c.opts.agentType, `anthill:${type}`, c.stage)
     assert.equal(c.opts.model, model, c.stage)
     assert.equal(c.opts.effort, effort, c.stage)
     assert.ok(c.opts.schema && typeof c.opts.schema === 'object', c.stage)
@@ -1160,7 +1160,7 @@ test('10.4 every call carries its role type, model, effort, a schema and a label
 test('10.5 every agentType the workflow uses is a shipped agent file', async () => {
   const shipped = readdirSync(new URL('../agents/', import.meta.url)).map(f => f.replace(/\.md$/, ''))
   const { calls } = await run(withKey({ preset: 'full' }), { preflight: () => pre(bare({ plan: { research: '', spec: '', test: ['ui-flow'] } })), plan: lead({ research: 'needed', spec: 'full', test: ['ui-flow'], decided: ['research', 'spec'], wroteAcceptance: true }) })
-  for (const c of calls) assert.ok(shipped.includes(c.opts.agentType.replace('anthill-claude:', '')), c.opts.agentType)
+  for (const c of calls) assert.ok(shipped.includes(c.opts.agentType.replace('anthill:', '')), c.opts.agentType)
 })
 
 test('10.6 stage agents name their stage in the prompt; the explorer gets a report path', async () => {

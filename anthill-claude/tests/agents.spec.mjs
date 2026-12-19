@@ -9,16 +9,16 @@ const CODER = [...BASE, 'Edit', 'Write', 'Bash', 'PowerShell']
 const THINK = [...BASE, 'Write', 'Bash']
 const RESEARCH = [...THINK, 'WebSearch', 'WebFetch']
 const LOOP_FRAME = t => `You are a subagent of type \`${t}\`. Your prompt carries your role contract and your task; follow the contract. Return only what the prompt asks for.`
-const WORKER_FRAME = t => `You are a subagent of type \`${t}\`. The autonomy contract (the \`autonomous\` skill) is preloaded; a brief whose first line invokes \`/autonomous\` means follow it. Your prompt carries your task; return only what it asks for.`
+const WORKER_FRAME = t => `You are a subagent of type \`${t}\`. The autonomy contract (the \`anthill:autonomous\` skill) is preloaded; a brief whose first line invokes \`/anthill:autonomous\` or \`/autonomous\` means follow it. Your prompt carries your task; return only what it asks for.`
 const EXPECT = {
-  explorer: { tools: THINK, skills: ['anthill-claude:worker-explore'], frame: LOOP_FRAME },
+  explorer: { tools: THINK, skills: ['anthill:worker-explore'], frame: LOOP_FRAME },
   'loop-thinker': { tools: THINK, skills: [], frame: LOOP_FRAME },
   'loop-coder': { tools: CODER, skills: [], frame: LOOP_FRAME },
   'loop-researcher': { tools: RESEARCH, skills: [], frame: LOOP_FRAME },
   'loop-frontend-tester': { tools: [...CODER, 'mcp__claude-in-chrome'], skills: [], frame: LOOP_FRAME },
-  thinker: { tools: [...THINK, 'SendMessage'], skills: ['autonomous'], frame: WORKER_FRAME },
-  coder: { tools: [...CODER, 'SendMessage'], skills: ['autonomous'], frame: WORKER_FRAME },
-  researcher: { tools: [...RESEARCH, 'SendMessage'], skills: ['autonomous'], frame: WORKER_FRAME },
+  thinker: { tools: [...THINK, 'SendMessage'], skills: ['anthill:autonomous'], frame: WORKER_FRAME },
+  coder: { tools: [...CODER, 'SendMessage'], skills: ['anthill:autonomous'], frame: WORKER_FRAME },
+  researcher: { tools: [...RESEARCH, 'SendMessage'], skills: ['anthill:autonomous'], frame: WORKER_FRAME },
   sheets: { tools: ['Read', 'Write', 'Bash', 'PowerShell', 'mcp__claude_ai_Google_Sheets'], skills: ['xlsx'], frame: LOOP_FRAME },
 }
 
