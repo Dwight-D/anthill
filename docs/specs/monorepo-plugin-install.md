@@ -1,10 +1,8 @@
 # Anthill monorepo and plugin-installed skills — implementation spec
 
-Status: approved for implementation, 2026-12-19. Executable without the
-conversation that produced it. Evidence behind the facts cited here:
-`.anthill/supervisor/scratchpad/2026-12-19-monorepo-plugin-install.md` (the
-findings report; `§n` below refers to its sections). User decisions:
-`.anthill/supervisor/agenda.md`, "Current theme (2026-12-19)".
+Status: implemented in v0.16.0 (2026-12-19); backlog items `ANT-61`..`ANT-70`
+are waves 0..9. `§n` references point to the mission's findings report, which
+was ephemeral and is not kept.
 
 The document has two parts. **Part A** states what the system is once the
 mission is done. **Part B** is the transition: the history merge, the waves

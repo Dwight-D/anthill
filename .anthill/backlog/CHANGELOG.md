@@ -64,3 +64,5 @@ work landed in. Newest first.
 - 2026-07-20 — **stand-up-go-build-test-harness** (dev) — go.mod (module github.com/Dwight-D/anthill-cli), minimal cobra root command + real unit tests, CI workflow. `go build ./...` / `go test ./...` exit 0 verified. Bootstraps evidence-based done. (Migrated from the superseded `anthill-cli/` installation.)
 
 ## Discarded (triaged out, not done)
+- 2026-12-19 ANT-17 — discarded: sync leaves retired skills in place and doctor does not see them
+- 2026-12-19 ANT-16 — discarded: sync --dry-run reports 0 conflicts for a locally edited skill (supervisor/SKILL.md) and plans to overwrite it

@@ -1,11 +1,18 @@
 ---
 title: Release preflight 'clean tree' trips on the in-flight backlog item in the monorepo
+summary: release.ps1 preflight ignores pending .anthill/ harness changes and still refuses dirty code
 value: Every release run from an item (task loop or worker) fails preflight until someone commits harness state by hand.
-status: new
+workstream: dev
+status: triaged
 dispatch: proposed
+disposition: auto
 priority: normal
 reporter: supervisor
+change-type: tooling
+risk: reversible
+verify: release.ps1 -DryRun passes with only .anthill/ files dirty and fails with a dirty code file
 created-at: "2026-12-19T01:40:19Z"
+triaged-at: "2026-12-19T12:52:33Z"
 ---
 
 ## Description
@@ -14,6 +21,7 @@ Monorepo mission 2026-12-19, ANT-67 (wave 6): the task loop's test-runner ran 't
 ## Acceptance
 
 ## Triage
+Touches tools/release.ps1 like ANT-72: run after it.
 
 ## Plan
 
@@ -22,3 +30,4 @@ Monorepo mission 2026-12-19, ANT-67 (wave 6): the task loop's test-runner ran 't
 ## Log
 - 2026-12-19T01:40:19Z new by worker:f1f8d80a
 - 2026-12-19T01:40:23Z reporter: worker → supervisor
+- 2026-12-19T12:52:33Z triage → dev by worker:f1f8d80a
