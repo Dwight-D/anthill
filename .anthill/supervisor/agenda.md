@@ -14,7 +14,34 @@ Updated: 2026-12-03 (battlehounds loop feedback shipped: CLI 0.7.0, plugin 0.14.
   Go companion CLI â€” schema owner and bootstrap surface, `go install`), and
   `anthill-claude/` (the per-user Claude Code plugin: mods and hooks).
 
-## Current theme (2026-12-15): anthill-factory
+## Current theme (2026-12-19): one monorepo, plugin-installed skills
+
+- Move all Anthill sub-components into one monorepo rooted at this
+  directory (`E:\Dev\frameworks\anthill`).
+- Install every skill through the Claude Code plugin; the CLI no longer
+  pulls skills into a project. A per-project installation step remains:
+  it creates the project's `.anthill/` init, binding files and the like.
+- Decided 2026-12-19: the monorepo holds `anthill-fw`, `anthill-cli`,
+  `anthill-claude` (factory stays its own repo); each repo's history is
+  preserved; the remote is `Dwight-D/anthill` (fast-forward of its history
+  if feasible; the cli and claude repos are archived with a pointer); this
+  directory's harness state (`.anthill/` backlog, agenda; scratchpad
+  ignored) is committed to the monorepo.
+- Fallback (2026-12-19): skills must still be installable into a specific
+  repo. Plugin project-scope install is unreliable when the plugin is
+  already installed at user level, so the CLI keeps a fallback that
+  installs the skills project-wide.
+- Decided 2026-12-19: the plugin is renamed `anthill` (`/anthill:<skill>`);
+  CLI and plugin share one version and one release; filelock and the
+  supervisor launcher become CLI subcommands; workers may edit the
+  CLAUDE.md files, `.claude/settings*.json`, CI config and the parent's
+  skill copy within this mission (the user's `~/.claude/settings.json`
+  stays theirs).
+- Findings: `.anthill/supervisor/scratchpad/2026-12-19-monorepo-plugin-install.md`.
+- Contract: `docs/specs/monorepo-plugin-install.md`; backlog items
+  `ANT-61`..`ANT-70` are waves 0..9 in order.
+
+## Paused theme (2026-12-15): anthill-factory
 
 - Build an automated software factory in `anthill-factory/` (Node.js +
   TypeScript). Slack is the primary interface: the bot acts only when
