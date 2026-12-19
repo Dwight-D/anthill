@@ -4,7 +4,7 @@ value: Every release run from an item (task loop or worker) fails preflight unti
 status: new
 dispatch: proposed
 priority: normal
-reporter: worker
+reporter: supervisor
 created-at: "2026-12-19T01:40:19Z"
 ---
 
@@ -21,3 +21,4 @@ Monorepo mission 2026-12-19, ANT-67 (wave 6): the task loop's test-runner ran 't
 
 ## Log
 - 2026-12-19T01:40:19Z new by worker:f1f8d80a
+- 2026-12-19T01:40:23Z reporter: worker → supervisor
