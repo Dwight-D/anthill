@@ -46,12 +46,12 @@ function Invoke-Native([string]$Dir, [string]$Exe, [string[]]$Arguments, [switch
     return $code
 }
 
-function Git([string[]]$Arguments, [switch]$Quiet) {
+function Invoke-Git([string[]]$Arguments, [switch]$Quiet) {
     return (Invoke-Native $repo 'git' $Arguments -Quiet:$Quiet)
 }
 
-function Git-Out([string[]]$Arguments) {
-    $null = Git $Arguments -Quiet
+function Get-GitOut([string[]]$Arguments) {
+    $null = Invoke-Git $Arguments -Quiet
     return (($script:lastOutput -join "`n").Trim())
 }
 
@@ -61,20 +61,20 @@ function Parse-Semver([string]$v) {
 }
 
 # --- Preflight ---
-if (Git-Out @('status', '--porcelain')) { Fail "working tree not clean" }
-$branch = Git-Out @('branch', '--show-current')
+if (Get-GitOut @('status', '--porcelain')) { Fail "working tree not clean" }
+$branch = Get-GitOut @('branch', '--show-current')
 if ($branch -ne 'main') { Fail "on branch '$branch', not main" }
-if ((Git @('fetch', 'origin', '--quiet') -Quiet) -ne 0) { Fail "git fetch failed" }
-$head = Git-Out @('rev-parse', 'main')
-$remote = Git-Out @('rev-parse', 'origin/main')
+if ((Invoke-Git @('fetch', 'origin', '--quiet') -Quiet) -ne 0) { Fail "git fetch failed" }
+$head = Get-GitOut @('rev-parse', 'main')
+$remote = Get-GitOut @('rev-parse', 'origin/main')
 if ($head -ne $remote) { Fail "main ($head) != origin/main ($remote); push or pull first" }
 
 $manifestText = [System.IO.File]::ReadAllText($manifest, $utf8)
 if ($manifestText -notmatch '"version"\s*:\s*"(\d+\.\d+\.\d+)"') { Fail "version not found in plugin.json" }
 $current = $Matches[1]
 if ((Parse-Semver $Version) -le (Parse-Semver $current)) { Fail "version $Version is not greater than current $current" }
-if (Git-Out @('tag', '-l', "v$Version")) { Fail "tag v$Version already exists locally" }
-if (Git-Out @('ls-remote', '--tags', 'origin', "refs/tags/v$Version")) { Fail "tag v$Version already exists on origin" }
+if (Get-GitOut @('tag', '-l', "v$Version")) { Fail "tag v$Version already exists locally" }
+if (Get-GitOut @('ls-remote', '--tags', 'origin', "refs/tags/v$Version")) { Fail "tag v$Version already exists on origin" }
 Write-Host "release: preflight OK (current $current -> $Version)"
 
 # --- Gates ---
@@ -117,11 +117,11 @@ if ($DryRun) {
 
 # --- Re-run Go tests (version parse), commit, tag, push ---
 Gate $repo 'go' @('test', '-count=1', '.', './anthill-cli/...')
-if ((Git @('add', 'anthill-claude/.claude-plugin/plugin.json', 'CHANGELOG.md')) -ne 0) { Fail "git add failed" }
-if ((Git @('commit', '-q', '-m', "Release v$Version")) -ne 0) { Fail "commit failed" }
-if ((Git @('tag', '-a', "v$Version", '-m', "v$Version")) -ne 0) { Fail "tag failed" }
-if ((Git @('push', 'origin', 'main')) -ne 0) { Fail "push main failed" }
-if ((Git @('push', 'origin', "v$Version")) -ne 0) { Fail "push tag failed" }
+if ((Invoke-Git @('add', 'anthill-claude/.claude-plugin/plugin.json', 'CHANGELOG.md')) -ne 0) { Fail "git add failed" }
+if ((Invoke-Git @('commit', '-q', '-m', "Release v$Version")) -ne 0) { Fail "commit failed" }
+if ((Invoke-Git @('tag', '-a', "v$Version", '-m', "v$Version")) -ne 0) { Fail "tag failed" }
+if ((Invoke-Git @('push', 'origin', 'main')) -ne 0) { Fail "push main failed" }
+if ((Invoke-Git @('push', 'origin', "v$Version")) -ne 0) { Fail "push tag failed" }
 
 # --- Install and verify ---
 if ((Invoke-Native $repo 'go' @('install', './anthill-cli/cmd/anthill')) -ne 0) { Fail "go install failed" }
