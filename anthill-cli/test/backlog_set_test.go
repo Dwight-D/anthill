@@ -403,3 +403,25 @@ func TestSetHelpDocumentsAcceptanceFlags(t *testing.T) {
 	wantContains(t, out, "--acceptance", "set --help")
 	wantContains(t, out, "--acceptance-file", "set --help")
 }
+
+// TestSetAcceptanceBOM: a leading BOM is stripped from file and stdin input.
+func TestSetAcceptanceBOM(t *testing.T) {
+	root, path := acceptItem(t)
+	f := filepath.Join(t.TempDir(), "accbom.txt")
+	if err := os.WriteFile(f, []byte("\ufeff- bom file\n- second\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wantExit(t, runIn(t, root, "backlog", "set", key(1), "--acceptance-file", f), 0)
+	body := readAll(t, path)
+	if strings.Contains(body, "\ufeff") {
+		t.Fatalf("file input left U+FEFF: %q", body)
+	}
+	wantContains(t, section(t, body, "Acceptance"), "- bom file", "Acceptance body")
+
+	wantExit(t, runInStdin(t, root, "\ufeff- bom stdin\n- other\n", "backlog", "set", key(1), "--acceptance-file", "-"), 0)
+	body = readAll(t, path)
+	if strings.Contains(body, "\ufeff") {
+		t.Fatalf("stdin input left U+FEFF: %q", body)
+	}
+	wantContains(t, section(t, body, "Acceptance"), "- bom stdin", "Acceptance body")
+}

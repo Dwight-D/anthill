@@ -7,6 +7,8 @@ Earlier history: `anthill-cli/CHANGELOG.md` (CLI through 0.8.0),
 
 ## Unreleased
 
+- The CLI strips a leading UTF-8 BOM from every user-input file it reads (`--plan-file`, `--acceptance-file`, `--description-file`, `--evidence-file`), so BOM-prefixed acceptance files keep all lines (ANT-71).
+
 ## 0.16.0 — 2026-12-19
 
 - `anthill skills install|remove|list` and `anthill init --skills`: project-copy mode with rendered

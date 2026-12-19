@@ -208,14 +208,14 @@ func (a *App) newBacklogPlan() *cobra.Command {
 				if err != nil {
 					return validationErr("cannot read plan file: " + err.Error())
 				}
-				o.PlanText, o.PlanTextSet = string(data), true
+				o.PlanText, o.PlanTextSet = string(backlog.StripBOM(data)), true
 			}
 			if acceptanceFile != "" {
 				data, err := os.ReadFile(acceptanceFile)
 				if err != nil {
 					return validationErr("cannot read acceptance file: " + err.Error())
 				}
-				o.Acceptance, o.AcceptanceSet = string(data), true
+				o.Acceptance, o.AcceptanceSet = string(backlog.StripBOM(data)), true
 			}
 			if research == "" && spec == "" && test == "" && planFile == "" && acceptanceFile == "" && len(clear) == 0 {
 				return validationErr("provide at least one of --research, --spec, --test, --plan-file, --acceptance-file, --clear")
