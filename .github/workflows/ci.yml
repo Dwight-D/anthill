@@ -7,6 +7,7 @@ on:
 jobs:
   build-test:
     runs-on: ubuntu-latest
+    defaults: { run: { working-directory: anthill-cli } }
     steps:
       - name: Check out code
         uses: actions/checkout@v4
