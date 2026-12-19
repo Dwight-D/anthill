@@ -1,7 +1,8 @@
 ---
 title: 'Monorepo wave 6: One version, one release, CI, CLI version-check hook'
 value: Part of moving Anthill into one monorepo with plugin-installed skills and a CLI init/fallback install step.
-status: in-progress
+status: blocked
+stage: run-tests
 dispatch: proposed
 priority: normal
 reporter: supervisor
@@ -36,3 +37,8 @@ Wave 6 of the monorepo + plugin-installed-skills mission (user mission 2026-12-1
 - 2026-12-19T01:25:10Z attach spec docs/specs/monorepo-plugin-install.md by worker:f1f8d80a
 - 2026-12-19T01:25:10Z plan research=none test=unit acceptance by worker:f1f8d80a
 - 2026-12-19T01:25:10Z claim (from new) by task-loop:ANT-67 (session f1f8d80a…)
+- 2026-12-19T01:25:27Z stage explore by task-loop:ANT-67
+- 2026-12-19T01:25:52Z stage implement by task-loop:ANT-67
+- 2026-12-19T01:32:38Z stage write-tests by task-loop:ANT-67
+- 2026-12-19T01:33:39Z stage run-tests by task-loop:ANT-67
+- 2026-12-19T01:37:19Z block by worker:f1f8d80a: run-tests environment: dry-run preflight saw the item file dirty; controller re-runs
