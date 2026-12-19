@@ -131,7 +131,7 @@ func Init(target string, opt InitOptions) (*InitResult, error) {
 	// key-prefix: fill the template placeholder, never replace a real prefix.
 	if !opt.DryRun {
 		store := backlog.NewStore(target)
-		if have, err := store.KeyPrefix(); err == nil && have == "" {
+		if store.KeyPrefixIsPlaceholder() {
 			prefix := opt.KeyPrefix
 			if prefix == "" {
 				prefix = backlog.DefaultKeyPrefix(target)

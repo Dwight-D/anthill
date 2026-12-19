@@ -119,6 +119,13 @@ func (s *Store) KeyPrefix() (string, error) {
 	return p, nil
 }
 
+// KeyPrefixIsPlaceholder reports whether workstreams.md carries the template's
+// unfilled key-prefix placeholder (false when the file or the key is absent).
+func (s *Store) KeyPrefixIsPlaceholder() bool {
+	_, p, err := s.workstreamsMeta()
+	return err == nil && IsPrefixPlaceholder(p)
+}
+
 // IsPrefixPlaceholder reports whether v is the framework template's unfilled
 // key-prefix placeholder (an angle-bracketed token such as `<PREFIX>`).
 func IsPrefixPlaceholder(v string) bool {
