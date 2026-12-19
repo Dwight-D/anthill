@@ -98,6 +98,9 @@ func TestDoctorSkillsPluginMode(t *testing.T) {
 		t.Fatalf("skills check not ok on a clean install: %v", c)
 	}
 
+	if err := os.MkdirAll(filepath.Dir(skillPath(dir, "triage")), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	writeRaw(t, skillPath(dir, "triage"), "my own triage skill\n")
 	wantExit(t, runIn(t, dir, "doctor"), 0)
 	wantExit(t, runIn(t, dir, "doctor", "--strict"), 3) // placeholders only; see derivation test

@@ -23,7 +23,7 @@ func TestInitScaffolds(t *testing.T) {
 
 	base := filepath.Join(dir, ".anthill")
 	for _, sub := range []string{
-		"backlog/intake", "backlog/cli", "backlog/dev", "backlog/process",
+		"backlog/intake", "backlog/product", "backlog/dev", "backlog/process",
 		"backlog/bugs", "escalations",
 	} {
 		wantFilePresent(t, filepath.Join(base, sub))

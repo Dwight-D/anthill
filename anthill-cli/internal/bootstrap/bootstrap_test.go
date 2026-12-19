@@ -401,14 +401,15 @@ func TestCheckInvariantFilesStates(t *testing.T) {
 
 // TestCheckSkillCopies: a directory under .claude/skills/ with an Anthill
 // skill name is a legacy copy when a file matches a legacy blob, else another
-// skill; the retired name sync is not an Anthill skill name.
+// skill; the retired name sync is still an Anthill skill name (A6.2), so
+// leftover sync copies are recognised.
 func TestCheckSkillCopies(t *testing.T) {
 	names, err := AnthillSkillNames()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if contains(names, "sync") {
-		t.Error("AnthillSkillNames lists the deleted skill sync")
+	if !contains(names, "sync") {
+		t.Errorf("AnthillSkillNames lacks the retired skill name sync: %v", names)
 	}
 	if !contains(names, "triage") {
 		t.Fatalf("AnthillSkillNames lacks triage: %v", names)
