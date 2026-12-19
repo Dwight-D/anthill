@@ -3,8 +3,7 @@ title: Release preflight 'clean tree' trips on the in-flight backlog item in the
 summary: release.ps1 preflight ignores pending .anthill/ harness changes and still refuses dirty code
 value: Every release run from an item (task loop or worker) fails preflight until someone commits harness state by hand.
 workstream: dev
-status: in-progress
-stage: implement
+status: done
 dispatch: proposed
 disposition: auto
 priority: normal
@@ -20,6 +19,8 @@ triaged-at: "2026-12-19T12:52:33Z"
 claimed-at: "2026-12-19T12:57:07Z"
 claimed-by: task-loop:ANT-73
 session: f1f8d80a-fe78-49e6-9042-751f0b4d5eb5
+delivered-at: "2026-12-19T13:00:13Z"
+closed-at: "2026-12-19T13:02:43Z"
 ---
 
 ## Description
@@ -36,6 +37,24 @@ Touches tools/release.ps1 like ANT-72: run after it.
 ## Plan
 
 ## Evidence
+**2026-12-19T13:00:13Z** — task-loop:ANT-73
+.anthill/backlog/work/ANT-73/evidence.md: build exit 0, acceptance 2 passed, 1 pending (controller: 1)
+# Evidence — ANT-73
+
+Path: trivial
+
+## Build gate (implementer, api.md)
+No build gate applies (PowerShell script); command: none, exit code 0.
+
+## Commits
+a013a06
+
+## Acceptance checks
+1. passed — `tools/release.ps1` preflight treats changes under `.anthill/` as harness state.
+   Command: with untracked `.anthill/zz-probe.txt` in the worktree, `powershell -NoProfile -File tools\release.ps1 -Version 9.9.9 -DryRun`; exit 1; output: `release: FAILED - on branch 'task-loop-ANT-73', not main` (clean-tree check passed; failure is the later branch check). Release commit stages only plugin.json and CHANGELOG.md (unchanged).
+2. passed — refuses outside `.anthill/` naming the path.
+   Command: with untracked `zz-probe.txt`, same command; exit 1; output: `release: FAILED - working tree not clean: zz-probe.txt`.
+3. pending — owner: controller. Needs `main`.
 
 ## Log
 - 2026-12-19T01:40:19Z new by worker:f1f8d80a
@@ -46,3 +65,6 @@ Touches tools/release.ps1 like ANT-72: run after it.
 - 2026-12-19T12:57:17Z stage explore by task-loop:ANT-73
 - 2026-12-19T12:57:42Z stage spec by task-loop:ANT-73
 - 2026-12-19T12:57:52Z stage implement by task-loop:ANT-73
+- 2026-12-19T13:00:13Z stage deliver by task-loop:ANT-73
+- 2026-12-19T13:00:13Z deliver by task-loop:ANT-73
+- 2026-12-19T13:02:43Z close --done by worker:f1f8d80a: preflight tolerates .anthill/ changes, refuses and names dirty code paths; both checked on main
