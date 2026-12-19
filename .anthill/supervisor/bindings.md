@@ -1,0 +1,85 @@
+# Supervisor bindings — Anthill (framework + CLI)
+
+Project-specific tier of the supervisor mechanism. The general contract lives
+in `.claude/skills/supervisor/SKILL.md` and loads this file on invocation.
+
+## Launching an unattended supervisor session
+
+```
+.\tools\supervise.ps1 <mission…>      # Windows (this project's primary env)
+bash tools/supervise.sh <mission…>    # POSIX
+```
+
+Launched from this parent directory (the installation root — both project
+repos sit below it). The launcher starts the session with elevated
+permissions (`--permission-mode bypassPermissions`) + remote steering +
+`/supervisor <mission>`. Elevation must happen at launch — the harness forbids
+in-session escalation, and subagents inherit the launched mode. Do not put
+`bypassPermissions` in `defaultMode` — keep elevation a per-launch decision
+via the script.
+
+## Worker cap and exclusive resources
+
+The inventory (each exclusive resource + its health states, remedies, leases)
+and the derived caps live in **`.anthill/resources.md`** — the one home for
+those facts: one live writer per working tree (main checkout or linked
+worktree), serial per tree. Caps count concurrent resource consumers, not
+agents.
+
+## Evidence requirements
+
+The supervisor verifies evidence, not assertions. Per deliverable class:
+- **CLI / Go code changes:** `go build ./...` exit 0 AND `go test ./...`
+  exit 0, run in `anthill-cli/` (both mandatory).
+- **Framework changes (`anthill-fw/`):** the edited artifact reads
+  self-contained; template placeholder character preserved; cross-references
+  resolve; consumer-visible changes have a `CHANGELOG.md` entry.
+- **Bug fixes:** a regression guard that fails before the fix and passes
+  after (for CLI: a test; for framework docs: the named contradiction is
+  demonstrably gone), plus the class evidence above.
+- **Backlog items:** the worker delivers with `anthill backlog deliver <id>
+  --by <handle> --evidence "…"`; the supervisor checks the `## Evidence`
+  against `## Acceptance` and the `verify` command, then `close --done` or
+  `close --reject`.
+- **Docs / process:** the artifact exists in its one durable home and nothing
+  else claims to own the same fact.
+
+## Silence threshold
+
+~30 min with no task transition and no message during an active mission →
+peek task state, ping once, then recycle the worker.
+
+## Real names workers get wrong
+
+- Skills are invoked by exact name: `dispatch`, `dispatch-receive`, `triage`,
+  `escalate`, `expedite`, `autonomous`, `supervisor`, `dispatch-loop`,
+  `wake-up`, `submit`, `sync`. No `/anthill` prefix; no pluralization.
+- The schema owner is the **installed** `anthill` binary on PATH — never a
+  freshly built `anthill-cli/` binary (see `backlog/bindings.md`).
+- The evidence commands are `go build ./...` and `go test ./...` **run inside
+  `anthill-cli/`** — not at this parent root (there is no Go module here),
+  and not bare `go build` / `go test` (the `./...` covers all packages).
+- There are THREE repos: `anthill-fw/` (framework source), `anthill-cli/`
+  (Go CLI), and `anthill-claude/` (Claude Code plugin: mods and hooks). The
+  parent directory is the harness installation, not a code repo.
+  `.claude/skills/` at the parent is a consumer copy — never edit it;
+  framework maintenance happens in `anthill-fw/.claude/skills/`.
+- Investigator briefs ask for "findings", "rationale", "evidence" — never a
+  "reasoning trail" (the phrase trips model safeguards and kills the agent
+  at launch).
+
+## Backlog intake
+
+`anthill backlog new --title "…" --value "…" --description "…"` (`status: new`,
+lands in `.anthill/backlog/intake/`). The description states what was
+observed — what the agent was doing, what happened, what it expected, where —
+for a reader who never saw the session; the CLI refuses an agent's filing
+without one. The CLI records the reporter: `supervisor` for this session once
+it ran `anthill session role supervisor`, `worker` for its subagents. Expedite runs
+only on the user's explicit instruction — never self-initiated.
+
+## Backlog dispatch under co-tenancy
+
+Backlog workers skip ready items colliding with another live worker's
+territory — leave them ready, report the skip. Hand skipped items to a future
+session in the wrap-up report rather than rushing behavior changes at the end.

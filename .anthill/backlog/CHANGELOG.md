@@ -1,0 +1,56 @@
+# Improvement Changelog
+
+One line per completed or discarded proposal. When an item in
+`.anthill/backlog/` reaches `done` (or is discarded), delete the file and add
+a line here. Full detail lives in git history and in the durable homes the
+work landed in. Newest first.
+
+## Done
+- 2026-12-07 ANT-57 — done: Released in CLI 0.8.0 / plugin 0.15.0; battlehounds synced
+- 2026-12-03 ANT-40 — done: per-line CHECK (passed/failed/pending, owner, reason, cases), tags force pending, coverage vs acceptanceLines, evidence line counts; contracts, spec F-TL-D06, CHANGELOG; 346/346 node tests on merged main; absorbs BH-190/202
+- 2026-12-03 ANT-54 — done: tags and pending handling in delegate (planning + delivered), triage, expedite, backlog README/bindings, CHANGELOG; reviewed diff against all 5 acceptance lines; merged anthill-fw main
+- 2026-12-03 ANT-53 — done: work --json / --start --json carry acceptanceLines (list items, continuation fold, CRLF, empty []); go build/test exit 0 on merged main 2791363
+- 2026-12-03 ANT-52 — done: partial + empty remaining + brokenTests continues (WAVES: none) to write-tests; implementer contract states the done rule; 332/332 node tests, plugin test 34/34; merged to anthill-claude main 9436aff
+- 2026-11-30 ANT-47 — done: Now pane: NEEDS REVIEW section from 'backlog list --review'
+- 2026-11-30 ANT-49 — done: Task loop: a launch without a placement argument runs preflight with no placement flag, so the expected branch is empty and implement blocks
+- 2026-11-30 ANT-48 — done: spec-task-loop.md: header, sections 7.1 and 8, and F-TL-F01/F04 still describe the pre-item-plan state
+- 2026-11-30 ANT-45 — done: Item plan (framework): delegate and triage set plan fields; delegate launches with the start state
+- 2026-11-30 ANT-44 — done: Item plan (task loop): preflight from CLI state, plan stage after explore decides only undecided fields
+- 2026-11-30 ANT-46 — done: Review queue: one view of items waiting for a human
+- 2026-11-30 ANT-43 — done: Item plan (CLI): research/spec/test plan fields, plan verb, work --start preflight, schema 5
+- 2026-11-30 ANT-30 — done: delegate: preconditions, re-entry, follow-ups, escalate authority, placement, spec reading; bindings template Arguments/Preflight/Output + commit conventions/default placement; INSTALLATION smoke run; backlog README slug/moves; CHANGELOG; controller wording fixes; merged to anthill-fw main
+- 2026-11-30 ANT-38 — done: worktree placement (controller-created, path-bound block, prompt carries PLACEMENT/REPO/CHECKOUT/BRANCH/ROOT, --root on anthill calls); verification runs git -C <CHECKOUT> in all modes; delegate skill + template in anthill-fw; node 309/0 plugin 29/0; merged
+- 2026-11-30 ANT-29 — done: buildGate exit enforced with brokenTests -> test-writer; partial continuation (max 2) then blocked incomplete; spec core + per-wave layout with selective reading; node 288/0 plugin 29/0; merged
+- 2026-11-30 ANT-37 — done: Script validates then emits stage+deliver as controllerCommands; agents write evidence.md only; deliver-only/DELIVER variants removed; delegate skill updated (anthill-fw 08617c7); node 268/0 plugin 29/0; committed on main (placement current)
+- 2026-11-30 ANT-35 — done: placement launch arg (current/branch; worktree rejected), roles verify and block on mismatch, ANT-27 switch-back removed, return reports placement; node 265/0 plugin 29/0; installation bindings updated by controller; merged
+- 2026-11-30 ANT-39 — done: work --json adds root and per-slot abs-path (existing relative path kept); spec + test; go tests pass; merged to anthill-cli main
+- 2026-11-30 ANT-36 — done: acceptanceChecks required in RUN_TESTS; runner evidence overwritten per return; regression test; node 252/0, plugin 29/0; merged to anthill-claude main
+- 2026-11-30 ANT-31 — done: research.md answers Q1-Q6 with evidence; recommendation accepted by the user and written into ANT-38 Acceptance; CLI follow-up filed
+- 2026-11-30 ANT-34 — done: Retitle no longer renames the item file; slug fixed at creation (spec updated); go tests pass; merged to anthill-cli main
+- 2026-11-30 ANT-28 — done: Every role reads instructions.md; CLASSIFY routing precedence + Arrange rule; misrouted reroute counts as a fix round; Result: error blocks without classify; no startAt. Verified: node 248/0, plugin 29/0 on merged branch. Returned acceptance list was stale (ANT-36).
+- 2026-11-30 ANT-33 — done: Enum errors name key, value and legal set (disposition, risk, priority, workstream, dispatch); change-type is free-form, so no legal set; go tests pass; merged to anthill-cli main
+- 2026-11-30 ANT-32 — done: backlog set --acceptance/--acceptance-file replace the Acceptance body; 453 go tests pass; merged to anthill-cli main
+- 2026-11-30 ANT-27 — done: Role contracts name no branch, follow bindings policy verbatim, return to base branch; node 239 + plugin 29 pass; merged to anthill-claude main
+- 2026-11-29 ANT-22 — done: Role contracts ban shell writes and require the work branch; return carries branch; 223 node + 29 plugin tests pass; merged to anthill-claude main
+- 2026-11-29 ANT-13 — done: Four loop agent types at 8.7-12.7k start cost (baseline 37.6k); two opt-in types unverified; user applies settings
+- 2026-11-29 ANT-11 — done: Task loop built, released and dogfooded on five items; follow-ups filed separately
+- 2026-11-29 ANT-21 — done: delegate skill 'Choosing models' section; UTF-8 verified by supervisor (file + additive-only diff); anthill-fw main
+- 2026-11-29 ANT-19 — done: models/efforts launch args per role, bad-arg block, models reported in the return; runner evidence 214/214 + 29/29, supervisor re-run identical; anthill-claude main
+- 2026-11-29 ANT-20 — done: delivery required in IMPLEMENT and RUN_TESTS returns; runner evidence 205/205 + 29/29, supervisor re-run identical; anthill-claude main f525e6f
+- 2026-11-29 ANT-18 — done: Acceptance checks run and recorded by the delivering agent, script-side guards, 11 new tests; runner evidence 201/201 + 29/29, supervisor re-run identical; merged anthill-claude main. Run reported a false 'blocked' (see ANT-20).
+- 2026-11-29 ANT-14 — done: Atomic-write rename retries with bounded backoff; TestIdParallelAllocation 30/30 and full suite green (runner evidence + supervisor re-run); merged anthill-cli main, unreleased
+- 2026-11-29 ANT-15 — done: vendor.ps1 uses System32 tar by full path; merged anthill-cli main (30b8ed9); parse check 0 errors (supervisor)
+- 2026-11-29 ANT-12 — done: Status verbs succeed from any status; claim needs no --force and takes over; merged to anthill-cli main e7dbd5e, unreleased until CLI 0.3.0
+- 2026-11-17 ANT-5 — done: Verified on 294745d: plugin validate passed, node --test 37/37, claude plugin test 9/9; merged to main as 0.4.0
+- 2026-11-17 backlog-item-keys-prefix-n-ids-ant-74-with-file — done: Verified on c8a2c1d: go build + go test ./... green; fresh-tree, migrate dry-run idempotency, validate duplicate/stray evidence in item; merged to main
+- 2026-11-17 framework-item-keys-ant-74-in-skills-templates — done: Verified: grep clean on item-keys, workstreams schema 3 + key-prefix placeholder, bindings Key scheme self-contained, CHANGELOG consumer action; branch f96774b pushed, merge after CLI phase
+- 2026-11-17 anthill-claude-language-sanitization-mod-to — done: shipped in anthill-claude 993f380 + follow-up; 5/5 node tests; manual check pending (new session, type 'reasoning trail')
+- 2026-11-17 supervisor-scratchpad-wording-write-the-full — done: reworded in anthill-fw supervisor skill (findings + rationale), CHANGELOG entry added
+- 2026-08-29 anthill-with-no-args-opens-the-tui — done: Shipped in v0.0.7: bare anthill launches the TUI on a TTY inside an installation, help otherwise
+- 2026-08-29 interactive-tui — done: Shipped in v0.0.7: anthill tui with Backlog + Escalations modes, mode registry seam, keypress actions
+- 2026-08-29 allow-closing-unanswered-escalation-add-remove-cmd — done: Allow closing unanswered escalation, add remove cmd
+- 2026-08-29 fix-backlog-close — done: Fix backlog close
+
+- 2026-07-20 — **stand-up-go-build-test-harness** (dev) — go.mod (module github.com/Dwight-D/anthill-cli), minimal cobra root command + real unit tests, CI workflow. `go build ./...` / `go test ./...` exit 0 verified. Bootstraps evidence-based done. (Migrated from the superseded `anthill-cli/` installation.)
+
+## Discarded (triaged out, not done)
