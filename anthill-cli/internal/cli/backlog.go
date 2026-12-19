@@ -166,7 +166,7 @@ func (a *App) newBacklogNew() *cobra.Command {
 				if err != nil {
 					return usageErr("read --description-file: " + err.Error())
 				}
-				description = string(data)
+				description = string(backlog.StripBOM(data))
 			}
 			if strings.TrimSpace(description) == "" && backlog.AgentFiling(reporter) {
 				return usageErr("a description is required when an agent files an item: pass --description \"…\" " +
@@ -269,7 +269,7 @@ func (a *App) newBacklogSet() *cobra.Command {
 				if rerr != nil {
 					return validationErr("cannot read acceptance text: " + rerr.Error())
 				}
-				newAcceptance = string(data)
+				newAcceptance = string(backlog.StripBOM(data))
 			}
 			if (acceptanceSet || fileSet) && strings.TrimSpace(newAcceptance) == "" {
 				return validationErr("acceptance text must be non-empty")
@@ -489,6 +489,7 @@ func (a *App) newBacklogDeliver() *cobra.Command {
 				if err != nil {
 					return usageErr("read --evidence-file: " + err.Error())
 				}
+				data = backlog.StripBOM(data)
 				if text != "" {
 					text += "\n"
 				}
