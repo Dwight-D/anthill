@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-19 ANT-67 — done: Version from plugin manifest; cli-version hook + tests; unified release.ps1 (controller dry-run 0.16.0: gates pass, planned edits printed, tree unchanged); CI go+plugin jobs; Go + node 391 + plugin 34 green
 - 2026-12-19 ANT-66 — done: anthill lock and supervise; template tools/ removed; Go + plugin suites green
 - 2026-12-19 ANT-65 — done: skills install/remove/list, init --skills, migrate, doctor checks; Go suite green; smoke: 10 skills rendered, only agent types and plugin-only refs stay qualified
 - 2026-12-19 ANT-64 — done: init owns the template; scaffold/sync retired to stubs; legacy blob table; Go + plugin suites green
