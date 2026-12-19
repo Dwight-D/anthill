@@ -27,7 +27,7 @@ plugin only when that version changes.
    .\tools\release.ps1 -Version <X.Y.Z> -DryRun
    ```
 
-   It runs preflight (on `main`, clean tree, `main == origin/main`, version
+   It runs preflight (on `main`, clean tree apart from `.anthill/` changes, which are tolerated and never committed, `main == origin/main`, version
    greater than the current one, tag free locally and on origin) and every
    gate (Go build/vet/test; plugin `node --test tests/`, `claude plugin
    validate .`, `claude plugin test .`; marketplace `claude plugin validate .`),

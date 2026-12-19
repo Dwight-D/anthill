@@ -61,7 +61,19 @@ function Parse-Semver([string]$v) {
 }
 
 # --- Preflight ---
-if (Get-GitOut @('status', '--porcelain')) { Fail "working tree not clean" }
+# Changes under .anthill/ are harness state: tolerated, and never staged (the
+# release commit adds only plugin.json and CHANGELOG.md).
+$null = Invoke-Git @('status', '--porcelain', '-uall') -Quiet
+$dirty = @()
+foreach ($line in $script:lastOutput) {
+    if ($line.Length -lt 4) { continue }
+    foreach ($p in ($line.Substring(3) -split ' -> ')) {
+        $p = $p.Trim()
+        if ($p.StartsWith('"') -and $p.EndsWith('"') -and $p.Length -ge 2) { $p = $p.Substring(1, $p.Length - 2) }
+        if (-not $p.StartsWith('.anthill/')) { $dirty += $p }
+    }
+}
+if ($dirty.Count -gt 0) { Fail "working tree not clean: $($dirty[0])" }
 $branch = Get-GitOut @('branch', '--show-current')
 if ($branch -ne 'main') { Fail "on branch '$branch', not main" }
 if ((Invoke-Git @('fetch', 'origin', '--quiet') -Quiet) -ne 0) { Fail "git fetch failed" }
