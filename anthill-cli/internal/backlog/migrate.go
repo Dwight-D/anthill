@@ -11,9 +11,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/Dwight-D/anthill-cli/internal/escalation"
-	"github.com/Dwight-D/anthill-cli/internal/mdfile"
-	"github.com/Dwight-D/anthill-cli/internal/session"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/escalation"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/mdfile"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/session"
 )
 
 // MigrateOptions tunes `anthill backlog migrate`.

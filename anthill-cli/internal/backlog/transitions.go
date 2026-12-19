@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Dwight-D/anthill-cli/internal/mdfile"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/mdfile"
 )
 
 // PreconditionError indicates an item is not in a state that permits the

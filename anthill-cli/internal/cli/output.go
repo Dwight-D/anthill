@@ -6,8 +6,8 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/Dwight-D/anthill-cli/internal/backlog"
-	"github.com/Dwight-D/anthill-cli/internal/escalation"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/backlog"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/escalation"
 )
 
 // itemView is the stable JSON shape of a backlog item: every frontmatter

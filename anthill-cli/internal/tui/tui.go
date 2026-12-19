@@ -10,9 +10,9 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/Dwight-D/anthill-cli/internal/backlog"
-	"github.com/Dwight-D/anthill-cli/internal/escalation"
-	"github.com/Dwight-D/anthill-cli/internal/session"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/backlog"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/escalation"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/session"
 )
 
 // Reserved band heights: header (mode line + hints line) and status line are

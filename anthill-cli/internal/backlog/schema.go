@@ -10,7 +10,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/Dwight-D/anthill-cli/internal/mdfile"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/mdfile"
 )
 
 // CurrentSchema is the backlog schema version this CLI writes and validates.

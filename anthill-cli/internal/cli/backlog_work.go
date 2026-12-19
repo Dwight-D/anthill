@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Dwight-D/anthill-cli/internal/backlog"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/backlog"
 )
 
 func (a *App) newBacklogStage() *cobra.Command {

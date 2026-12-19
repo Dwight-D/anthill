@@ -12,7 +12,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/Dwight-D/anthill-cli/internal/mdfile"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/mdfile"
 )
 
 // ErrNeedsMigration indicates the tree holds items written under an earlier

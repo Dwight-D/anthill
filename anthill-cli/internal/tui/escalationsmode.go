@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Dwight-D/anthill-cli/internal/escalation"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/escalation"
 )
 
 // EscalationsMode is the escalations screen: every record in the escalation

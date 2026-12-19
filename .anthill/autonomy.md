@@ -10,28 +10,29 @@ skill loads this file on invocation.
 
 ## Proceed freely (do not ask permission)
 
-In `anthill-cli/`:
+In `anthill-cli/` and the root `assets.go`:
 - Create/edit/delete Go source, tests, fixtures, tooling, and dev-docs
   (everything except the files reserved by CLAUDE.md's config-file ownership).
-- Run the Go toolchain: `go build ./...`, `go test ./...`, `go vet ./...`,
-  `gofmt`, `go run`, and the project's own scripts.
+- Run the Go toolchain at the repository root with named targets
+  (`go build . ./anthill-cli/...`, `go test -count=1 . ./anthill-cli/...`,
+  `go vet . ./anthill-cli/...`), `gofmt`, `go run ./anthill-cli/cmd/anthill
+  --root <scratch dir>`, and the project's own scripts.
 - Build the CLI binary and run it against fixtures/scratch data.
 - Add/update Go module dependencies (`go get`, `go mod tidy`) when the task
   clearly needs them.
 
-In `anthill-fw/`:
-- Edit skills, `.anthill/` templates, and docs as upstream framework
-  maintenance — here the skills are canonical source, not a consumer copy. (The verbatim-copy rule protects consumer installations,
-  including this parent harness's own `.claude/skills/` — those are still
-  never edited locally.)
+In `anthill-fw/` and `anthill-claude/`:
+- Edit skills (`anthill-claude/skills/`), the template
+  (`anthill-fw/template/`), and docs as upstream framework maintenance — here
+  the skills are canonical source, not a consumer copy.
 - Run `anthill` read-only verbs against scratch scaffolds for verification
   (`scaffold --dry-run`, `doctor`, `validate`, `version`).
 
-In either repo:
+Anywhere in the repository:
 - git: path-scoped add, commit, push — to `main` directly, or to a work
   branch for bigger changes (merging a branch is ask-first unless already
   instructed).
-- Read anything in the repos (rails block the exceptions).
+- Read anything in the repository (rails block the exceptions).
 
 ## Decisions log
 

@@ -4,7 +4,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
 
-	"github.com/Dwight-D/anthill-cli/internal/tui"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/tui"
 )
 
 // newTUICommand builds `anthill tui`: the interactive full-screen browser.

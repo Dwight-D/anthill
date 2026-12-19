@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Dwight-D/anthill-cli/internal/mdfile"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/mdfile"
 )
 
 // PlanOptions are the inputs of `anthill backlog plan`. Empty strings and nil

@@ -9,5 +9,13 @@ Thumbs.db
 # in by design — they are the harness's durable state.
 # <<< anthill scaffold <<<
 
+# Go build output
+/anthill
+/anthill.exe
+
+# Editor state and task-loop worktrees
+.idea/
+.anthill/worktrees/
+
 # anthill-factory is an independent repository checked out here; never tracked
 /anthill-factory/

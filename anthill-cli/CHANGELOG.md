@@ -1,5 +1,7 @@
 # Changelog
 
+CLI release history through 0.8.0; later releases: ../CHANGELOG.md
+
 Release notes for the Anthill CLI. Newest first.
 
 ## 0.8.0 — 2026-12-07

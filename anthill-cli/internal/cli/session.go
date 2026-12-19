@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Dwight-D/anthill-cli/internal/backlog"
-	"github.com/Dwight-D/anthill-cli/internal/session"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/backlog"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/session"
 )
 
 // defaultSessionPruneAge is the staleness threshold `session prune` applies

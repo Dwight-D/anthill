@@ -27,7 +27,7 @@ may sometimes be some friction when breaking config changes are released.
 * Durable context outside of conversations
 * File-based in-repository backlog with automatic improvement suggestions
 * Streamlined task triage & dispatching guided by human input
-* Companion CLI (See [Anthill Cli](https://github.com/Dwight-D/anthill-cli))
+* Companion CLI (See [Anthill Cli](anthill-cli/))
 
 ## Who is this for?
 
@@ -59,12 +59,12 @@ Every part of Anthill is split into two informational tiers, and the split is
 **physical**:
 
 1. **General tier — portable verbatim.** The orchestration skills in
-   [`.claude/skills/`](anthill-fw/.claude/skills). Roles, flows, invariants, and the
+   [`.claude/skills/`](anthill-claude/skills). Roles, flows, invariants, and the
    reasoning behind them — they apply almost anywhere and are copied into a
    new project unchanged. Local edits to these are how installations
    diverge; don't make them.
 2. **Specific tier — derived per project.** The configuration under
-   [`.anthill/`](anthill-fw/.anthill). Your work-type taxonomy, your exclusive-resource
+   [`.anthill/`](anthill-fw/template/dot-anthill). Your work-type taxonomy, your exclusive-resource
    constraints, your tooling bindings. A skill loads its config from
    `.anthill/` on invocation, so composition is runtime, not rewrite.
 
@@ -138,5 +138,5 @@ bindings — they teach the *shape* of an adaptation, never content to copy.
 
 This repository is the framework's upstream source of truth. A consuming
 project records which upstream release it tracks in
-[`.anthill/framework.md`](anthill-fw/.anthill/framework.md) and upgrades by re-copying the
+[`.anthill/framework.md`](anthill-fw/template/dot-anthill/framework.md) and upgrades by re-copying the
 general-tier skills from here (or running `anthill sync`).

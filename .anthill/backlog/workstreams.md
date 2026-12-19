@@ -13,13 +13,15 @@ The project's workstream definitions: what belongs in each, how its items are
 triaged (profile), how they get implemented (dispatch route), and what evidence
 closes them. Loaded by the `triage`/`dispatch`/`expedite` skills on invocation.
 
-This installation coordinates work on **two sibling repositories**:
-`anthill-fw/` (the framework's upstream template source — structured human
-language, no build) and `anthill-cli/` (the Go companion CLI that embeds the
-template and owns the backlog/escalation schemas). Every item names which repo
-it lands in; an item spanning both is split at triage into one item per repo,
-cross-referenced in `note`, with the framework side dispatched first (the CLI
-embeds the framework template, so the template ref moves before the embed).
+This installation coordinates work on **one repository** with three
+components: `anthill-claude/` (the plugin; every skill's canonical text is
+`anthill-claude/skills/`), `anthill-fw/` (adoption docs and the per-project
+template in `anthill-fw/template/` — structured human language, no build) and
+`anthill-cli/` (the Go companion CLI, which embeds the skills and the template
+through the root `assets.go` and owns the backlog/escalation schemas). Every
+item names the component it lands in; an item spanning components is split at
+triage into one item per component, cross-referenced in `note`, with the
+framework side dispatched first.
 
 The frontmatter above is the machine-readable contract:
 - **sweep-order** — the order bare `dispatch` walks workstreams.
@@ -39,10 +41,10 @@ A workstream's identity is its **directory name** under
 
 ## framework
 
-The framework itself, in `anthill-fw/`: the eleven general-tier skill
-contracts (`.claude/skills/`), the `.anthill/` placeholder templates, the
-adoption docs (`README.md`, `BOOTSTRAP.md`, `INSTALLATION.md`, `CLI_SPEC.md`),
-and `CLAUDE.template.md`. The artifact is structured human language — editing
+The framework itself: the skill contracts (`anthill-claude/skills/`), the
+`.anthill/` placeholder templates (`anthill-fw/template/dot-anthill/`), the
+adoption docs (`README.md`, `BOOTSTRAP.md` at the root; `INSTALLATION.md`,
+`CLI_SPEC.md` in `anthill-fw/`), and `anthill-fw/template/CLAUDE.template.md`. The artifact is structured human language — editing
 it is framework maintenance that propagates to every consumer installation on
 their next sync, so changes are treated as upstream releases.
 
@@ -61,8 +63,8 @@ their next sync, so changes are treated as upstream releases.
   changes a skill's invariants, roles, or cross-skill protocol; changes to the
   two-tier split (what is upstream-owned vs. project-owned); template schema
   changes. These cap at human review no matter how safe.
-- **Dispatch route:** `dispatch` skill. Workers work inside `anthill-fw/` on
-  its own branch discipline (see `resources.md`).
+- **Dispatch route:** `dispatch` skill. Workers work inside `anthill-fw/` and
+  `anthill-claude/` under the one-checkout discipline (see `resources.md`).
 - **Evidence:** the edited artifact reads self-contained; template character
   preserved (placeholder quote blocks and `<angle-bracket>` fill-ins intact in
   `.anthill/` templates); cross-references between skills/docs still resolve;
@@ -71,7 +73,7 @@ their next sync, so changes are treated as upstream releases.
 
 ## cli
 
-The product: the **Anthill CLI** in `anthill-cli/` (Go) — the schema owner for
+The product: the **Anthill CLI** in `anthill-cli/` (Go, plus the root `assets.go`) — the schema owner for
 backlog/escalation frontmatter and the bootstrap surface (`bootstrap`,
 `scaffold`, `init`, `doctor`, `sync`, `version`, `validate`, the `backlog` and
 `escalation` verbs). It embeds the framework template (`go:embed`, pinned ref)
@@ -94,8 +96,9 @@ backlog/escalation frontmatter and the bootstrap surface (`bootstrap`,
   default output format; bumping the embedded template ref (that is a release
   act).
 - **Dispatch route:** `dispatch` skill. Workers work inside `anthill-cli/`.
-- **Evidence:** `go build ./...` exit 0 and `go test ./...` exit 0, run in
-  `anthill-cli/`; the item's `verify` test.
+- **Evidence:** at the repository root, `go build . ./anthill-cli/...`,
+  `go vet . ./anthill-cli/...` and `go test -count=1 . ./anthill-cli/...`
+  exit 0; the item's `verify` test.
 
 ## dev
 
@@ -108,7 +111,7 @@ the development loop itself.
 - **Never-auto:** changes to safety invariants or permission surfaces.
 - **Dispatch route:** `dispatch` skill.
 - **Evidence:** the headless test / exit code named in `verify` (for Go
-  tooling, typically `go test ./...` exit 0 in `anthill-cli/`).
+  tooling, typically `go test -count=1 . ./anthill-cli/...` exit 0 at the root).
 
 ## process
 
@@ -143,7 +146,8 @@ here; a spec that no longer says what we want is a `framework` item.
 - **Never-auto:** behavior changes without a regression guard.
 - **Dispatch route:** `dispatch` skill. Default `priority: high`.
 - **Evidence:** the repro fails before the fix and passes after; for CLI
-  fixes, `go build ./...` and `go test ./...` exit 0 in `anthill-cli/`.
+  fixes, `go build . ./anthill-cli/...` and `go test -count=1 . ./anthill-cli/...`
+  exit 0 at the repository root.
 
 ---
 

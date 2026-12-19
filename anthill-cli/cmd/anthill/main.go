@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"github.com/Dwight-D/anthill-cli/internal/cli"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/cli"
 )
 
 func main() {

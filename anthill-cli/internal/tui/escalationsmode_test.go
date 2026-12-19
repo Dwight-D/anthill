@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Dwight-D/anthill-cli/internal/escalation"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/escalation"
 )
 
 // escalationFixtureRoot builds a throwaway .anthill tree with two escalation

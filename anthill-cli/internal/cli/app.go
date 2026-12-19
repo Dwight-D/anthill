@@ -8,9 +8,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Dwight-D/anthill-cli/internal/backlog"
-	"github.com/Dwight-D/anthill-cli/internal/escalation"
-	"github.com/Dwight-D/anthill-cli/internal/session"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/backlog"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/escalation"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/session"
 )
 
 // App holds global flags and the output streams shared by every command.

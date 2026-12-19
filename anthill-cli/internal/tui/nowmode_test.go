@@ -9,8 +9,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/Dwight-D/anthill-cli/internal/backlog"
-	"github.com/Dwight-D/anthill-cli/internal/session"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/backlog"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/session"
 )
 
 // nowFixture builds a throwaway schema-4 tree (key prefix ANT):

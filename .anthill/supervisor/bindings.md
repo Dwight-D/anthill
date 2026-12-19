@@ -29,9 +29,16 @@ agents.
 ## Evidence requirements
 
 The supervisor verifies evidence, not assertions. Per deliverable class:
-- **CLI / Go code changes:** `go build ./...` exit 0 AND `go test ./...`
-  exit 0, run in `anthill-cli/` (both mandatory).
-- **Framework changes (`anthill-fw/`):** the edited artifact reads
+- **CLI / Go code changes:** at the repository root,
+  `go build . ./anthill-cli/... && go vet . ./anthill-cli/...` exit 0 AND
+  `go test -count=1 . ./anthill-cli/...` exit 0 (both mandatory). Never `./...`
+  at the root (it walks untracked `node_modules/` and the ignored
+  `anthill-factory/`).
+- **Plugin changes (`anthill-claude/`):** in `anthill-claude/`,
+  `node --test tests/`, `claude plugin validate .` and `claude plugin test .`
+  exit 0; the marketplace (`claude plugin validate .` at the root) when
+  `.claude-plugin/marketplace.json` changes.
+- **Framework changes (`anthill-fw/`, `anthill-claude/skills/`):** the edited artifact reads
   self-contained; template placeholder character preserved; cross-references
   resolve; consumer-visible changes have a `CHANGELOG.md` entry.
 - **Bug fixes:** a regression guard that fails before the fix and passes
@@ -56,14 +63,16 @@ peek task state, ping once, then recycle the worker.
   `wake-up`, `submit`, `sync`. No `/anthill` prefix; no pluralization.
 - The schema owner is the **installed** `anthill` binary on PATH — never a
   freshly built `anthill-cli/` binary (see `backlog/bindings.md`).
-- The evidence commands are `go build ./...` and `go test ./...` **run inside
-  `anthill-cli/`** — not at this parent root (there is no Go module here),
-  and not bare `go build` / `go test` (the `./...` covers all packages).
-- There are THREE repos: `anthill-fw/` (framework source), `anthill-cli/`
-  (Go CLI), and `anthill-claude/` (Claude Code plugin: mods and hooks). The
-  parent directory is the harness installation, not a code repo.
-  `.claude/skills/` at the parent is a consumer copy — never edit it;
-  framework maintenance happens in `anthill-fw/.claude/skills/`.
+- The Go evidence commands run **at the repository root** and always name
+  their targets: `. ./anthill-cli/...` (the root module is
+  `github.com/Dwight-D/anthill`; `go.mod` sits at the root).
+- This is ONE repository with three components: `anthill-claude/` (the plugin:
+  every skill under `skills/`, agents, hooks, the task-loop workflow),
+  `anthill-cli/` (Go CLI) and `anthill-fw/` (adoption docs and the per-project
+  template under `template/`, stored with `dot-` names). The root also holds
+  this installation's harness. Skills are canonical in
+  `anthill-claude/skills/`; the root `.claude/skills/` holds only the project
+  skills of this repository.
 - Investigator briefs ask for "findings", "rationale", "evidence" — never a
   "reasoning trail" (the phrase trips model safeguards and kills the agent
   at launch).

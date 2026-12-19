@@ -5,15 +5,18 @@
 package bootstrap
 
 import (
-	"embed"
 	"io/fs"
+	"strings"
+	"sync"
+	"testing/fstest"
+
+	anthill "github.com/Dwight-D/anthill"
 )
 
 // TemplateRef is the upstream framework-home commit the embedded template
 // payload was vendored from. Stamped into a fresh install's
 // .anthill/framework.md synced-through by `scaffold`, and compared by `sync`
-// and `doctor`. tools/vendor.ps1 re-vendors template/ and updates this before
-// a tagged CLI release.
+// and `doctor`. Kept until the template-ref machinery retires.
 const TemplateRef = "c15b186153f515664891b29c77fb55b39fecf1fb"
 
 // TemplateRepo is the upstream framework home the payload is vendored from.
@@ -24,22 +27,66 @@ const TemplateRepo = "https://github.com/Dwight-D/anthill"
 // embedded, so install instructions cannot drift from this binary.
 const BootstrapDocURL = "https://raw.githubusercontent.com/Dwight-D/anthill/main/BOOTSTRAP.md"
 
-// templateFS embeds the pinned mechanical-scaffold payload: the twelve
-// general-tier skills (pristine), the .anthill/ placeholder tree, tools/,
-// CLAUDE.template.md, and .gitignore. The `all:` prefix is required so the
-// payload's dotfiles and dot-directories (.claude, .anthill, .gitignore) are
-// included — a bare //go:embed silently excludes names beginning with '.'.
-//
-//go:embed all:template
-var templateFS embed.FS
+// frameworkSkills are the framework skills mounted into the payload at
+// ".claude/skills/", in the order they are listed.
+var frameworkSkills = []string{
+	"autonomous", "delegate", "dispatch", "dispatch-receive", "expedite",
+	"rehydrate", "submit", "supervisor", "sync", "triage",
+}
 
-// TemplateFS returns the embedded template rooted at the payload top (so paths
-// read as ".claude/skills/...", ".anthill/...", "CLAUDE.template.md", etc.).
-func TemplateFS() fs.FS {
-	sub, err := fs.Sub(templateFS, "template")
-	if err != nil {
-		// Unreachable: "template" is a compile-time embedded directory.
-		panic(err)
+// DotMap maps a stored template path to its install path: every slash-separated
+// segment of the form "dot-X" becomes ".X".
+func DotMap(p string) string {
+	segs := strings.Split(p, "/")
+	for i, s := range segs {
+		if len(s) > len("dot-") && strings.HasPrefix(s, "dot-") {
+			segs[i] = "." + s[len("dot-"):]
+		}
 	}
-	return sub
+	return strings.Join(segs, "/")
+}
+
+var (
+	payloadOnce sync.Once
+	payloadFS   fs.FS
+)
+
+// TemplateFS returns the install payload rooted at its top (paths read
+// ".claude/skills/...", ".anthill/...", "CLAUDE.template.md", etc.): the
+// embedded template with dot- names mapped, plus the framework skills mounted
+// at ".claude/skills/".
+func TemplateFS() fs.FS {
+	payloadOnce.Do(func() {
+		m := fstest.MapFS{}
+		add := func(src fs.FS, dst func(string) string) {
+			err := fs.WalkDir(src, ".", func(p string, d fs.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if d.IsDir() {
+					return nil
+				}
+				b, err := fs.ReadFile(src, p)
+				if err != nil {
+					return err
+				}
+				m[dst(p)] = &fstest.MapFile{Data: b, Mode: 0o644}
+				return nil
+			})
+			if err != nil {
+				panic(err) // unreachable: embedded filesystem
+			}
+		}
+		add(anthill.Template(), DotMap)
+		skills := anthill.Skills()
+		for _, name := range frameworkSkills {
+			sub, err := fs.Sub(skills, name)
+			if err != nil {
+				panic(err)
+			}
+			add(sub, func(p string) string { return ".claude/skills/" + name + "/" + p })
+		}
+		payloadFS = m
+	})
+	return payloadFS
 }

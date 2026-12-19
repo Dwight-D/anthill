@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Dwight-D/anthill-cli/internal/backlog"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/backlog"
 )
 
 // fixtureRoot builds a throwaway schema-4 .anthill tree (key prefix ANT):

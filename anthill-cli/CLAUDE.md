@@ -20,7 +20,7 @@ invariants; this file adds only repo specifics.
   `../anthill-fw/CLI_SPEC.md` is the bootstrapping-surface contract. A
   divergence between CLI behavior and spec is a bug (fix the CLI) or a spec
   change (a `framework` backlog item) — never silently absorbed.
-- **Evidence for done:** `go build ./...` exit 0 and `go test ./...` exit 0,
+- **Evidence for done:** `go build . ./anthill-cli/...` exit 0 and `go test -count=1 . ./anthill-cli/...` exit 0, run at the repository root,
   plus the item's own `verify`.
 - **Schema irreversibles (ask first):** changing the backlog/escalation
   frontmatter schema or the id scheme once items exist — the CLI is the

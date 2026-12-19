@@ -3,8 +3,8 @@ package cli
 import (
 	"errors"
 
-	"github.com/Dwight-D/anthill-cli/internal/backlog"
-	"github.com/Dwight-D/anthill-cli/internal/escalation"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/backlog"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/escalation"
 )
 
 // Error is a CLI error carrying the process exit code and a stable machine code

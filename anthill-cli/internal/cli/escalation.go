@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Dwight-D/anthill-cli/internal/escalation"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/escalation"
 )
 
 // newEscalationCommand builds the `anthill escalation` group.

@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Dwight-D/anthill-cli/internal/bootstrap"
-	"github.com/Dwight-D/anthill-cli/internal/version"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/bootstrap"
+	"github.com/Dwight-D/anthill/anthill-cli/internal/version"
 )
 
 // bootstrapPreamble is the compact, agent-directed instruction printed alongside
