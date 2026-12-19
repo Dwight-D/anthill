@@ -86,6 +86,9 @@ $plugin = Join-Path $repo 'anthill-claude'
 Gate $repo 'go' @('build', '.', './anthill-cli/...')
 Gate $repo 'go' @('vet', '.', './anthill-cli/...')
 Gate $repo 'go' @('test', '-count=1', '.', './anthill-cli/...')
+foreach ($hook in (Get-ChildItem (Join-Path $plugin 'hooks/scripts') -Filter *.mjs | Sort-Object Name)) {
+    Gate $plugin 'node' @('--check', $hook.FullName)
+}
 Gate $plugin 'node' @('--test', 'tests/')
 Gate $plugin 'claude' @('plugin', 'validate', '.')
 Gate $plugin 'claude' @('plugin', 'test', '.')

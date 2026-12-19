@@ -13,7 +13,9 @@ always name their targets (`. ./anthill-cli/...`), never `./...` at the root.
 ## Build gate
 - Go (root): `go build . ./anthill-cli/... && go vet . ./anthill-cli/... &&
   test -z "$(gofmt -l assets.go anthill-cli)"`
-- `anthill-claude/`: `claude plugin validate .`
+- `anthill-claude/`: `for f in hooks/scripts/*.mjs; do node --check "$f" || exit 1; done
+  && claude plugin validate .` (syntax check of the hook scripts;
+  `workflows/*.js` are not checked, task-loop.js uses a top-level return)
 - `anthill-fw/`: none (structured prose). The implementer's evidence is:
   cross-references resolve, template placeholders preserved, CHANGELOG entry
   for a consumer-visible change.
