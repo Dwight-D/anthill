@@ -1,9 +1,11 @@
 ---
 name: rehydrate
 description: Snapshot a supervisor session's working state to durable files
-  so a fresh session resumes it by invoking the supervisor skill. Use when
-  the user invokes /rehydrate or asks to recycle or hand off the supervisor
+  so a fresh session resumes it by invoking the `anthill:supervisor` skill. Use when
+  the user invokes /anthill:rehydrate or asks to recycle or hand off the supervisor
   session. User-initiated — never load uninvited.
+metadata:
+  anthill-install: project
 ---
 
 # rehydrate (supervisor handoff)
@@ -11,8 +13,8 @@ description: Snapshot a supervisor session's working state to durable files
 The harness task board lives inside the session and dies with it. This
 skill bounces everything a successor needs into durable files, so
 recycling a supervisor session is as routine as recycling a worker:
-run `/rehydrate`, end the session, start a fresh one, invoke
-`/supervisor` — it resumes automatically.
+run `/anthill:rehydrate`, end the session, start a fresh one, invoke
+`/anthill:supervisor` — it resumes automatically.
 
 ## Procedure
 
@@ -29,7 +31,7 @@ run `/rehydrate`, end the session, start a fresh one, invoke
    awaiting the user stated on the board? Plans or decisions that exist nowhere else → a
    Notes section at the end of the board file.
 4. **Commit** the supervisor artifacts, path-scoped.
-5. **Confirm** in one line: what was snapshotted, and that `/supervisor`
+5. **Confirm** in one line: what was snapshotted, and that `/anthill:supervisor`
    in a fresh session resumes it.
 
 ## Resume (what the supervisor skill does with the snapshot)

@@ -22,12 +22,12 @@ const UNPARSEABLE_BACKOFF_MS = 5 * 60_000
 // Spark E04 (spec-local-workspace.md) and the pre-existing missing-workspace message.
 const ABSENT_GLOBAL = /no global graph at|no Spark workspace at/i
 
-const status = atom({ plugin: 'anthill-claude', key: 'spark-status' } as const, 'unknown' as SparkStatus)
-const nodes = atom({ plugin: 'anthill-claude', key: 'spark-nodes' } as const, {} as Record<string, SparkNode>)
-const missing = atom({ plugin: 'anthill-claude', key: 'spark-missing' } as const, {} as Record<string, true>)
-const contents = atom({ plugin: 'anthill-claude', key: 'spark-content' } as const, {} as Record<string, SparkContent>)
-const open = atom({ plugin: 'anthill-claude', key: 'spark-open' } as const, {} as Record<string, string>)
-const expanded = atom({ plugin: 'anthill-claude', key: 'spark-expanded' } as const, {} as Record<string, string>)
+const status = atom({ plugin: 'anthill', key: 'spark-status' } as const, 'unknown' as SparkStatus)
+const nodes = atom({ plugin: 'anthill', key: 'spark-nodes' } as const, {} as Record<string, SparkNode>)
+const missing = atom({ plugin: 'anthill', key: 'spark-missing' } as const, {} as Record<string, true>)
+const contents = atom({ plugin: 'anthill', key: 'spark-content' } as const, {} as Record<string, SparkContent>)
+const open = atom({ plugin: 'anthill', key: 'spark-open' } as const, {} as Record<string, string>)
+const expanded = atom({ plugin: 'anthill', key: 'spark-expanded' } as const, {} as Record<string, string>)
 
 type Dollar = EngineInterface
 

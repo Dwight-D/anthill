@@ -6,6 +6,8 @@ description: Fast-lane a set of already-decided improvements into triaged,
   description, or by naming existing item keys) and wants them queued for
   implementation. The user's invocation IS the approval; an agent must never
   self-expedite.
+metadata:
+  anthill-install: project
 ---
 
 # expedite

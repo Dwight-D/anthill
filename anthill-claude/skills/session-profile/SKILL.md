@@ -1,6 +1,8 @@
 ---
 name: session-profile
-description: Measure where a Claude Code session's context and turns went, from its transcript, without reading the transcript. Use when a session used far more context or tokens than its job explains, or for a post-mortem of a supervisor or other long session (many turns, large context, many agent messages). Agents invoke it on their own; the user may also type /session-profile.
+description: Measure where a Claude Code session's context and turns went, from its transcript, without reading the transcript. Use when a session used far more context or tokens than its job explains, or for a post-mortem of a supervisor or other long session (many turns, large context, many agent messages). Agents invoke it on their own; the user may also type /anthill:session-profile.
+metadata:
+  anthill-install: project
 ---
 
 # session-profile

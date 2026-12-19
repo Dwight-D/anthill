@@ -406,7 +406,7 @@ in the README's now-pane section; this change must not touch `now-pane.tsx`.
 
 **F-SPK-S01 — `types/index.d.ts`**
 Add these exported types (self-contained, no imports) and keys under
-`PluginState['anthill-claude']`:
+`PluginState['anthill']`:
 ```ts
 /** One node as `spark query --json --fields key,title,type,summary` prints it. */
 export type SparkNode = { key: number; title: string; type: string | null; summary: string }
@@ -431,7 +431,7 @@ export type SparkStatus = 'unknown' | 'ok' | 'unavailable'
 'spark-expanded': Record<string, number>       // site → key whose content shows; initial {}
 ```
 Atoms are declared in `spark-nodes.tsx` as
-`atom({ plugin: 'anthill-claude', key: 'spark-…' } as const, <initial>)`.
+`atom({ plugin: 'anthill', key: 'spark-…' } as const, <initial>)`.
 `model.ts` imports `SparkNode`/`SparkContent` types from `../../../types`,
 as `now-pane/model.ts` does. `claude plugin validate .` must pass.
 

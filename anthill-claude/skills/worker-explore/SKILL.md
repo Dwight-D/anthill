@@ -1,6 +1,8 @@
 ---
 name: worker-explore
-description: The explorer-side contract for a codebase discovery search. Agent-only - preloaded into the anthill-claude explorer agent type, never invoked by the user. Search, then report facts only.
+description: The explorer-side contract for a codebase discovery search. Agent-only - preloaded into the anthill explorer agent type, never invoked by the user. Search, then report facts only.
+metadata:
+  anthill-install: plugin-only
 ---
 
 # worker-explore (explorer)

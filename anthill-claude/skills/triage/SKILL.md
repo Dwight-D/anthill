@@ -5,6 +5,8 @@ description: Triage the project backlog — dedup intake items, route them to
   when asked to triage/process the backlog, sort/prioritize proposals, or
   turn slim submissions into decided items. Classifies and proposes; it does
   NOT implement (that's dispatch).
+metadata:
+  anthill-install: project
 ---
 
 # triage

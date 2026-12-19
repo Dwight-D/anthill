@@ -394,7 +394,7 @@ on the tested path it is copied verbatim from `test-report.md`. It reads
 
 - **F-TL-L01** The workflow is `anthill-claude/workflows/task-loop.js`,
   `meta.name: 'task-loop'`, launched from the main session as
-  `anthill-claude:task-loop` (exact launch form confirmed in wave 1).
+  `anthill:task-loop` (exact launch form confirmed in wave 1).
 - **F-TL-L02** Launch `args`, passed as a JSON object (never a JSON string):
 
 ```js
@@ -1285,7 +1285,7 @@ costs (§1.4); roles decide what it may do and what it must return.
 - **F-TL-A01** Each type is one file `anthill-claude/agents/<type>.md` with
   frontmatter `name`, `description`, `tools`, and `skills` where the type
   needs preloaded skills, and a short body: the type frame (F-TL-A02). The
-  workflow references a type as `anthill-claude:<type>` in `agentType` and
+  workflow references a type as `anthill:<type>` in `agentType` and
   passes `model` and `effort` on every call; a type's frontmatter `model`,
   when present, applies only to direct use outside the workflow.
 - **F-TL-A02 Type frame.** A type's body states only what holds for every
@@ -1302,7 +1302,7 @@ costs (§1.4); roles decide what it may do and what it must return.
 
 | Type | Tools | Skills | Roles | Start cost |
 |---|---|---|---|---|
-| `explorer` | Read, Glob, Grep, Write, Bash | `anthill-claude:worker-explore` | explorer | 9.1k measured |
+| `explorer` | Read, Glob, Grep, Write, Bash | `anthill:worker-explore` | explorer | 9.1k measured |
 | `loop-thinker` | Read, Glob, Grep, Write, Bash | — | lead, spec-writer, reviewer | ~9k est. |
 | `loop-coder` | Read, Glob, Grep, Edit, Write, Bash, PowerShell | — | implementer, test-writer, test-runner | ~13k est. |
 | `loop-researcher` | Read, Glob, Grep, Write, Bash, WebSearch, WebFetch | — | researcher | ~11k est. |
@@ -1311,7 +1311,7 @@ costs (§1.4); roles decide what it may do and what it must return.
 
 - **Worker types** serve hand-written briefs outside the loop: a main
   session or supervisor spawns one by
-  `subagent_type: "anthill-claude:<type>"` in place of a general-purpose
+  `subagent_type: "anthill:<type>"` in place of a general-purpose
   subagent. Each is its `loop-` counterpart's tools plus `SendMessage`
   (reporting to the spawner), with the framework's `autonomous` skill
   preloaded, because a hand-written brief opens with `/autonomous` and the
@@ -1797,7 +1797,7 @@ in the status cell).
 
 New file `anthill-fw/.claude/skills/delegate/SKILL.md`. Frontmatter
 description: "Hand ONE backlog item's build work to the task loop — the
-`anthill-claude:task-loop` workflow — and handle its outcome. Use from the
+`anthill:task-loop` workflow — and handle its outcome. Use from the
 main session (supervisor or interactive) whenever an item is to be
 researched, specified or built by agents. Requires the anthill-claude
 plugin." Full contract:
@@ -1864,7 +1864,7 @@ test compile gate or a needed recipe `Path-bound:`; the plan blocks with
 worktree: on `blocked`, `escalate` or `review` the controller keeps the
 worktree and the branch, and relaunches with the same placement.
 
-**4. Launch.** Call the Workflow tool with name `anthill-claude:task-loop`
+**4. Launch.** Call the Workflow tool with name `anthill:task-loop`
 and `args: { key, preset, placement, …overrides }` as a JSON object. Concurrent build runs on one repo use one worktree each. Record the run on
 the task board row with the key. One launch per item; several items may run
 concurrently only on separate checkouts or when their territories do not
@@ -2147,14 +2147,14 @@ done. Each wave landed on a branch in its repo, path-scoped commits tagged ANT-1
 
 **Wave 1 — P4 probe slice (`anthill-claude`).** Status: released
 2026-11-29 as plugin 0.7.0; verified 2026-11-29. Results: the launch name
-`anthill-claude:task-loop` with an `args` object works (V1); `agentType:
-'anthill-claude:explorer'` resolved on claude-haiku-5-5 with `worker-explore`
+`anthill:task-loop` with an `args` object works (V1); `agentType:
+'anthill:explorer'` resolved on claude-haiku-5-5 with `worker-explore`
 preloaded (V2); two launches ran concurrently (V3); one explorer agent's total
 cost was 16-24k tokens. Validates the platform
 facts the rest depends on, with no CLI dependency.
 - Files: `agents/explorer.md` (§4.1), `skills/worker-explore/SKILL.md`
   (§7.2), `workflows/task-loop.js` at v0: resolves `args` (§3.12
-  `resolveArgs`), runs one `agent({agentType: 'anthill-claude:explorer',
+  `resolveArgs`), runs one `agent({agentType: 'anthill:explorer',
   schema: STAGE})` on `args.key` with `REPORT TO
   .anthill/backlog/work/<KEY>/context.md` (the explorer reads the item with
   `anthill backlog show`), and returns `{outcome: 'review', stage:
@@ -2163,7 +2163,7 @@ facts the rest depends on, with no CLI dependency.
   `plugin.json` 0.7.0, CHANGELOG. Release 0.7.0 (`release-plugin` skill).
 - Verify (fresh session after plugin update): (V1) a throwaway local skill
   in a scratch installation that instructs "call the Workflow tool with name
-  `anthill-claude:task-loop` and args `{key: '<KEY>'}`" launches it and the
+  `anthill:task-loop` and args `{key: '<KEY>'}`" launches it and the
   args arrive intact; (V2) the result shows the agent ran as the plugin
   explorer with model haiku and `worker-explore` preloaded, and
   `context.md` exists; (V3) two launches with different keys run

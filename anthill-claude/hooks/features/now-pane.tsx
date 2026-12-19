@@ -23,10 +23,10 @@ export const PANE = 'anthill-now'
 const COMMAND = 'ant'
 const RUN_TIMEOUT_MS = 10_000
 
-const install = atom({ plugin: 'anthill-claude', key: 'now-install' } as const, null as Install | null)
-const now = atom({ plugin: 'anthill-claude', key: 'now' } as const, EMPTY_NOW)
-const selected = atom({ plugin: 'anthill-claude', key: 'now-selected' } as const, null as string | null)
-const details = atom({ plugin: 'anthill-claude', key: 'now-details' } as const, {} as Record<string, Detail>)
+const install = atom({ plugin: 'anthill', key: 'now-install' } as const, null as Install | null)
+const now = atom({ plugin: 'anthill', key: 'now' } as const, EMPTY_NOW)
+const selected = atom({ plugin: 'anthill', key: 'now-selected' } as const, null as string | null)
+const details = atom({ plugin: 'anthill', key: 'now-details' } as const, {} as Record<string, Detail>)
 
 type Dollar = EngineInterface
 type Elements = ReturnType<EngineInterface['ui']['resolve']>

@@ -268,7 +268,7 @@ async function call(stageName, roleName, facts, schema, phaseTitle) {
   const spec = a.roles[roleName]
   const type = roleName === 'test-runner' && out.testModes.includes('ui-flow') ? 'loop-frontend-tester' : spec.type
   const r = await agent(`${roleContract(roleName)}\n\n${facts}`, {
-    agentType: `anthill-claude:${type}`, model: spec.model, effort: spec.effort,
+    agentType: `anthill:${type}`, model: spec.model, effort: spec.effort,
     schema, label: `${stageName} ${KEY}`, phase: phaseTitle })
   out.stagesRun.push(stageName)
   return r

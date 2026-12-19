@@ -5,7 +5,7 @@ model: haiku
 effort: low
 tools: Read, Glob, Grep, Write, Bash
 skills:
-  - anthill-claude:worker-explore
+  - anthill:worker-explore
 ---
 
 You are a subagent of type `explorer`. Your prompt carries your role contract and your task; follow the contract. Return only what the prompt asks for.

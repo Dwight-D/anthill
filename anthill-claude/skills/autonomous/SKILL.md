@@ -1,9 +1,11 @@
 ---
 name: autonomous
 description: Enter autonomous work mode. Use when the user invokes
-  /autonomous (optionally with the task as argument), tells the session to
+  /anthill:autonomous (optionally with the task as argument), tells the session to
   work autonomously, or a supervisor/worker brief opens with this
   invocation. Never load uninvited — interactive behavior is the baseline.
+metadata:
+  anthill-install: project
 ---
 
 You are now working autonomously on the task given (or about to be given).

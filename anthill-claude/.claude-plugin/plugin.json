@@ -1,7 +1,7 @@
 {
-  "name": "anthill-claude",
+  "name": "anthill",
   "version": "0.15.0",
-  "description": "Claude Code mods for Anthill sessions: UI, hooks, and other Claude-side behavior. Currently: message timestamps, language sanitization, session-to-item correlation, the Now pane with key chips and /ant, Spark node chips for ¤sp:n mentions, supervisor compact hooks (active with ANTHILL_SUPERVISOR=1). Also installs the explore and worker-explore skills (cheap haiku codebase discovery), the session-profile skill (measures where a session's context and turns went), the task-loop workflow, its agent types (explorer, loop-thinker, loop-coder, loop-researcher, loop-frontend-tester), the worker types for hand-written briefs (coder, thinker, researcher), and sheets.",
+  "description": "Anthill for Claude Code: the framework skills (supervisor, autonomous, triage, submit, dispatch, dispatch-receive, expedite, rehydrate, delegate), the task-loop workflow and its agent types, worker agent types (coder, thinker, researcher, sheets), the explore, worker-explore and session-profile skills, and session mods (timestamps, language sanitization, session-to-item correlation, Now pane with /ant, Spark node chips, supervisor compact hooks, CLI version check). Needs the anthill CLI.",
   "author": {
     "name": "Max"
   },

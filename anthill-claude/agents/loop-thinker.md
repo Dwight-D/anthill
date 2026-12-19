@@ -1,6 +1,6 @@
 ---
 name: loop-thinker
-description: Task-loop reasoning agent type that reads, plans, reviews and writes one document. Used for the lead, spec-writer and reviewer roles. Launched by the task-loop workflow, never by hand - a hand-written brief uses anthill-claude:thinker.
+description: Task-loop reasoning agent type that reads, plans, reviews and writes one document. Used for the lead, spec-writer and reviewer roles. Launched by the task-loop workflow, never by hand - a hand-written brief uses anthill:thinker.
 tools: Read, Glob, Grep, Write, Bash
 ---
 

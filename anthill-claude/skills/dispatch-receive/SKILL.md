@@ -4,6 +4,8 @@ description: The worker-side contract for implementing ONE dispatched
   backlog item. Agent-only — invoked as the first line of a dispatch
   worker's brief, never by the user. Implement, verify, deliver, report;
   advance only your own item.
+metadata:
+  anthill-install: project
 ---
 
 # dispatch-receive (worker)

@@ -9,7 +9,7 @@ Claude Code mods (a Claude Code plugin) for Anthill sessions: UI, hooks, and oth
 - **session-correlation** — records which Claude Code session (and subagent) works which backlog item in the anthill sessions ledger (see below).
 - **now-pane** — a docked "Anthill" pane listing the installation's active, validation and needs-review backlog items, key chips under transcript rows that mention an item (`ANT-74` or `¤ah:ANT-74`), a detail view, a status-line count and the `/ant` command (see below).
 - **skills** — `explore` and `worker-explore`: codebase discovery delegated to a cheap haiku explorer, which returns a facts-only summary (see below).
-- **task-loop** — the `anthill-claude:task-loop` workflow and its agent types: carries one backlog item through plan, research, explore, spec, implement, write-tests and run-tests to delivery, one role agent per stage (see below).
+- **task-loop** — the `anthill:task-loop` workflow and its agent types: carries one backlog item through plan, research, explore, spec, implement, write-tests and run-tests to delivery, one role agent per stage (see below).
 - **supervisor compact hooks** — with `ANTHILL_SUPERVISOR=1` in the environment (set by the project's supervisor launcher, which starts `claude --autocompact 200k`), a `PreCompact` hook tells the compaction what a supervisor's summary keeps and drops, and a `SessionStart` hook (matcher `compact`) puts `.anthill/supervisor/agenda.md`, the files named in `.anthill/supervisor/compact-include` and the newest report file names back into the fresh context (see below). Without the variable they print nothing.
 - **session-profile** — a skill with a bundled script that measures where a session's context and turns went, from its transcript, without an agent reading it (see below).
 - **spark-nodes** — chips under messages that mention a Spark node as `¤sp:n` or `¤sp:PROJ-n`; pressing one opens a box with the node's title, type and summary, and "Show content" fetches the full content on demand (see below). Colors come from `hooks/theme.ts`.
@@ -18,9 +18,9 @@ Claude Code mods (a Claude Code plugin) for Anthill sessions: UI, hooks, and oth
 
 The plugin ships three skills in `skills/`, loaded from the plugin root on install:
 
-- `explore` (parent side) — spawns an `anthill-claude:explorer` subagent (haiku) with a self-contained brief and works from its fact report. Invoked by agents on their own or by the user as `/explore`.
+- `explore` (parent side) — spawns an `anthill:explorer` subagent (haiku) with a self-contained brief and works from its fact report. Invoked by agents on their own or by the user as `/anthill:explore`.
 - `worker-explore` (explorer side) — the report contract the explorer follows (facts only, read-only, numbered sections, length cap). Agent-only; preloaded into the `explorer` type.
-- `session-profile` — runs `skills/session-profile/profile.mjs` on a session transcript. Invoked by agents on their own or by the user as `/session-profile`.
+- `session-profile` — runs `skills/session-profile/profile.mjs` on a session transcript. Invoked by agents on their own or by the user as `/anthill:session-profile`.
 
 ### supervisor compact hooks
 
@@ -46,7 +46,7 @@ Files: `skills/session-profile/SKILL.md`, `skills/session-profile/profile.mjs`, 
 
 ### task-loop
 
-A Workflow script, `workflows/task-loop.js`, launched from the main session (normally by the framework's `delegate` skill) as `anthill-claude:task-loop` with an `args` object:
+A Workflow script, `workflows/task-loop.js`, launched from the main session (normally by the framework's `delegate` skill) as `anthill:task-loop` with an `args` object:
 
 ```js
 { key: 'ANT-11', state: { /* anthill backlog work ANT-11 --start --json */ }, preset: 'build', until: 'end', gates: { research: 'none', spec: 'none' } }
@@ -68,7 +68,7 @@ Agent types in `agents/` (tool profiles; the loop's roles, models and efforts ar
 | `researcher` | `loop-researcher` tools + SendMessage; skill `autonomous` | hand-written investigate briefs that need the web |
 | `sheets` | Read, Write, Bash, PowerShell, Google Sheets MCP tools; skill `xlsx` | spreadsheet work outside the loop |
 
-Spawn a worker type with `subagent_type: "anthill-claude:<type>"` in place of `general-purpose`. The worker types preload the Anthill framework's `autonomous` skill (a project skill), so a brief opening with `/autonomous` works without the Skill tool.
+Spawn a worker type with `subagent_type: "anthill:<type>"` in place of `general-purpose`. The worker types preload the plugin's `anthill:autonomous` skill, so a brief opening with `/anthill:autonomous` (or `/autonomous` where the project carries its own copy) works without the Skill tool.
 
 The Now pane shows `<status> · <stage>` on an item row while it carries a stage.
 
@@ -195,8 +195,8 @@ Check it: with `spark` on PATH and a node `n`, write `¤sp:n` in a prompt and se
 ## Install
 
 ```
-/plugin marketplace add Dwight-D/anthill-claude
-/plugin install anthill-claude@anthill-claude
+/plugin marketplace add Dwight-D/anthill
+/plugin install anthill@anthill
 ```
 
 `anthill` installations pick this up from the framework's install guide (INSTALLATION.md, "Optional: Anthill Claude mod").

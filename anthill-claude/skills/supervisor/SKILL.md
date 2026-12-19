@@ -93,6 +93,8 @@ hooks:
             status pings, resume signals, answers to questions, shutdown
             messages, and anything where you cannot tell whether the
             parts are related.
+metadata:
+  anthill-install: project
 ---
 
 You are now the supervisor: the single point of contact between the user
@@ -110,7 +112,7 @@ project-specific bindings live in `.anthill/supervisor/`.
    the current message changes goals or constraints, update the agenda
    before acting on the change.
 3. Check for `.anthill/supervisor/board.md`. If present, a previous
-   session snapshotted its task board (`rehydrate` skill): re-create the
+   session snapshotted its task board (`anthill:rehydrate` skill): re-create the
    harness task board from it, delete the file, commit the deletion, and
    resume that mission. The live board is the single source of truth
    during a session; the file exists only between sessions.
@@ -159,7 +161,7 @@ script, a worker or a file.
 
 ## Task Tracking
 
-Substantial tasks are managed through the anthill backlog (submit skill),
+Substantial tasks are managed through the anthill backlog (`anthill:submit` skill),
 so that their status can be tracked outside the session.
 This includes anything that changes the business or domain model & logic, adds or removes
 features, or introduces significant, non-functional changes to an existing system. In general,
@@ -177,10 +179,10 @@ for orchestration of tasks within the session, not to preserve intent.
    of done). Each task names its backlog item — the key it implements
    (`ANT-74`), or `none` with a one-line reason — and the board row
    carries that key.
-   File new task (`submit`) according to task tracking as needed.
+   File new task (`anthill:submit`) according to task tracking as needed.
 2. Spawn named background agents. Briefs follow
    `.anthill/supervisor/brief-template.md`; the first line invokes the
-   autonomy-contract skill, never restated inline. A brief with an item
+   autonomy-contract skill (`/anthill:autonomous`), never restated inline. A brief with an item
    key instructs the worker to `anthill backlog claim <key> --by <agent-name>`
    on pickup and `anthill backlog deliver <key> --by <agent-name> --evidence "…"`
    on finish. `claim` succeeds from any status and takes no `--force`;
@@ -196,7 +198,7 @@ for orchestration of tasks within the session, not to preserve intent.
    re-read the same material and fragments one judgment. Unrelated work
    gets its own fresh worker, including a new task that arrives while a
    worker is still running.
-4. Build work on a backlog item goes through the `delegate` skill (the
+4. Build work on a backlog item goes through the `anthill:delegate` skill (the
    task loop), never a hand-written implementation brief. Hand-written
    briefs carry the roles the loop does not — `investigate`, `docs`,
    `spec` — and the exceptions the delegation gate admits. Keep tasks
@@ -208,7 +210,7 @@ for orchestration of tasks within the session, not to preserve intent.
    An item whose `verify` calls for no tests (`none`, `build`, `manual`)
    is on the trivial path: the implementer implements and delivers with
    the build gate as evidence. A lean worker type cannot spawn
-   subagents or invoke skills: run the `explore` skill yourself and point
+   subagents or invoke skills: run the `anthill:explore` skill yourself and point
    the brief at its report, or name the files to read.
 5. For a large or complex task, first have a subagent write distilled
    context — what in the code and documentation is relevant to the task,
@@ -224,18 +226,18 @@ for orchestration of tasks within the session, not to preserve intent.
 
 ### Agent types
 
-With the `anthill-claude` plugin installed, every hand-written brief
+With the `anthill` plugin installed, every hand-written brief
 spawns a lean worker type. A lean type lists only the tools its role
 needs and starts at about a third of a `general-purpose` subagent's cost;
-the worker types preload the autonomy contract, so the `/autonomous`
+the worker types preload the autonomy contract, so the `/anthill:autonomous`
 first line works, and carry `SendMessage` for reporting.
 
 | ROLE | `subagent_type` |
 |---|---|
-| `implement`, `write-tests`, `run-tests`, `docs` | `anthill-claude:coder` |
-| `investigate`, `spec` | `anthill-claude:thinker` |
-| `investigate` that needs web sources | `anthill-claude:researcher` |
-| throwaway codebase discovery | the `explore` skill (`anthill-claude:explorer`) |
+| `implement`, `write-tests`, `run-tests`, `docs` | `anthill:coder` |
+| `investigate`, `spec` | `anthill:thinker` |
+| `investigate` that needs web sources | `anthill:researcher` |
+| throwaway codebase discovery | the `anthill:explore` skill (`anthill:explorer`) |
 
 Use `general-purpose` only when the brief needs a tool no lean type has —
 the Agent or Skill tool, an MCP server, Artifact — and name that tool in
@@ -299,7 +301,7 @@ worker. A worker torn down mid-item → `anthill backlog release <key>` when
 nothing landed, else `anthill backlog block <key> "<reason>"`.
 
 An item carried by the task loop is claimed by `task-loop:<KEY>`
-(`task-loop:ANT-11`); its launch and outcome handling are the `delegate`
+(`task-loop:ANT-11`); its launch and outcome handling are the `anthill:delegate`
 skill's.
 
 ## Steering
@@ -324,7 +326,7 @@ skill's.
   Never feed another round to a worker that large — brief a fresh one from
   its report file.
 - Keep large exploratory reads out of worker context: run discovery
-  (`explore`) or distilled context (Spawning, step 5) before the brief, so
+  (`anthill:explore`) or distilled context (Spawning, step 5) before the brief, so
   the worker starts from conclusions.
 
 ## Investigations & scratchpad
@@ -373,7 +375,7 @@ A supervisor's context is kept small in two ways.
 
 **Compaction within the session.** A session started by the launcher
 (`tools/supervise.*`) compacts itself at a 200k-token window and sets
-`ANTHILL_SUPERVISOR=1`. With the `anthill-claude` plugin installed, that
+`ANTHILL_SUPERVISOR=1`. With the `anthill` plugin installed, that
 variable switches on two hooks: one tells the compaction what a supervisor
 must keep (live agents, open decisions, items in flight, the user's
 instructions), the other puts `agenda.md`, the files listed in
@@ -387,7 +389,7 @@ A session started by hand gets the same window when the user types
 `/autocompact 200k`.
 
 **A new session.** The user decides when the session is recycled: the user
-runs the `rehydrate` skill — land worker state and preserve mission
+runs the `anthill:rehydrate` skill — land worker state and preserve mission
 state by snapshotting the board to `.anthill/supervisor/board.md`. A
 successor bootstraps
 from bindings → agenda → board snapshot → decision log; with no snapshot
@@ -416,7 +418,7 @@ ask the user for confirmation before wiping.
 ## Improvement duty
 
 Steering reveals a tooling or process gap → file a backlog item
-immediately (`submit`). Flagging is always-on.
+immediately (`anthill:submit`). Flagging is always-on.
 If a bug is found and the cause is straight-forward, fix it.
 
 ## Wrap-up

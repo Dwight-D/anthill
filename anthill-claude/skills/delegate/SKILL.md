@@ -1,10 +1,12 @@
 ---
 name: delegate
 description: Hand ONE backlog item's build work to the task loop — the
-  `anthill-claude:task-loop` workflow — and handle its outcome. Use from the
+  `anthill:task-loop` workflow — and handle its outcome. Use from the
   main session (supervisor or interactive) whenever an item is to be
-  researched, specified or built by agents. Requires the anthill-claude
+  researched, specified or built by agents. Requires the anthill
   plugin.
+metadata:
+  anthill-install: project
 ---
 
 # Delegate an item to the task loop
@@ -164,7 +166,7 @@ the wrap-up in section 5 describes.
 
 ## 4. Launch
 
-Call the Workflow tool with name `anthill-claude:task-loop` and
+Call the Workflow tool with name `anthill:task-loop` and
 `args: { key, state, placement, preset | until, gates, …overrides }` as a JSON
 object. `state` is the JSON object from section 3, passed unchanged. Record
 the run on the task board row with the key. One launch per item. Concurrent

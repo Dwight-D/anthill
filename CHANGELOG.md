@@ -10,3 +10,7 @@ Earlier history: `anthill-cli/CHANGELOG.md` (CLI through 0.8.0),
 - Monorepo layout: one Go module at the repository root (`github.com/Dwight-D/anthill`);
   skills live in `anthill-claude/skills/`, the per-project template in
   `anthill-fw/template/` (dot- names); the CLI embeds both. The install payload is unchanged.
+- Plugin renamed `anthill-claude` -> `anthill` (plugin id `anthill@anthill`): skills resolve as
+  `anthill:<skill>`, agent types as `anthill:<type>`, the workflow as `anthill:task-loop`. The
+  marketplace file moves to the repository root (`.claude-plugin/marketplace.json`). Each SKILL.md
+  carries `metadata.anthill-install` (`project` or `plugin-only`).

@@ -5,6 +5,8 @@ description: Send ONE backlog item to a fresh worker and shepherd it to
   delivered evidence, close/reject/block/escalate. The sender side of
   dispatching; use when asked to dispatch/work an item, a workstream's next
   item, or the fast-tracked batch. The worker side is dispatch-receive.
+metadata:
+  anthill-install: project
 ---
 
 # dispatch (sender / handoff)
@@ -52,7 +54,7 @@ Conflict (exit 5) → another tier took it; skip to the next candidate. Then
 
 Spawn a **fresh subagent** per item with a self-contained brief:
 
-- First line invokes the `dispatch-receive` skill (the worker contract —
+- First line invokes the `anthill:dispatch-receive` skill (the worker contract —
   never restate it).
 - The item key (`ANT-74`), the claim handle (`dispatcher:<worker-name>`), and the full
   `anthill backlog show <key>` output, plus any referenced spec paths.

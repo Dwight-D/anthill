@@ -1,6 +1,8 @@
 ---
 name: explore
-description: Delegate codebase discovery to a cheap haiku explorer subagent and work from its fact summary instead of reading code yourself. Use whenever you need to find particular functionality, the files and interfaces behind a feature, or the area of code to change, for research or before implementing. Agents invoke it on their own; the user may also type /explore.
+description: Delegate codebase discovery to a cheap haiku explorer subagent and work from its fact summary instead of reading code yourself. Use whenever you need to find particular functionality, the files and interfaces behind a feature, or the area of code to change, for research or before implementing. Agents invoke it on their own; the user may also type /anthill:explore.
+metadata:
+  anthill-install: plugin-only
 ---
 
 # explore (parent side)
@@ -11,7 +13,7 @@ context first.
 
 ## Spawn
 
-Call the Agent tool with `subagent_type: "anthill-claude:explorer"`. The
+Call the Agent tool with `subagent_type: "anthill:explorer"`. The
 type runs on haiku and has the `worker-explore` contract preloaded (facts
 only, no recommendations, compact report, the numbered sections), so the
 brief does not restate it. The brief is the only context the explorer has.

@@ -92,7 +92,7 @@ export type SparkStatus = 'unknown' | 'ok' | 'unavailable'
 
 declare module 'claude-code' {
   interface PluginState {
-    'anthill-claude': {
+    'anthill': {
       /** The installation found at session start; null when the cwd holds none. */
       'now-install': Install | null
       /** The Now pane's rows, counts and refresh stamp. */

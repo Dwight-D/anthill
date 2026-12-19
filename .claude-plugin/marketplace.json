@@ -1,0 +1,14 @@
+{
+  "name": "anthill",
+  "description": "Anthill for Claude Code.",
+  "owner": {
+    "name": "Max"
+  },
+  "plugins": [
+    {
+      "name": "anthill",
+      "source": "./anthill-claude",
+      "description": "Anthill for Claude Code: the framework skills (supervisor, autonomous, triage, submit, dispatch, dispatch-receive, expedite, rehydrate, delegate), the task-loop workflow and its agent types, worker agent types (coder, thinker, researcher, sheets), the explore, worker-explore and session-profile skills, and session mods (timestamps, language sanitization, session-to-item correlation, Now pane with /ant, Spark node chips, supervisor compact hooks, CLI version check). Needs the anthill CLI."
+    }
+  ]
+}

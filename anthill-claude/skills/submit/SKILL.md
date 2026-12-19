@@ -6,6 +6,8 @@ description: File one item into the project backlog — a friction point, missin
   for later. The submitter supplies the facts (title, value, and a description
   of what was observed); triage decides workstream, risk, and disposition.
   Never triages, approves, or implements.
+metadata:
+  anthill-install: project
 ---
 
 # submit
