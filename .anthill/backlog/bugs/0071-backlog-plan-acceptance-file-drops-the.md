@@ -4,7 +4,7 @@ summary: CLI strips a leading UTF-8 BOM from every file it reads as input (--acc
 value: Windows PowerShell 5.1 writes a BOM with Set-Content -Encoding utf8; the first acceptance criterion silently vanishes from the parsed list.
 workstream: bugs
 status: in-progress
-stage: write-tests
+stage: run-tests
 dispatch: proposed
 disposition: auto
 priority: normal
@@ -47,3 +47,4 @@ Clear repro; bounded to the CLI's input-file read path.
 - 2026-12-19T12:53:52Z stage spec by task-loop:ANT-71
 - 2026-12-19T12:54:03Z stage implement by task-loop:ANT-71
 - 2026-12-19T12:54:38Z stage write-tests by task-loop:ANT-71
+- 2026-12-19T12:55:33Z stage run-tests by task-loop:ANT-71

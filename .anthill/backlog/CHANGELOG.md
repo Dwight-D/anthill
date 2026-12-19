@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-19 ANT-72 — done: node --check hook gate in release.ps1 and bindings; dry-run on main passes (controller line verified)
 - 2026-12-19 ANT-70 — done: Consumers migrated: this repo on main; battlehounds and spark on branch anthill-0.16-migration (unmerged, user's call)
 - 2026-12-19 ANT-69 — done: v0.16.0 released; old cli/claude repos archived with pointers
 - 2026-12-19 ANT-68 — done: Docs rebuilt for monorepo + plugin install; 29 relative links resolve; stale terms only in CHANGELOG migration section; anthill-fw/README folded into root README

@@ -11,6 +11,9 @@ reporter: supervisor
 change-type: tooling
 risk: reversible
 verify: release.ps1 -DryRun passes with only .anthill/ files dirty and fails with a dirty code file
+research: none
+spec: brief
+test: [manual]
 created-at: "2026-12-19T01:40:19Z"
 triaged-at: "2026-12-19T12:52:33Z"
 ---
@@ -19,6 +22,9 @@ triaged-at: "2026-12-19T12:52:33Z"
 Monorepo mission 2026-12-19, ANT-67 (wave 6): the task loop's test-runner ran 'tools/release.ps1 -Version 0.16.0 -DryRun' at E:\Dev\frameworks\anthill. It exited 1 with 'release: FAILED - working tree not clean'; the only dirty file was .anthill/backlog/intake/0067-...md, which the loop's own stage/claim writes modify. Since the monorepo tracks the harness's .anthill/ state in the same repo as the code, any release driven from a backlog item hits this. After the controller committed .anthill/backlog and pushed, the dry run passed. Expected: the release skill/script commits (or explicitly tolerates) pending .anthill/backlog changes before preflight, or preflight ignores .anthill/ runtime paths while still refusing dirty code.
 
 ## Acceptance
+- `tools/release.ps1` preflight treats changes under `.anthill/` (modified or untracked) as harness state: it does not refuse them and does not include them in the release commit.
+- Preflight still refuses with 'working tree not clean' when any path outside `.anthill/` is modified or untracked, and names that path.
+- [controller] `tools/release.ps1 -Version 9.9.9 -DryRun` on `main` passes with only a modified `.anthill/` file dirty and fails with a dirty code file.
 
 ## Triage
 Touches tools/release.ps1 like ANT-72: run after it.
@@ -31,3 +37,4 @@ Touches tools/release.ps1 like ANT-72: run after it.
 - 2026-12-19T01:40:19Z new by worker:f1f8d80a
 - 2026-12-19T01:40:23Z reporter: worker → supervisor
 - 2026-12-19T12:52:33Z triage → dev by worker:f1f8d80a
+- 2026-12-19T12:57:03Z plan research=none spec=brief test=manual acceptance by worker:f1f8d80a

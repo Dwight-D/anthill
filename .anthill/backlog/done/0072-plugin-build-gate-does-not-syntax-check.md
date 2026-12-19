@@ -3,8 +3,7 @@ title: Plugin build gate does not syntax-check hook scripts; a SyntaxError survi
 summary: Plugin build gate (task-loop bindings and release.ps1) runs node --check over anthill-claude/hooks/scripts/*.mjs
 value: A one-character hook bug cost two task-loop fix rounds and an escalation; a node --check in the implementer's gate catches it in seconds.
 workstream: dev
-status: validation
-stage: deliver
+status: done
 dispatch: proposed
 disposition: auto
 priority: normal
@@ -21,6 +20,7 @@ claimed-at: "2026-12-19T12:52:59Z"
 claimed-by: task-loop:ANT-72
 session: f1f8d80a-fe78-49e6-9042-751f0b4d5eb5
 delivered-at: "2026-12-19T12:54:35Z"
+closed-at: "2026-12-19T12:57:03Z"
 ---
 
 ## Description
@@ -68,3 +68,4 @@ Validation passed with warnings
 - 2026-12-19T12:54:02Z stage implement by task-loop:ANT-72
 - 2026-12-19T12:54:35Z stage deliver by task-loop:ANT-72
 - 2026-12-19T12:54:35Z deliver by task-loop:ANT-72
+- 2026-12-19T12:57:03Z close --done by worker:f1f8d80a: node --check hook gate in release.ps1 and bindings; dry-run on main passes (controller line verified)
