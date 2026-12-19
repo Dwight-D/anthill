@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-19 ANT-62 — done: Wave 1 landed (d7796a5, 0cf6891): root module, plugin skills, dot- template; Go 514 + node 360 + plugin 34 pass; go install @0cf6891 via GOPROXY=direct works
 - 2026-12-19 ANT-61 — done: Monorepo history merged and pushed (4a42f55, fast-forward of Dwight-D/anthill); suites green; local cut-over done
 - 2026-12-07 ANT-57 — done: Released in CLI 0.8.0 / plugin 0.15.0; battlehounds synced
 - 2026-12-03 ANT-40 — done: per-line CHECK (passed/failed/pending, owner, reason, cases), tags force pending, coverage vs acceptanceLines, evidence line counts; contracts, spec F-TL-D06, CHANGELOG; 346/346 node tests on merged main; absorbs BH-190/202
