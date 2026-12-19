@@ -290,3 +290,42 @@ func TestMigrateV4ToV5(t *testing.T) {
 		}
 	}
 }
+
+// TestPlanAcceptanceFileBOM: a UTF-8 BOM before the first line of the
+// acceptance file is stripped; every line lands in ## Acceptance, none with U+FEFF.
+func TestPlanAcceptanceFileBOM(t *testing.T) {
+	root := mkTree(t)
+	p := planItem(t, root, 1, nil, "## Description\nd\n\n## Acceptance\n\n## Log\n")
+	draft := mkDoc(t, root, "scratch/accbom.md", "\ufeff- first line\n- second line\n- third line\n")
+
+	wantExit(t, runIn(t, root, "backlog", "plan", key(1), "--acceptance-file", draft, "--by", "me"), 0)
+	body := readAll(t, p)
+	if strings.Contains(body, "\ufeff") {
+		t.Fatalf("item carries U+FEFF:\n%q", body)
+	}
+	i := strings.Index(body, "## Acceptance")
+	for _, l := range []string{"- first line", "- second line", "- third line"} {
+		wantContains(t, body[i:], l, "acceptance line")
+	}
+	r := runIn(t, root, "backlog", "work", key(1), "--json")
+	wantExit(t, r, 0)
+	if strings.Contains(r.stdout, "\ufeff") || strings.Contains(strings.ToLower(r.stdout), `\ufeff`) {
+		t.Fatalf("work --json carries U+FEFF: %q", r.stdout)
+	}
+	for _, l := range []string{"first line", "second line", "third line"} {
+		wantContains(t, r.stdout, l, "work --json acceptanceLines")
+	}
+}
+
+// TestPlanFileBOM: a BOM-prefixed plan file is appended without U+FEFF.
+func TestPlanFileBOM(t *testing.T) {
+	root := mkTree(t)
+	p := planItem(t, root, 1, nil, "## Description\nd\n\n## Triage\nt\n\n## Evidence\ne\n\n## Log\n")
+	entry := mkDoc(t, root, "scratch/ebom.md", "\ufeffApproach: bom entry\nLook at: b\nValidation: unit\nOpen questions: none.\n")
+	wantExit(t, runIn(t, root, "backlog", "plan", key(1), "--plan-file", entry, "--by", "me"), 0)
+	body := readAll(t, p)
+	if strings.Contains(body, "\ufeff") {
+		t.Fatalf("item carries U+FEFF:\n%q", body)
+	}
+	wantContains(t, body, "Approach: bom entry", "plan entry")
+}
