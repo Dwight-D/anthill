@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-19 ANT-65 — done: skills install/remove/list, init --skills, migrate, doctor checks; Go suite green; smoke: 10 skills rendered, only agent types and plugin-only refs stay qualified
 - 2026-12-19 ANT-64 — done: init owns the template; scaffold/sync retired to stubs; legacy blob table; Go + plugin suites green
 - 2026-12-19 ANT-63 — done: Plugin renamed anthill; qualified skill refs; node 378 + plugin 34 + Go green; root marketplace validates
 - 2026-12-19 ANT-62 — done: Wave 1 landed (d7796a5, 0cf6891): root module, plugin skills, dot- template; Go 514 + node 360 + plugin 34 pass; go install @0cf6891 via GOPROXY=direct works
