@@ -22,7 +22,7 @@ The summary must keep, exactly:
 Drop: log excerpts, command output, worker narrative and cause analysis (it is in the report files), results already acted on, the text of briefs already sent.
 `
 
-const HEADER = `The context was compacted. This session is still the supervisor. Workers spawned earlier are still alive: run ListAgents before acting. The files below are the source of truth over the summary. Procedures are in the supervisor skill (`/anthill:supervisor`, or `/supervisor` where the project carries its own copy) and .anthill/supervisor/bindings.md.
+const HEADER = `The context was compacted. This session is still the supervisor. Workers spawned earlier are still alive: run ListAgents before acting. The files below are the source of truth over the summary. Procedures are in the supervisor skill (\`/anthill:supervisor\`, or \`/supervisor\` where the project carries its own copy) and .anthill/supervisor/bindings.md.
 `
 
 function readStdin() {
