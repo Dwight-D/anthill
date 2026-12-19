@@ -74,6 +74,8 @@ func newRootCommand(a *App) *cobra.Command {
 		a.newScaffoldCommand(),
 		a.newSyncCommand(),
 		a.newSessionCommand(),
+		a.newLockCommand(),
+		a.newSuperviseCommand(),
 		a.newTUICommand(),
 	)
 	return cmd

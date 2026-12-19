@@ -351,7 +351,7 @@ coordination — never a user escalation, never a task failure.
 Territory is files. When two workers' tasks need the same source file,
 split the file along the tasks' lines first (a pure move by a cheap worker,
 its own commit), so each task owns its files. A shared file that remains is
-edited under `tools/filelock.sh`: workers claim and release it themselves
+edited under `anthill lock`: workers claim and release it themselves
 and work on something else while it is held. Who may edit a file is never
 arbitrated by messages through you.
 
@@ -374,7 +374,7 @@ identifier.
 A supervisor's context is kept small in two ways.
 
 **Compaction within the session.** A session started by the launcher
-(`tools/supervise.*`) compacts itself at a 200k-token window and sets
+(`anthill supervise`) compacts itself at a 200k-token window and sets
 `ANTHILL_SUPERVISOR=1`. With the `anthill` plugin installed, that
 variable switches on two hooks: one tells the compaction what a supervisor
 must keep (live agents, open decisions, items in flight, the user's

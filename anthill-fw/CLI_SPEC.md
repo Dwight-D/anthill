@@ -155,12 +155,12 @@ existing `.anthill/` (exit 4 otherwise). Idempotent. Steps:
 2. Skills: a repository holding `.anthill/skills.json` gets `skills install`
    and keeps its copies; otherwise `skills remove`, or with `--keep-skills`
    `skills install`.
-3. Tools: deletes `tools/filelock.sh`, `tools/supervise.ps1`,
-   `tools/supervise.sh` when each is a legacy blob; keeps and lists the others;
+3. Tools: deletes the legacy lock and launcher scripts under
+   `tools/` (`anthill lock` and `anthill supervise` replace them) when each is a legacy blob; keeps and lists the others;
    removes `tools/` when empty.
 4. Runs `anthill init` on the root.
 5. Lists "references to review" as `file:line`: lines in `CLAUDE.md` and
-   `.anthill/**/*.md` that mention `tools/filelock.sh`, `tools/supervise`,
+   `.anthill/**/*.md` that mention the legacy lock and launcher scripts,
    `anthill sync`, `anthill scaffold` or `.claude/skills/`. Never edits them.
 
 Exit 0 when everything converted; 5 when something was kept because of local
@@ -203,7 +203,7 @@ One `doctor` covering both roles, reported as two labeled sections. Read-only.
   (default `~/.claude/plugins/…`), reports every `anthill@*` record with scope
   and version, flags a version different from the CLI's and a leftover
   `anthill-claude@*` record (information).
-- **legacy-tools** — flags leftover `tools/filelock.sh` / `tools/supervise.*`
+- **legacy-tools** — flags leftover legacy lock and launcher scripts under `tools/`
   (information; `anthill migrate` removes them).
 
 **Section B — runtime data integrity** (from `docs/CLI_INTERFACE_SPEC.md`):
@@ -244,7 +244,7 @@ sections.
 - The derivation session, `CLAUDE.md` authoring, and verification round-trip —
   agent + user judgment, driven from `INSTALLATION.md`.
 - Any elevation of permissions — mode gating is a launcher concern
-  (`tools/supervise.*`); the CLI never escalates a session.
+  (`anthill supervise`); the CLI never escalates a session.
 - Editing general-tier skills — the CLI copies and verifies them; it never
   authors or patches them. Framework changes originate upstream and propagate by
   re-embedding at a new tagged release.

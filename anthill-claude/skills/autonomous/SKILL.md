@@ -33,9 +33,9 @@ log-and-continue vs. stop-and-ask rules below.
   your own paths (never `git add -A`), tag commits with your task or item
   key.
 - Under co-tenancy, a file outside your territory that you must edit is
-  edited under a lock: `bash tools/filelock.sh claim <file> <your-name>`,
-  edit, build gate, commit, `bash tools/filelock.sh release <file>
-  <your-name>`. Exit 1 from `claim` means another agent holds the file: work
+  edited under a lock: `anthill lock claim <file> <your-name>`,
+  edit, build gate, commit, `anthill lock release <file>
+  <your-name>`. Exit 5 from `claim` means another agent holds the file: work
   on something else and claim again later, without waiting in a loop and
   without reporting the wait.
 - When the brief names a backlog item (its ITEM section carries a key such

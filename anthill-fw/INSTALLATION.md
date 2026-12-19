@@ -151,11 +151,11 @@ pointer to `.anthill/backlog/`. Keep it small.
 
 ## Step 5 — Optional hardening
 
-- **Launcher** (unattended supervisor): the `tools/supervise.sh` / `.ps1`
-  templates ship with the scaffold; opt into them here. They start a session
+- **Launcher** (unattended supervisor): `anthill supervise` ships with
+  the CLI; opt into it here. It starts a session
   with elevated permissions + remote steering + `/supervisor <mission>` —
   required because skills cannot self-escalate (harness design) and child agents
-  inherit the launched mode. Adjust for your environment and name the launcher
+  inherit the launched mode. Name the launcher
   in `supervisor/bindings.md`.
 - **`anthill` CLI as schema owner**: the backlog lifecycle — triage, claim,
   deliver, close — runs through `anthill backlog` verbs (listed in

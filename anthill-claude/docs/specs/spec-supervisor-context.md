@@ -19,7 +19,7 @@ Everything is Node (`.mjs`), standard library only, like the existing `hooks/scr
 ### Activation
 
 The hooks do something only when the environment variable `ANTHILL_SUPERVISOR` is `1`. The Anthill launcher
-(`tools/supervise.ps1` / `tools/supervise.sh` in a project) sets it and starts the session with
+(`anthill supervise`) sets it and starts the session with
 `claude --autocompact 200k`. In every other session the script prints nothing and exits 0.
 
 ### Registration (`hooks/hooks.json`)
