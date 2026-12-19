@@ -7,6 +7,8 @@ Earlier history: `anthill-cli/CHANGELOG.md` (CLI through 0.8.0),
 
 ## Unreleased
 
+## 0.16.0 — 2026-12-19
+
 - `anthill skills install|remove|list` and `anthill init --skills`: project-copy mode with rendered
   skills and the manifest `.anthill/skills.json`. `anthill migrate` converts pre-0.16 installations.
   `anthill doctor` adds `skills-version`, `plugin` and `legacy-tools` checks and verifies copies
