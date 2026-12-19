@@ -40,6 +40,11 @@ Updated: 2026-12-03 (battlehounds loop feedback shipped: CLI 0.7.0, plugin 0.14.
 - Findings: `.anthill/supervisor/scratchpad/2026-12-19-monorepo-plugin-install.md`.
 - Contract: `docs/specs/monorepo-plugin-install.md`; backlog items
   `ANT-61`..`ANT-70` are waves 0..9 in order.
+- Now (2026-12-19): v0.16.0 released, old cli/claude repos archived. Left:
+  wave 9 (`ANT-70`, consumer migration) after the user's checklist steps
+  U3–U5 (spec B7: install CLI in WSL, swap the plugin in
+  `~/.claude/settings.json`, then `anthill migrate` here) and U7 (spark /
+  battlehounds locations, mode, push rights).
 
 ## Paused theme (2026-12-15): anthill-factory
 
