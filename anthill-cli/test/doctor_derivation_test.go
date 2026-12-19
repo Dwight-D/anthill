@@ -11,13 +11,12 @@ import (
 // templates that survive derivation (record filenames like
 // <yyyy-mm-dd>-<slug>.md, schema field descriptions, the worker-brief skeleton).
 //
-// Flow, exactly as specified: scaffold into an empty git repo, replace the
+// Flow, exactly as specified: init into an empty git repo, replace the
 // derive-target files with valid marker-free content, then run `doctor --strict`
 // and confirm it is green — even though permanent-format files still contain
 // legitimate <...> tokens.
 func TestDoctorGreenOnDerivedInstall(t *testing.T) {
 	dir := scaffoldFresh(t)
-	ref := templateRef(t)
 
 	// Precondition: a fresh scaffold is un-derived, so --strict must fail on the
 	// remaining template quote-blocks.
@@ -25,8 +24,7 @@ func TestDoctorGreenOnDerivedInstall(t *testing.T) {
 
 	// Replace the derive-target files (the ones carrying template quote-blocks)
 	// with valid, marker-free derived content. framework.md keeps a
-	// parseable synced-through at the embedded ref (sync-status), and
-	// workstreams.md keeps a valid sweep-order naming existing dirs (Section B).
+	// stamped installed-with bullet, and workstreams.md keeps a valid sweep-order naming existing dirs (Section B).
 	writeRaw(t, filepath.Join(dir, ".anthill", "backlog", "workstreams.md"),
 		"---\nsweep-order: bugs, product, dev, process\nnever-implicit:\n---\n\n# Backlog workstreams\n\nDerived for the test project.\n")
 	writeRaw(t, filepath.Join(dir, ".anthill", "autonomy.md"),
@@ -42,7 +40,7 @@ func TestDoctorGreenOnDerivedInstall(t *testing.T) {
 	writeRaw(t, filepath.Join(dir, ".anthill", "supervisor", "agenda.md"),
 		"# Agenda\n\n## Standing goals\n- Ship the product.\n")
 	writeRaw(t, filepath.Join(dir, ".anthill", "framework.md"),
-		"# Anthill framework — provenance & sync state\n\n- **synced-through:** "+ref+" (installed 2026-07-20)\n")
+		"# Anthill framework — provenance\n\n- **installed-with:** anthill 0.0.0 (2026-07-20)\n- **skills:** plugin\n")
 
 	// The derived install must now pass doctor --strict, green across both sections.
 	r := runInDir(t, dir, "--json", "doctor", "--strict")

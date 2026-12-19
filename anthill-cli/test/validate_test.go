@@ -264,23 +264,25 @@ func TestValidateTopLevelAlias(t *testing.T) {
 	wantExit(t, runIn(t, root, "validate"), 0)
 }
 
-// TestNewOnFreshTreeStampsSchema covers the scaffold rule: the template ships
-// `schema: 5` with a `<PREFIX>` placeholder for key-prefix, so an empty tree
-// validates, `new` refuses until a prefix is set, and `init --force` fills
-// the placeholder in place; the first `new` then allocates under it.
+// TestNewOnFreshTreeStampsSchema covers the install rule: the template ships
+// `schema: 5` with a `<PREFIX>` placeholder for key-prefix and `init` fills it
+// (--key-prefix, else derived from the directory name); the first `new`
+// allocates under it, and a later init never replaces a real prefix.
 func TestNewOnFreshTreeStampsSchema(t *testing.T) {
-	root := scaffoldFresh(t)
+	root := newGitRepo(t)
+	wantExit(t, runInDir(t, root, "init", "--key-prefix", "TST"), 0)
 	wantExit(t, runIn(t, root, "backlog", "validate"), 0)
 	r := runIn(t, root, "backlog", "new", "--title", "First", "--value", "v")
-	wantExit(t, r, 6)
-	wantContains(t, r.stderr, "key-prefix", "new stderr")
-	wantExit(t, runIn(t, root, "init", "--force", "--key-prefix", "TST"), 0)
-	r = runIn(t, root, "backlog", "new", "--title", "First", "--value", "v")
 	wantExit(t, r, 0)
 	wantContains(t, r.stdout, "TST-1", "new stdout")
 	fm := readFrontmatter(t, filepath.Join(backlogDir(root), "workstreams.md"))
 	if fm["schema"] != "5" || fm["key-prefix"] != "TST" {
 		t.Fatalf("init did not fill schema 5 + key-prefix: %v", fm)
+	}
+	wantExit(t, runIn(t, root, "init", "--key-prefix", "OTH"), 0)
+	fm = readFrontmatter(t, filepath.Join(backlogDir(root), "workstreams.md"))
+	if fm["key-prefix"] != "TST" {
+		t.Fatalf("second init replaced the key-prefix: %v", fm)
 	}
 	wantExit(t, runIn(t, root, "backlog", "validate"), 0)
 }

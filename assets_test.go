@@ -10,12 +10,11 @@ import (
 	"testing"
 )
 
-// expectedSkills is the wave-1 skill set (thirteen); twelve once `sync` is
-// deleted in wave 3.
+// expectedSkills is the plugin skill set (twelve).
 var expectedSkills = []string{
 	"autonomous", "delegate", "dispatch", "dispatch-receive", "expedite",
 	"explore", "rehydrate", "session-profile", "submit", "supervisor",
-	"sync", "triage", "worker-explore",
+	"triage", "worker-explore",
 }
 
 func TestSkillsHoldSkillMD(t *testing.T) {

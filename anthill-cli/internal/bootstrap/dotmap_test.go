@@ -29,7 +29,7 @@ func TestDotMap(t *testing.T) {
 
 func TestTemplateFSPayloadPaths(t *testing.T) {
 	fsys := TemplateFS()
-	for _, p := range []string{".anthill", ".gitignore", ".claude/skills/autonomous/SKILL.md", ".claude/skills/sync/SKILL.md"} {
+	for _, p := range []string{".anthill", ".gitignore"} {
 		if _, err := fs.Stat(fsys, p); err != nil {
 			t.Errorf("payload missing %s: %v", p, err)
 		}

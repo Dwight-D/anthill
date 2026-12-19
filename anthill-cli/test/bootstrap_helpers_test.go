@@ -1,7 +1,7 @@
 package e2e_test
 
-// Helpers shared by the bootstrapping / integrity suite (bootstrap, scaffold,
-// version-ref, doctor Section A, sync). Kept in a separate file from
+// Helpers shared by the bootstrapping / integrity suite (bootstrap, init,
+// version, doctor Section A). Kept in a separate file from
 // harness_test.go so the two never collide on declarations.
 //
 // These drive the same TestMain-built binary. Commands that need a working
@@ -18,17 +18,8 @@ import (
 	"testing"
 )
 
-// The autonomous skill's sanctioned adaptation region. Edits confined between
-// these two headings are the derived proceed-list: doctor must exempt them and
-// sync must preserve them.
-const (
-	proceedHeading    = "## Proceed freely (do not ask permission)"
-	afterProceedStart = "## Working rules"
-)
-
 // runInDir invokes the binary with CWD set to dir and no --root injected. Use
-// for scaffold (whose git-repo precondition and default --into both key off
-// CWD) and for bootstrap (to assert it creates nothing in an arbitrary dir).
+// for init (whose target and git-repo detection key off CWD) and for bootstrap (to assert it creates nothing in an arbitrary dir).
 func runInDir(t *testing.T, dir string, args ...string) result {
 	t.Helper()
 	cmd := exec.Command(binPath, args...)
@@ -68,7 +59,7 @@ func gitInitRepo(t *testing.T, dir string) {
 }
 
 // newGitRepo returns a fresh temp dir that has been `git init`ed (satisfies
-// scaffold's precondition) but not scaffolded.
+// init's .gitignore step) but not initialised.
 func newGitRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -77,29 +68,14 @@ func newGitRepo(t *testing.T) string {
 }
 
 // scaffoldFresh returns a temp git repo into which the embedded template has
-// been scaffolded cleanly (exit 0). The returned path is the install root (it
-// CONTAINS .anthill/ and .claude/), usable as --root for doctor/sync.
+// been installed cleanly by `anthill init` (exit 0). The returned path is the
+// install root (it CONTAINS .anthill/), usable as --root for doctor.
 func scaffoldFresh(t *testing.T) string {
 	t.Helper()
 	dir := newGitRepo(t)
-	r := runInDir(t, dir, "scaffold")
+	r := runInDir(t, dir, "init")
 	wantExit(t, r, 0)
 	return dir
-}
-
-// templateRef reads the embedded template ref the binary reports, via
-// `version --json` template_ref. This is the single source of the expected ref
-// — tests never hardcode it.
-func templateRef(t *testing.T) string {
-	t.Helper()
-	r := run(t, "--json", "version")
-	wantExit(t, r, 0)
-	obj := jsonObj(t, r.stdout)
-	ref, _ := obj["template_ref"].(string)
-	if strings.TrimSpace(ref) == "" {
-		t.Fatalf("version --json template_ref empty: %s", r.stdout)
-	}
-	return ref
 }
 
 // ---- path helpers ------------------------------------------------------------
@@ -250,41 +226,9 @@ func findMentioning(checks []map[string]any, sub string) (map[string]any, bool) 
 	return nil, false
 }
 
-// ---- autonomous proceed-list editing -----------------------------------------
-
-// setProceedList rewrites the autonomous skill at path, replacing the body of
-// the "## Proceed freely" region (up to the next "## Working rules" heading)
-// with the given bullet lines. The surrounding skill text is left untouched.
-// Since the exemption for this region has been retired, such an edit now
-// diverges the installed skill from the pinned template.
-func setProceedList(t *testing.T, path string, bullets []string) {
-	t.Helper()
-	content := readAll(t, path)
-	i := strings.Index(content, proceedHeading)
-	if i < 0 {
-		t.Fatalf("proceed heading %q not found in %s", proceedHeading, path)
-	}
-	bodyStart := i + len(proceedHeading)
-	rest := content[bodyStart:]
-	j := strings.Index(rest, afterProceedStart)
-	if j < 0 {
-		t.Fatalf("region terminator %q not found in %s", afterProceedStart, path)
-	}
-	var b strings.Builder
-	b.WriteString(content[:bodyStart])
-	b.WriteString("\n\n")
-	for _, line := range bullets {
-		b.WriteString(line)
-		b.WriteString("\n")
-	}
-	b.WriteString("\n")
-	b.WriteString(rest[j:])
-	writeRaw(t, path, b.String())
-}
-
 // appendJunk appends a distinguishing marker line to the file at path, so the
-// installed copy diverges from the embedded template (an illegal general-tier
-// edit for the doctor/sync integrity checks to catch).
+// installed copy diverges from the embedded template (a local edit for the
+// doctor integrity checks to report).
 func appendJunk(t *testing.T, path, marker string) {
 	t.Helper()
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)

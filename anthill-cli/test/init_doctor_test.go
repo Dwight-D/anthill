@@ -13,7 +13,7 @@ var prefixRe = regexp.MustCompile(`^[A-Z]{2,5}$`)
 
 func workstreamsPath(root string) string { return filepath.Join(backlogDir(root), "workstreams.md") }
 
-// TestInitScaffolds covers `anthill init` (spec §3.14): scaffolds the .anthill/
+// TestInitScaffolds covers `anthill init` (spec A6.1): installs the .anthill/
 // tree with the standard workstream dirs, escalations/, empty runtime files,
 // and a workstreams.md stamped `schema: 5` with a derived key-prefix.
 func TestInitScaffolds(t *testing.T) {
@@ -84,13 +84,13 @@ func TestInitFillsPrefixPlaceholder(t *testing.T) {
 	}
 }
 
-// TestInitAlreadyInitialized covers exit 6: init on an already-initialized tree
-// without --force (spec §3.14).
+// TestInitAlreadyInitialized covers idempotence: init on an already-initialized
+// tree is how a project takes template updates, so it exits 0.
 func TestInitAlreadyInitialized(t *testing.T) {
 	dir := t.TempDir()
 	wantExit(t, run(t, "init", "--root", dir), 0)
 	r := run(t, "init", "--root", dir)
-	wantExit(t, r, 6)
+	wantExit(t, r, 0)
 }
 
 // TestInitForce covers init --force populating an existing dir without error.

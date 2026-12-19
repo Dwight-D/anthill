@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const autonomousPath = ".claude/skills/autonomous/SKILL.md"
+const legacyReadmePath = ".anthill/README.md"
 
 func mustReadTemplate(t *testing.T, p string) []byte {
 	t.Helper()
@@ -18,197 +18,15 @@ func mustReadTemplate(t *testing.T, p string) []byte {
 	return b
 }
 
-// replaceProceedBody swaps the body of the "## Proceed freely" section for the
-// given bullet lines, leaving the rest of the file byte-identical.
-func replaceProceedBody(src string, body []string) string {
-	lines := strings.Split(src, "\n")
-	var out []string
-	in := false
-	for _, ln := range lines {
-		t := strings.TrimSpace(ln)
-		if strings.HasPrefix(t, "## ") {
-			if strings.HasPrefix(t, "## Proceed freely") {
-				in = true
-				out = append(out, ln)
-				out = append(out, body...)
-				continue
-			}
-			in = false
-		}
-		if in {
-			continue
-		}
-		out = append(out, ln)
-	}
-	return strings.Join(out, "\n")
-}
-
-// TestAutonomousComparedByteExact asserts the autonomous skill has no exempted
-// regions: it is byte-compared exactly like every other general-tier skill, so
-// a derived proceed-list — once a sanctioned adaptation — now counts as a
-// divergence.
-func TestAutonomousComparedByteExact(t *testing.T) {
-	tmpl := mustReadTemplate(t, autonomousPath)
-
-	// Identical bytes → equal.
-	if !filesEqual(tmpl, tmpl) {
-		t.Fatal("identical autonomous bytes should be equal")
-	}
-
-	// A derived proceed-list is no longer exempt — it diverges from the template.
-	derived := replaceProceedBody(string(tmpl), []string{
-		"- Build, test, and run the project's own toolchain.",
-		"- git: path-scoped add, commit, push to the work branch.",
-	})
-	if derived == string(tmpl) {
-		t.Fatal("test precondition: proceed-list replacement produced no change")
-	}
-	if filesEqual([]byte(derived), tmpl) {
-		t.Fatal("a derived proceed-list must now count as a divergence (no exemption)")
-	}
-
-	// A relocated decisions-log path is likewise no longer exempt.
-	relocated := strings.Replace(string(tmpl), "`.anthill/decisions.md`", "`.anthill/log/decisions.md`", 1)
-	if relocated == string(tmpl) {
-		t.Fatal("test precondition: template must contain the decisions-log path")
-	}
-	if filesEqual([]byte(relocated), tmpl) {
-		t.Fatal("a relocated decisions-log path must now count as a divergence")
-	}
-}
-
-func TestFrameworkStampAndRead(t *testing.T) {
-	content := mustReadTemplate(t, ".anthill/framework.md")
-
-	stamped, err := StampFramework(content, "REF123456789abc", "2026-07-20")
+// legacyReadme returns a pristine pre-0.16 copy of .anthill/README.md (a blob
+// listed in legacy/blobs.txt for that path).
+func legacyReadme(t *testing.T) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", "legacy-anthill-README.md"))
 	if err != nil {
-		t.Fatalf("StampFramework: %v", err)
+		t.Fatal(err)
 	}
-	s := string(stamped)
-	if !strings.Contains(s, "- **synced-through:** REF123456789abc (installed 2026-07-20)") {
-		t.Fatalf("stamped line missing; got:\n%s", s)
-	}
-	// The multi-line angle-bracket placeholder must be gone.
-	if strings.Contains(s, "<the upstream release this install is current") {
-		t.Fatal("angle-bracket placeholder was not collapsed")
-	}
-	ref, err := ReadSyncedThroughRef(stamped)
-	if err != nil {
-		t.Fatalf("ReadSyncedThroughRef: %v", err)
-	}
-	if ref != "REF123456789abc" {
-		t.Fatalf("ref = %q, want REF123456789abc", ref)
-	}
-
-	// A pristine (un-stamped) placeholder reads as "" (manual).
-	ref0, err := ReadSyncedThroughRef(content)
-	if err != nil {
-		t.Fatalf("ReadSyncedThroughRef(pristine): %v", err)
-	}
-	if ref0 != "" {
-		t.Fatalf("pristine ref = %q, want empty", ref0)
-	}
-
-	// Idempotent: re-stamping replaces the single line.
-	stamped2, err := StampFramework(stamped, "OTHER", "2026-07-21")
-	if err != nil {
-		t.Fatalf("re-stamp: %v", err)
-	}
-	if got := strings.Count(string(stamped2), "**synced-through:**"); got != 1 {
-		t.Fatalf("synced-through appears %d times after re-stamp, want 1", got)
-	}
-}
-
-func TestScaffoldClassifyWriteSkipRefuse(t *testing.T) {
-	dir := t.TempDir()
-
-	// Empty dir → everything is a write.
-	entries, err := ClassifyScaffold(dir)
-	if err != nil {
-		t.Fatalf("ClassifyScaffold: %v", err)
-	}
-	if len(entries) == 0 {
-		t.Fatal("expected payload entries")
-	}
-	for _, e := range entries {
-		want := StatusWrite
-		if e.Path == gitignoreRelPath {
-			// An absent .gitignore is merged (marker-wrapped block), not written
-			// verbatim, so a re-scaffold stays idempotent via the marker.
-			want = StatusAppend
-		}
-		if e.Status != want {
-			t.Fatalf("%s: status %v, want %v", e.Path, e.Status, want)
-		}
-	}
-
-	// Apply → writes all, refuses none, stamps framework.md.
-	res, err := Scaffold(dir, false, false)
-	if err != nil {
-		t.Fatalf("Scaffold: %v", err)
-	}
-	if len(res.Refused) != 0 || len(res.Written) == 0 {
-		t.Fatalf("first scaffold: written=%d refused=%d", len(res.Written), len(res.Refused))
-	}
-	fwPath := filepath.Join(dir, filepath.FromSlash(frameworkRelPath))
-	fw, err := os.ReadFile(fwPath)
-	if err != nil {
-		t.Fatalf("read framework.md: %v", err)
-	}
-	if ref, _ := ReadSyncedThroughRef(fw); ref != TemplateRef {
-		t.Fatalf("stamped ref = %q, want %q", ref, TemplateRef)
-	}
-
-	// Idempotent: re-classify → everything identical, including the stamped
-	// framework.md (it differs from the pristine template only by scaffold's own
-	// synced-through stamp).
-	entries, _ = ClassifyScaffold(dir)
-	for _, e := range entries {
-		if e.Status != StatusIdentical {
-			t.Fatalf("%s: status %v, want StatusIdentical on idempotent re-run", e.Path, e.Status)
-		}
-	}
-
-	// Second apply is a true no-op: nothing written, nothing refused.
-	res2, err := Scaffold(dir, false, false)
-	if err != nil {
-		t.Fatalf("second Scaffold: %v", err)
-	}
-	if len(res2.Written) != 0 || len(res2.Refused) != 0 {
-		t.Fatalf("idempotent re-run: written=%v refused=%v, want both empty", res2.Written, res2.Refused)
-	}
-	if fw2, _ := os.ReadFile(fwPath); string(fw2) != string(fw) {
-		t.Fatal("idempotent re-run modified the stamped framework.md")
-	}
-
-	// A genuine user derivation of framework.md (a change beyond synced-through)
-	// is refused without --force.
-	derived := strings.Replace(string(fw), "**Role:** consumer", "**Role:** MAINTAINER (derived)", 1)
-	if derived == string(fw) {
-		t.Fatal("test precondition: expected role line in framework.md")
-	}
-	if err := os.WriteFile(fwPath, []byte(derived), 0o644); err != nil {
-		t.Fatalf("write derived framework.md: %v", err)
-	}
-	res3, err := Scaffold(dir, false, false)
-	if err != nil {
-		t.Fatalf("third Scaffold: %v", err)
-	}
-	if !contains(res3.Refused, frameworkRelPath) {
-		t.Fatalf("expected derived framework.md refused; refused=%v", res3.Refused)
-	}
-	if fw3, _ := os.ReadFile(fwPath); string(fw3) != derived {
-		t.Fatal("refused framework.md was modified without --force")
-	}
-
-	// --force overwrites the derived file.
-	res4, err := Scaffold(dir, true, false)
-	if err != nil {
-		t.Fatalf("force Scaffold: %v", err)
-	}
-	if len(res4.Refused) != 0 || !contains(res4.Written, frameworkRelPath) {
-		t.Fatalf("force run: written=%v refused=%v", res4.Written, res4.Refused)
-	}
+	return b
 }
 
 func contains(s []string, v string) bool {
@@ -220,96 +38,293 @@ func contains(s []string, v string) bool {
 	return false
 }
 
-// TestSyncFlagsAutonomousLocalEdit covers the retired-exemption contract: a
-// derived autonomous proceed-list on a current install is now an unexpected
-// local edit → conflict (exit 3) without --force, and --force overwrites it
-// verbatim like any other skill.
-func TestSyncFlagsAutonomousLocalEdit(t *testing.T) {
-	dir := t.TempDir()
-	if _, err := Scaffold(dir, false, false); err != nil {
-		t.Fatalf("Scaffold: %v", err)
-	}
-	// After scaffold, synced-through == TemplateRef (install claims current).
-
-	autPath := filepath.Join(dir, filepath.FromSlash(autonomousPath))
-	tmpl, _ := os.ReadFile(autPath)
-	marker := "- Build the project's widgets via the derived toolchain."
-	derived := replaceProceedBody(string(tmpl), []string{marker})
-	if err := os.WriteFile(autPath, []byte(derived), 0o644); err != nil {
-		t.Fatalf("write derived autonomous: %v", err)
-	}
-
-	// A proceed-list edit is no longer exempt → conflict, file left unchanged.
-	res, err := Sync(dir, false, false)
+func mustInit(t *testing.T, dir string, opt InitOptions) *InitResult {
+	t.Helper()
+	res, err := Init(dir, opt)
 	if err != nil {
-		t.Fatalf("Sync: %v", err)
+		t.Fatalf("Init: %v", err)
 	}
-	if !contains(res.Conflicts, "autonomous") {
-		t.Fatalf("expected autonomous conflict; got updated=%v conflicts=%v", res.Updated, res.Conflicts)
+	return res
+}
+
+// TestStampMarkerAndRead covers the generic provenance-bullet stamp: the
+// placeholder collapses to one stamped line, the value reads back, a pristine
+// placeholder reads as empty, re-stamping replaces, an absent marker is
+// reported.
+func TestStampMarkerAndRead(t *testing.T) {
+	content := mustReadTemplate(t, ".anthill/framework.md")
+
+	stamped, ok := StampMarker(content, InstalledWithMarker, "anthill 9.9.9 (2026-07-20)")
+	if !ok {
+		t.Fatal("StampMarker: installed-with marker not found in template")
 	}
-	if after, _ := os.ReadFile(autPath); !strings.Contains(string(after), marker) {
-		t.Fatal("conflicting sync (no --force) must leave the local edit untouched")
+	if !strings.Contains(string(stamped), "- **installed-with:** anthill 9.9.9 (2026-07-20)") {
+		t.Fatalf("stamped line missing; got:\n%s", stamped)
+	}
+	if v, found := ReadMarker(stamped, InstalledWithMarker); !found || v != "anthill 9.9.9 (2026-07-20)" {
+		t.Fatalf("ReadMarker = %q, %v", v, found)
+	}
+	if v, found := ReadMarker(content, InstalledWithMarker); !found || v != "" {
+		t.Fatalf("pristine ReadMarker = %q, %v; want empty, found", v, found)
 	}
 
-	// --force overwrites verbatim → autonomous becomes an update, no conflict.
-	res2, err := Sync(dir, false, true)
-	if err != nil {
-		t.Fatalf("Sync (force): %v", err)
+	stamped2, ok := StampMarker(stamped, InstalledWithMarker, "anthill 9.9.10 (2026-07-21)")
+	if !ok {
+		t.Fatal("re-stamp: marker not found")
 	}
-	if len(res2.Conflicts) != 0 || !contains(res2.Updated, "autonomous") {
-		t.Fatalf("force sync: updated=%v conflicts=%v", res2.Updated, res2.Conflicts)
+	if got := strings.Count(string(stamped2), InstalledWithMarker); got != 1 {
+		t.Fatalf("installed-with appears %d times after re-stamp, want 1", got)
 	}
-	if forced, _ := os.ReadFile(autPath); string(forced) != string(tmpl) {
-		t.Fatal("force sync did not restore the pristine autonomous skill verbatim")
+
+	// The skills bullet stamps independently.
+	both, ok := StampMarker(stamped2, SkillsMarker, "plugin")
+	if !ok || !strings.Contains(string(both), "- **skills:** plugin") {
+		t.Fatalf("skills stamp failed: ok=%v\n%s", ok, both)
+	}
+	if !strings.Contains(string(both), "- **installed-with:** anthill 9.9.10") {
+		t.Fatal("skills stamp disturbed installed-with")
+	}
+
+	// Absent marker: unchanged, false.
+	out, ok := StampMarker([]byte("no bullets here\n"), SkillsMarker, "x")
+	if ok || string(out) != "no bullets here\n" {
+		t.Fatalf("absent marker: ok=%v out=%q", ok, out)
+	}
+
+	// CRLF is preserved.
+	crlf := strings.ReplaceAll(string(content), "\n", "\r\n")
+	sc, ok := StampMarker([]byte(crlf), InstalledWithMarker, "v")
+	if !ok || strings.Contains(strings.ReplaceAll(string(sc), "\r\n", ""), "\n") {
+		t.Fatalf("CRLF stamp mixed newline styles (ok=%v)", ok)
 	}
 }
 
-func TestSyncUpdatesBehindInstall(t *testing.T) {
+// TestInitFreshInstall covers the manifest of a first run: the template is
+// created, no skills or tools are installed, framework.md is stamped.
+func TestInitFreshInstall(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := Scaffold(dir, false, false); err != nil {
-		t.Fatalf("Scaffold: %v", err)
+	res := mustInit(t, dir, InitOptions{KeyPrefix: "ABC"})
+	if len(res.Created) == 0 {
+		t.Fatal("fresh install created nothing")
 	}
-	// Mark the install as behind by rewriting synced-through to an older ref.
+	if len(res.Updated) != 0 || len(res.Kept) != 0 || len(res.LocallyEdited) != 0 {
+		t.Fatalf("fresh install: updated=%v kept=%v edited=%v", res.Updated, res.Kept, res.LocallyEdited)
+	}
+	for _, p := range []string{".anthill/README.md", ".anthill/backlog/workstreams.md", "CLAUDE.template.md"} {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p))); err != nil {
+			t.Errorf("%s not installed: %v", p, err)
+		}
+	}
+	for _, p := range res.Created {
+		if strings.HasPrefix(p, ".claude/") || strings.HasPrefix(p, "tools/") {
+			t.Errorf("init installed %q; skills and tools are not part of init", p)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".claude")); !os.IsNotExist(err) {
+		t.Error(".claude/ exists after init; no skills must be written")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "tools")); !os.IsNotExist(err) {
+		t.Error("tools/ exists after init")
+	}
+	if res.KeyPrefix != "ABC" {
+		t.Errorf("KeyPrefix = %q, want ABC", res.KeyPrefix)
+	}
+	fw, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(frameworkRelPath)))
+	v, found := ReadMarker(fw, InstalledWithMarker)
+	if !found || !strings.HasPrefix(v, "anthill ") {
+		t.Fatalf("installed-with not stamped: %q found=%v", v, found)
+	}
+	if res.InstalledWith != v {
+		t.Errorf("InstalledWith = %q, want %q", res.InstalledWith, v)
+	}
+}
+
+// TestInitIdempotent: a second run writes nothing and reports every file
+// unchanged; framework.md keeps its stamp and counts as kept (derived).
+func TestInitIdempotent(t *testing.T) {
+	dir := t.TempDir()
+	mustInit(t, dir, InitOptions{KeyPrefix: "ABC"})
 	fwPath := filepath.Join(dir, filepath.FromSlash(frameworkRelPath))
-	fw, _ := os.ReadFile(fwPath)
-	behind, err := StampFramework(fw, "0000000000000000000000000000000000000000", "2026-01-01")
-	if err != nil {
-		t.Fatalf("stamp behind: %v", err)
+	before, _ := os.ReadFile(fwPath)
+	res := mustInit(t, dir, InitOptions{KeyPrefix: "ZZZ"})
+	if len(res.Created) != 0 || len(res.Updated) != 0 || len(res.LocallyEdited) != 0 {
+		t.Fatalf("re-run: created=%v updated=%v edited=%v", res.Created, res.Updated, res.LocallyEdited)
 	}
-	if err := os.WriteFile(fwPath, behind, 0o644); err != nil {
-		t.Fatalf("write behind: %v", err)
+	if res.KeyPrefix != "" {
+		t.Errorf("re-run replaced a real key prefix: %q", res.KeyPrefix)
 	}
-
-	// Diverge a non-autonomous skill (simulating an upstream change to apply).
-	triagePath := filepath.Join(dir, filepath.FromSlash(".claude/skills/triage/SKILL.md"))
-	if err := os.WriteFile(triagePath, []byte("stale local copy\n"), 0o644); err != nil {
-		t.Fatalf("write stale triage: %v", err)
-	}
-
-	res, err := Sync(dir, false, false)
-	if err != nil {
-		t.Fatalf("Sync: %v", err)
-	}
-	if !contains(res.Updated, "triage") {
-		t.Fatalf("behind install should update triage; updated=%v conflicts=%v", res.Updated, res.Conflicts)
-	}
-	// Re-copied verbatim + synced-through bumped back to the embedded ref.
-	got, _ := os.ReadFile(triagePath)
-	want := mustReadTemplate(t, ".claude/skills/triage/SKILL.md")
-	if string(got) != string(want) {
-		t.Fatal("triage was not re-copied verbatim")
-	}
-	fw2, _ := os.ReadFile(fwPath)
-	if ref, _ := ReadSyncedThroughRef(fw2); ref != TemplateRef {
-		t.Fatalf("synced-through not bumped: %q", ref)
+	after, _ := os.ReadFile(fwPath)
+	if string(before) != string(after) {
+		t.Error("re-run rewrote framework.md")
 	}
 }
 
-// TestFrameworkInvariantFilesAreValid guards the curated sync allowlist: every
-// path must be a payload member and free of derivation markers. A future
-// template edit that turns one of these into a project-derived file (adds a
-// marker) or renames it must fail here rather than silently syncing over a
-// per-install fill-in.
+// TestInitKeepsDerivedFile: a derived (specific-tier) file that differs from
+// the template is kept untouched and reported kept, even with Force.
+func TestInitKeepsDerivedFile(t *testing.T) {
+	for _, force := range []bool{false, true} {
+		dir := t.TempDir()
+		mustInit(t, dir, InitOptions{})
+		p := filepath.Join(dir, filepath.FromSlash(".anthill/autonomy.md"))
+		if err := os.WriteFile(p, []byte("derived\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		res := mustInit(t, dir, InitOptions{Force: force})
+		if !contains(res.Kept, ".anthill/autonomy.md") {
+			t.Fatalf("force=%v: derived file not reported kept: %v", force, res.Kept)
+		}
+		if got, _ := os.ReadFile(p); string(got) != "derived\n" {
+			t.Fatalf("force=%v: derived file modified: %q", force, got)
+		}
+	}
+}
+
+// TestInitPartialApply: a derived file that differs does not stop the rest of
+// the template from installing; reported lists match the disk.
+func TestInitPartialApply(t *testing.T) {
+	dir := t.TempDir()
+	derived := filepath.Join(dir, filepath.FromSlash(".anthill/backlog/workstreams.md"))
+	if err := os.MkdirAll(filepath.Dir(derived), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(derived, []byte("derived\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := mustInit(t, dir, InitOptions{})
+	if !contains(res.Kept, ".anthill/backlog/workstreams.md") {
+		t.Fatalf("derived file not kept: %v", res.Kept)
+	}
+	if len(res.Created) == 0 {
+		t.Fatal("partial apply installed nothing")
+	}
+	for _, p := range res.Created {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p))); err != nil {
+			t.Fatalf("reported %q created but not on disk: %v", p, err)
+		}
+	}
+	if got, _ := os.ReadFile(derived); string(got) != "derived\n" {
+		t.Fatalf("derived file modified: %q", got)
+	}
+}
+
+// TestInitInvariantLegacyUpdated: a pristine legacy copy of a
+// framework-invariant file (raw or CRLF-normalised) is brought up to the
+// template and reported updated.
+func TestInitInvariantLegacyUpdated(t *testing.T) {
+	legacy := legacyReadme(t)
+	tmpl := mustReadTemplate(t, legacyReadmePath)
+	variants := map[string][]byte{
+		"raw":  legacy,
+		"crlf": []byte(strings.ReplaceAll(string(legacy), "\n", "\r\n")),
+	}
+	for name, content := range variants {
+		dir := t.TempDir()
+		mustInit(t, dir, InitOptions{})
+		p := filepath.Join(dir, filepath.FromSlash(legacyReadmePath))
+		if err := os.WriteFile(p, content, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		res := mustInit(t, dir, InitOptions{})
+		if !contains(res.Updated, legacyReadmePath) {
+			t.Fatalf("%s: legacy copy not updated; updated=%v edited=%v", name, res.Updated, res.LocallyEdited)
+		}
+		if got, _ := os.ReadFile(p); string(got) != string(tmpl) {
+			t.Fatalf("%s: file not brought up to the template", name)
+		}
+	}
+}
+
+// TestInitInvariantEditedKeptUnlessForce: an invariant file matching no
+// legacy blob is kept and reported locally edited; Force overwrites it; a
+// dry run writes nothing.
+func TestInitInvariantEditedKeptUnlessForce(t *testing.T) {
+	dir := t.TempDir()
+	mustInit(t, dir, InitOptions{})
+	p := filepath.Join(dir, filepath.FromSlash(legacyReadmePath))
+	const edit = "my local edit\n"
+	if err := os.WriteFile(p, []byte(edit), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res := mustInit(t, dir, InitOptions{})
+	if !contains(res.LocallyEdited, legacyReadmePath) || contains(res.Updated, legacyReadmePath) {
+		t.Fatalf("edited invariant: edited=%v updated=%v", res.LocallyEdited, res.Updated)
+	}
+	if got, _ := os.ReadFile(p); string(got) != edit {
+		t.Fatal("edited invariant file was modified without Force")
+	}
+
+	dry := mustInit(t, dir, InitOptions{Force: true, DryRun: true})
+	if !contains(dry.Updated, legacyReadmePath) {
+		t.Fatalf("dry-run Force should report the file updated: %v", dry.Updated)
+	}
+	if got, _ := os.ReadFile(p); string(got) != edit {
+		t.Fatal("dry run wrote")
+	}
+
+	forced := mustInit(t, dir, InitOptions{Force: true})
+	if !contains(forced.Updated, legacyReadmePath) {
+		t.Fatalf("Force did not update: %v", forced.Updated)
+	}
+	if got, _ := os.ReadFile(p); string(got) != string(mustReadTemplate(t, legacyReadmePath)) {
+		t.Fatal("Force did not restore the template")
+	}
+}
+
+// TestInitDryRunWritesNothing.
+func TestInitDryRunWritesNothing(t *testing.T) {
+	dir := t.TempDir()
+	res := mustInit(t, dir, InitOptions{DryRun: true, Workstreams: []string{"extra"}})
+	if len(res.Created) == 0 {
+		t.Fatal("dry run reported nothing to create")
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 0 {
+		t.Fatalf("dry run wrote %d entries", len(entries))
+	}
+}
+
+// TestInitClaudeTemplateOnlyOnFreshInstall: CLAUDE.template.md is written only
+// when .anthill/ did not exist before the run.
+func TestInitClaudeTemplateOnlyOnFreshInstall(t *testing.T) {
+	dir := t.TempDir()
+	mustInit(t, dir, InitOptions{})
+	ct := filepath.Join(dir, "CLAUDE.template.md")
+	if _, err := os.Stat(ct); err != nil {
+		t.Fatalf("fresh install did not write CLAUDE.template.md: %v", err)
+	}
+	if err := os.Remove(ct); err != nil {
+		t.Fatal(err)
+	}
+	res := mustInit(t, dir, InitOptions{})
+	if _, err := os.Stat(ct); !os.IsNotExist(err) {
+		t.Fatal("re-run resurrected CLAUDE.template.md")
+	}
+	if contains(res.Created, "CLAUDE.template.md") {
+		t.Fatalf("re-run reported CLAUDE.template.md created: %v", res.Created)
+	}
+}
+
+// TestInitWorkstreams: --workstream creates the directory and appends to
+// the workstreams.md sweep-order once.
+func TestInitWorkstreams(t *testing.T) {
+	dir := t.TempDir()
+	mustInit(t, dir, InitOptions{Workstreams: []string{"newstream"}})
+	mustInit(t, dir, InitOptions{Workstreams: []string{"newstream"}})
+	if _, err := os.Stat(filepath.Join(dir, ".anthill", "backlog", "newstream", ".gitkeep")); err != nil {
+		t.Fatalf("workstream dir missing: %v", err)
+	}
+	so, err := os.ReadFile(filepath.Join(dir, ".anthill", "backlog", "workstreams.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(so), "newstream"); n != 1 { // sweep-order line only
+		t.Fatalf("workstreams.md lists newstream %d times, want 1:\n%s", n, so)
+	}
+}
+
+// TestFrameworkInvariantFilesAreValid guards the invariant allowlist: every
+// path is a payload member and free of derivation markers.
 func TestFrameworkInvariantFilesAreValid(t *testing.T) {
 	payload, err := PayloadFiles()
 	if err != nil {
@@ -319,140 +334,98 @@ func TestFrameworkInvariantFilesAreValid(t *testing.T) {
 	for _, p := range payload {
 		inPayload[p] = true
 	}
+	if n := len(FrameworkInvariantFiles()); n != 6 {
+		t.Errorf("framework-invariant list has %d files, want 6", n)
+	}
 	for _, p := range FrameworkInvariantFiles() {
 		if !inPayload[p] {
 			t.Errorf("framework-invariant file %q is not a payload member", p)
 			continue
 		}
-		if strings.HasPrefix(p, ".claude/skills/") {
-			t.Errorf("%q is a skill file; skills are reconciled separately, not via the invariant list", p)
+		if !IsFrameworkInvariant(p) {
+			t.Errorf("IsFrameworkInvariant(%q) = false", p)
+		}
+		if !strings.HasPrefix(p, ".anthill/") {
+			t.Errorf("%q is outside .anthill/", p)
 		}
 		data := mustReadTemplate(t, p)
 		for _, m := range templateMarkers {
 			if strings.Contains(string(data), m) {
-				t.Errorf("framework-invariant file %q carries derivation marker %q — it is project-derived, not invariant", p, m)
+				t.Errorf("framework-invariant file %q carries derivation marker %q", p, m)
 			}
 		}
 	}
-}
-
-// TestSyncCreatesAbsentScaffoldFile covers the create-if-absent pass: a payload
-// file missing from the install (e.g. a seed-on-first-use runtime artifact from
-// a newly added upstream subtree) is written verbatim and reported in Created.
-func TestSyncCreatesAbsentScaffoldFile(t *testing.T) {
-	dir := t.TempDir()
-	if _, err := Scaffold(dir, false, false); err != nil {
-		t.Fatalf("Scaffold: %v", err)
-	}
-	const target = ".anthill/task-loop/bindings.md"
-	path := filepath.Join(dir, filepath.FromSlash(target))
-	if err := os.Remove(path); err != nil {
-		t.Fatalf("remove target: %v", err)
-	}
-
-	res, err := Sync(dir, false, false)
-	if err != nil {
-		t.Fatalf("Sync: %v", err)
-	}
-	if !contains(res.Created, target) {
-		t.Fatalf("absent scaffold file should be created; created=%v", res.Created)
-	}
-	got, rerr := os.ReadFile(path)
-	if rerr != nil {
-		t.Fatalf("file not created: %v", rerr)
-	}
-	if want := mustReadTemplate(t, target); string(got) != string(want) {
-		t.Fatal("created file is not the verbatim template version")
+	if IsFrameworkInvariant(".anthill/framework.md") {
+		t.Error("framework.md must not be invariant")
 	}
 }
 
-// TestSyncDoesNotResurrectRenamedWorkstream guards the create-if-absent
-// exclusion: the template ships example backlog workstream dirs (product/, …),
-// but a derivation renames/drops them — so sync must NOT recreate a template
-// workstream's files in an install that no longer has that stream.
-func TestSyncDoesNotResurrectRenamedWorkstream(t *testing.T) {
+// TestCheckInvariantFilesStates covers ok / missing / legacy / edited.
+func TestCheckInvariantFilesStates(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := Scaffold(dir, false, false); err != nil {
-		t.Fatalf("Scaffold: %v", err)
-	}
-	// Simulate a derivation: the product stream was renamed to app.
-	if err := os.RemoveAll(filepath.Join(dir, filepath.FromSlash(".anthill/backlog/product"))); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(dir, filepath.FromSlash(".anthill/backlog/app")), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	res, err := Sync(dir, false, false)
-	if err != nil {
-		t.Fatalf("Sync: %v", err)
-	}
-	for _, p := range res.Created {
-		if strings.Contains(p, "backlog/product") {
-			t.Fatalf("sync resurrected a renamed workstream: created=%v", res.Created)
+	mustInit(t, dir, InitOptions{})
+	state := func() map[string]InvariantState {
+		rs, err := CheckInvariantFiles(dir)
+		if err != nil {
+			t.Fatal(err)
 		}
+		m := map[string]InvariantState{}
+		for _, r := range rs {
+			m[r.Path] = r.State
+		}
+		return m
 	}
-	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(".anthill/backlog/product"))); !os.IsNotExist(err) {
-		t.Fatal("product/ workstream must not be recreated by sync")
+	if st := state()[legacyReadmePath]; st != InvariantOK {
+		t.Fatalf("fresh state = %v, want ok", st)
+	}
+	p := filepath.Join(dir, filepath.FromSlash(legacyReadmePath))
+	if err := os.WriteFile(p, legacyReadme(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if st := state()[legacyReadmePath]; st != InvariantLegacy {
+		t.Fatalf("legacy state = %v, want legacy", st)
+	}
+	if err := os.WriteFile(p, []byte("edited\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if st := state()[legacyReadmePath]; st != InvariantEdited {
+		t.Fatalf("edited state = %v, want edited", st)
+	}
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if st := state()[legacyReadmePath]; st != InvariantMissing {
+		t.Fatalf("missing state = %v, want missing", st)
 	}
 }
 
-// TestSyncReconcilesFrameworkInvariantFile covers the widened sync scope: a
-// non-skill framework-invariant file follows upstream exactly like a skill —
-// re-copied verbatim when the install is behind, and a conflict when locally
-// edited on a current install.
-func TestSyncReconcilesFrameworkInvariantFile(t *testing.T) {
-	const target = ".anthill/backlog/README.md"
-	pristine := mustReadTemplate(t, target)
-
-	// (a) Behind install with a diverged copy → Updated (restored verbatim).
+// TestCheckSkillCopies: a directory under .claude/skills/ with an Anthill
+// skill name is a legacy copy when a file matches a legacy blob, else another
+// skill; the retired name sync is not an Anthill skill name.
+func TestCheckSkillCopies(t *testing.T) {
+	names, err := AnthillSkillNames()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if contains(names, "sync") {
+		t.Error("AnthillSkillNames lists the deleted skill sync")
+	}
+	if !contains(names, "triage") {
+		t.Fatalf("AnthillSkillNames lacks triage: %v", names)
+	}
 	dir := t.TempDir()
-	if _, err := Scaffold(dir, false, false); err != nil {
-		t.Fatalf("Scaffold: %v", err)
-	}
-	fwPath := filepath.Join(dir, filepath.FromSlash(frameworkRelPath))
-	fw, _ := os.ReadFile(fwPath)
-	behind, err := StampFramework(fw, "0000000000000000000000000000000000000000", "2026-01-01")
-	if err != nil {
-		t.Fatalf("stamp behind: %v", err)
-	}
-	if err := os.WriteFile(fwPath, behind, 0o644); err != nil {
+	other := filepath.Join(dir, ".claude", "skills", "triage")
+	if err := os.MkdirAll(other, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, filepath.FromSlash(target))
-	if err := os.WriteFile(path, []byte("stale local copy\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(other, "SKILL.md"), []byte("my own skill\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-
-	res, err := Sync(dir, false, false)
+	rs, err := CheckSkillCopies(dir)
 	if err != nil {
-		t.Fatalf("Sync: %v", err)
-	}
-	if !contains(res.Updated, target) {
-		t.Fatalf("behind install should update %q; updated=%v conflicts=%v", target, res.Updated, res.Conflicts)
-	}
-	if got, _ := os.ReadFile(path); string(got) != string(pristine) {
-		t.Fatal("sync did not restore the framework-invariant file verbatim")
-	}
-
-	// (b) Current install with a local edit → Conflict, file left untouched.
-	dir2 := t.TempDir()
-	if _, err := Scaffold(dir2, false, false); err != nil {
-		t.Fatalf("Scaffold: %v", err)
-	}
-	path2 := filepath.Join(dir2, filepath.FromSlash(target))
-	const edit = "local edit that should not be clobbered without --force\n"
-	if err := os.WriteFile(path2, []byte(edit), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	res2, err := Sync(dir2, false, false)
-	if err != nil {
-		t.Fatalf("Sync: %v", err)
-	}
-	if !contains(res2.Conflicts, target) {
-		t.Fatalf("local edit on a current install should conflict; conflicts=%v updated=%v", res2.Conflicts, res2.Updated)
-	}
-	if got, _ := os.ReadFile(path2); string(got) != edit {
-		t.Fatal("conflicting sync (no --force) must leave the local edit untouched")
+	if len(rs) != 1 || rs[0].Name != "triage" || rs[0].State != SkillOther {
+		t.Fatalf("CheckSkillCopies = %+v, want triage as other skill", rs)
 	}
 }

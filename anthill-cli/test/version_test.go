@@ -24,6 +24,29 @@ func TestVersionVerb(t *testing.T) {
 	wantContains(t, r.stdout, "anthill", "version verb stdout")
 }
 
+// TestVersionVerbShape covers spec A6.5: `anthill version` prints exactly
+// `anthill <version>` (no template ref); --json is {"version": "<version>"}.
+func TestVersionVerbShape(t *testing.T) {
+	r := run(t, "version")
+	wantExit(t, r, 0)
+	fields := strings.Fields(r.stdout)
+	if len(fields) != 2 || fields[0] != "anthill" {
+		t.Fatalf("version output = %q, want `anthill <version>`", r.stdout)
+	}
+	j := run(t, "--json", "version")
+	wantExit(t, j, 0)
+	obj := jsonObj(t, j.stdout)
+	if len(obj) != 1 {
+		t.Fatalf("version --json keys = %v, want only version", keysOf(obj))
+	}
+	if v, _ := obj["version"].(string); v != fields[1] {
+		t.Fatalf("version --json = %q, want %q", v, fields[1])
+	}
+	if strings.Contains(strings.ToLower(r.stdout), "template") {
+		t.Fatalf("version prints a template ref: %q", r.stdout)
+	}
+}
+
 // TestRootHelp confirms the root command emits help and exits 0.
 func TestRootHelp(t *testing.T) {
 	r := run(t, "--help")

@@ -1,11 +1,13 @@
 package e2e_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// TestDoctorCleanScaffoldHealthy covers `anthill doctor` on a clean scaffold
+// TestDoctorCleanScaffoldHealthy covers `anthill doctor` on a clean init
 // (spec §4.4): healthy, exit 0, --json { ok:true, checks:[...] } with BOTH
 // Section A (install integrity) and Section B (runtime data integrity) present.
 func TestDoctorCleanScaffoldHealthy(t *testing.T) {
@@ -26,46 +28,87 @@ func TestDoctorCleanScaffoldHealthy(t *testing.T) {
 	}
 }
 
-// TestDoctorTamperedSkill covers skill integrity (spec §4.4 Section A): an
-// installed general-tier skill edited to differ from the embedded template is
-// flagged as an illegal local edit, exit 3.
-func TestDoctorTamperedSkill(t *testing.T) {
+// TestDoctorEditedInvariantFileInfo covers invariant-files (spec A6.4): a
+// locally edited framework-invariant file is informational, exit 0 even under
+// --strict, and the check names the file.
+func TestDoctorEditedInvariantFileInfo(t *testing.T) {
 	dir := scaffoldFresh(t)
-	appendJunk(t, skillPath(dir, "triage"), "LOCAL EDIT — should be illegal")
+	appendJunk(t, filepath.Join(dir, ".anthill", "README.md"), "LOCAL EDIT")
 
-	r := runIn(t, dir, "--json", "doctor")
-	wantExit(t, r, 3)
-	obj := jsonObj(t, r.stdout)
-	if obj["ok"] != false {
-		t.Fatalf("tampered-skill doctor ok = %v, want false", obj["ok"])
+	for _, args := range [][]string{{"--json", "doctor"}, {"--json", "doctor", "--strict"}} {
+		r := runIn(t, dir, args...)
+		// --strict still fails on un-derived placeholders; isolate the check itself.
+		checks := doctorChecks(t, r.stdout)
+		c, found := findMentioning(checks, "invariant")
+		if !found {
+			t.Fatalf("no invariant-files check reported\n%s", r.stdout)
+		}
+		if !strings.Contains(checkText(c), ".anthill/readme.md") {
+			t.Fatalf("invariant-files check does not name the edited file: %v", c)
+		}
+		if sev, _ := c["severity"].(string); sev != "" && sev != "info" {
+			t.Fatalf("edited invariant file severity = %q, want info", sev)
+		}
 	}
-	checks := doctorChecks(t, r.stdout)
-	if _, found := findFailingMentioning(checks, "skill"); !found {
-		t.Fatalf("no failing skill-integrity check reported\n%s", r.stdout)
+	wantExit(t, runIn(t, dir, "doctor"), 0)
+}
+
+// TestDoctorLegacyInvariantFileStrict covers invariant-files: a pristine legacy
+// copy is a strict finding ("run anthill init"): plain doctor exits 0,
+// --strict exits 3.
+func TestDoctorLegacyInvariantFileStrict(t *testing.T) {
+	dir := scaffoldFresh(t)
+	writeRaw(t, filepath.Join(dir, ".anthill", "README.md"), legacyReadmeFixture(t))
+
+	wantExit(t, runIn(t, dir, "doctor"), 0)
+	r := runIn(t, dir, "--json", "doctor", "--strict")
+	wantExit(t, r, 3)
+	c, found := findFailingMentioning(doctorChecks(t, r.stdout), "anthill init")
+	if !found {
+		t.Fatalf("no failing check pointing at `anthill init`\n%s", r.stdout)
+	}
+	if !strings.Contains(checkText(c), "invariant") {
+		t.Fatalf("failing check is not invariant-files: %v", c)
 	}
 }
 
-// TestDoctorFlagsAutonomousLocalEdit covers the retired exemption (spec §doctor
-// Section A): the autonomous skill has no exempted regions, so editing its
-// "## Proceed freely" region is a flat integrity failure — doctor flags
-// autonomous and exits 3.
-func TestDoctorFlagsAutonomousLocalEdit(t *testing.T) {
+// TestDoctorMissingInvariantFileStrict: a missing invariant file is a strict
+// finding.
+func TestDoctorMissingInvariantFileStrict(t *testing.T) {
 	dir := scaffoldFresh(t)
-	setProceedList(t, skillPath(dir, "autonomous"), []string{
-		"- Create/edit/delete anything under the widget project's src/ and tests/.",
-		"- Run make build and make test.",
-		"- git: path-scoped add, commit, push to the work branch.",
-	})
-
-	r := runIn(t, dir, "--json", "doctor")
-	wantExit(t, r, 3)
-	obj := jsonObj(t, r.stdout)
-	if obj["ok"] != false {
-		t.Fatalf("edited-autonomous doctor ok = %v, want false", obj["ok"])
+	if err := os.Remove(filepath.Join(dir, ".anthill", "dispatch", "README.md")); err != nil {
+		t.Fatal(err)
 	}
-	checks := doctorChecks(t, r.stdout)
-	if _, found := findFailingMentioning(checks, "skill"); !found {
-		t.Fatalf("no failing skill-integrity check reported for the autonomous edit\n%s", r.stdout)
+	wantExit(t, runIn(t, dir, "doctor"), 0)
+	wantExit(t, runIn(t, dir, "doctor", "--strict"), 3)
+}
+
+// TestDoctorSkillsPluginMode covers the skills check without a manifest: a
+// clean install reports it ok; a project skill that uses an Anthill name but
+// is not a legacy copy is informational (exit 0).
+func TestDoctorSkillsPluginMode(t *testing.T) {
+	dir := scaffoldFresh(t)
+	r := runIn(t, dir, "--json", "doctor")
+	wantExit(t, r, 0)
+	c, found := findMentioning(doctorChecks(t, r.stdout), "skills")
+	if !found {
+		t.Fatalf("no skills check reported\n%s", r.stdout)
+	}
+	if ok, _ := c["ok"].(bool); !ok {
+		t.Fatalf("skills check not ok on a clean install: %v", c)
+	}
+
+	writeRaw(t, skillPath(dir, "triage"), "my own triage skill\n")
+	wantExit(t, runIn(t, dir, "doctor"), 0)
+	wantExit(t, runIn(t, dir, "doctor", "--strict"), 3) // placeholders only; see derivation test
+}
+
+// TestDoctorNoSyncStatus: there is no synced-through machinery to check.
+func TestDoctorNoSyncStatus(t *testing.T) {
+	dir := scaffoldFresh(t)
+	r := runIn(t, dir, "--json", "doctor")
+	if c, found := findMentioning(doctorChecks(t, r.stdout), "sync-status"); found {
+		t.Fatalf("doctor still reports sync-status: %v", c)
 	}
 }
 
@@ -84,49 +127,6 @@ func TestDoctorDerivationPlaceholders(t *testing.T) {
 	checks := doctorChecks(t, r.stdout)
 	if !anyFailingMentioning(checks, "deriv", "placeholder", "template") {
 		t.Fatalf("no failing derivation-status check under --strict\n%s", r.stdout)
-	}
-}
-
-// TestDoctorSyncStatusUpToDate covers sync-status (spec §4.4 Section A): a fresh
-// scaffold is stamped at the embedded ref and reports up-to-date.
-func TestDoctorSyncStatusUpToDate(t *testing.T) {
-	dir := scaffoldFresh(t)
-
-	r := runIn(t, dir, "--json", "doctor")
-	obj := jsonObj(t, r.stdout)
-	checks := doctorChecks(t, r.stdout)
-	c, found := findMentioning(checks, "sync")
-	if !found {
-		t.Fatalf("no sync-status check reported\n%s", r.stdout)
-	}
-	if ok, _ := c["ok"].(bool); !ok {
-		t.Fatalf("sync-status check not ok on a fresh scaffold: %v", c)
-	}
-	_ = obj
-}
-
-// TestDoctorSyncStatusBehind covers sync-status behind (spec §4.4 Section A):
-// rewriting synced-through to a bogus old value makes doctor report behind.
-func TestDoctorSyncStatusBehind(t *testing.T) {
-	dir := scaffoldFresh(t)
-	ref := templateRef(t)
-
-	// Rewrite the stamped ref to a bogus older value.
-	bogus := "0000000000000000000000000000000000000000"
-	fw := readAll(t, frameworkPath(dir))
-	if !strings.Contains(fw, ref) {
-		t.Fatalf("framework.md unexpectedly lacks the stamped ref %q", ref)
-	}
-	writeRaw(t, frameworkPath(dir), strings.ReplaceAll(fw, ref, bogus))
-
-	r := runIn(t, dir, "--json", "doctor")
-	checks := doctorChecks(t, r.stdout)
-	c, found := findMentioning(checks, "sync")
-	if !found {
-		t.Fatalf("no sync-status check reported\n%s", r.stdout)
-	}
-	if detail, _ := c["detail"].(string); !strings.Contains(strings.ToLower(detail), "behind") {
-		t.Fatalf("sync-status detail does not report behind: %v", c)
 	}
 }
 
