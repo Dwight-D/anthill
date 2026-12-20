@@ -449,7 +449,10 @@ test('overflow: auto-summary is shown in the retry cycle, then the frame complet
   const scripts: Scripts = {
     'F-0001': [
       approach('bg approach'),
-      run({ text: 'working on it', calls: [{ builtin: 'write', input: { file_path: 'x.ts' }, output: 'ok' }], usage: { contextTokens: 46000 } }),
+      run(
+        { calls: [{ builtin: 'write', input: { file_path: 'x.ts' }, output: 'ok' }], usage: { contextTokens: 1000 } },
+        { text: 'working on it', usage: { contextTokens: 46000 } },
+      ),
       once('complete_step', {
         outcome: 'done',
         summary: 'bg summary',
@@ -845,7 +848,7 @@ test('cycle with a rejected continuation re-anchors: head turn rerun, version + 
     const fb = await s.events.read({ types: ['continuation_fallback'] });
     assert.equal(fb.length, 1);
     assert.equal(fb[0]!.frame, 'F-0002');
-    assert.equal(fb[0]!.version, 2);
+    assert.equal(fb[0]!.anchorVersion, 2);
     const rerun = env.provider.calls.filter((c) => c.request.frameId === 'F-0002')[3]!.request;
     assert.equal(rerun.continuation, undefined);
     assert.equal(rerun.prefix.length, 1);
