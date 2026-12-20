@@ -1,6 +1,8 @@
 import type { HarnessConfig } from '../../config.ts';
 import type { Clock } from '../clock.ts';
 import { isoSeconds } from '../clock.ts';
+import { access, mkdir, writeFile } from 'node:fs/promises';
+import { basename, dirname } from 'node:path';
 import { atomicWrite, readTextIfExists, serialized } from '../fsutil.ts';
 
 export type RunStatus = 'running' | 'escalated' | 'interrupted' | 'done' | 'failed';
@@ -33,6 +35,26 @@ export interface RunStore {
   readText(name: RunTextName): Promise<string | undefined>;
 }
 
+/** Write `.harness/.gitignore` (`*`) when missing; `.harness` is the nearest ancestor of runDir so named, else `<workdir>/.harness`. */
+async function ensureGitignore(runDir: string, workdir: string): Promise<void> {
+  let root = `${workdir}/.harness`;
+  for (let d = runDir; dirname(d) !== d; d = dirname(d)) {
+    if (basename(d) === '.harness') {
+      root = d;
+      break;
+    }
+  }
+  const file = `${root}/.gitignore`;
+  try {
+    await access(file);
+  } catch {
+    await mkdir(root, { recursive: true });
+    await writeFile(file, '*\n', { encoding: 'utf8', flag: 'wx' }).catch((e: NodeJS.ErrnoException) => {
+      if (e.code !== 'EEXIST') throw e;
+    });
+  }
+}
+
 export function createRunStore(runDir: string, clock: Clock): RunStore {
   const file = `${runDir}/run.json`;
   async function load(): Promise<RunRecord> {
@@ -43,6 +65,7 @@ export function createRunStore(runDir: string, clock: Clock): RunStore {
   return {
     async create(rec) {
       const now = isoSeconds(clock.now());
+      await ensureGitignore(runDir, rec.workdir);
       const full: RunRecord = { ...rec, createdAt: now, updatedAt: now };
       await atomicWrite(file, JSON.stringify(full, null, 2) + '\n');
     },

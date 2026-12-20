@@ -1,7 +1,7 @@
 import { mkdir, readdir } from 'node:fs/promises';
 import type { Clock } from '../clock.ts';
 import { isoSeconds } from '../clock.ts';
-import { readFrontmatter, serialized, nextSequence, writeFrontmatter } from '../fsutil.ts';
+import { readFrontmatter, serialized, nextSequence, splitSections, writeFrontmatter } from '../fsutil.ts';
 import { slugify } from '../ids.ts';
 
 export type TaskStatus = 'new' | 'in-progress' | 'blocked' | 'done' | 'discarded';
@@ -38,6 +38,8 @@ export interface TaskStore {
     by: string,
   ): Promise<Task>;
   get(id: string): Promise<Task>;
+  /** Absolute path of the task file; throws when the task does not exist. */
+  path(id: string): Promise<string>;
   update(
     id: string,
     patch: {
@@ -81,14 +83,7 @@ function render(t: Task): { data: Record<string, unknown>; body: string } {
 }
 
 function sections(body: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  const parts = body.split(/^## /m);
-  for (const p of parts.slice(1)) {
-    const nl = p.indexOf('\n');
-    const name = (nl < 0 ? p : p.slice(0, nl)).trim();
-    out[name] = (nl < 0 ? '' : p.slice(nl + 1)).replace(/\s+$/, '');
-  }
-  return out;
+  return splitSections(body, ['Description', 'Acceptance', 'Evidence', 'Log']);
 }
 
 function parseTask(data: Record<string, unknown>, body: string): Task {
@@ -187,6 +182,7 @@ export function createTaskStore(runDir: string, clock: Clock): TaskStore {
       });
     },
     get: load,
+    path: fileFor,
     update(id, patch, by) {
       return serialized(lockKey, async () => {
         const file = await fileFor(id);

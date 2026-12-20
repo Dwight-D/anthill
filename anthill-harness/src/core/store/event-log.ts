@@ -27,7 +27,13 @@ export function createEventLog(runDir: string, clock: Clock): EventLog {
       return txt
         .split('\n')
         .filter((l) => l.trim() !== '')
-        .map((l) => JSON.parse(l) as HarnessEvent)
+        .flatMap((l) => {
+          try {
+            return [JSON.parse(l) as HarnessEvent];
+          } catch {
+            return []; // truncated line (killed process)
+          }
+        })
         .filter((ev) => !filter?.frame || ev.frame === filter.frame)
         .filter((ev) => !filter?.types || filter.types.includes(ev.type));
     },

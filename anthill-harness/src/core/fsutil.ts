@@ -23,6 +23,26 @@ export async function readTextIfExists(file: string): Promise<string | undefined
   }
 }
 
+/**
+ * Split a markdown body into sections keyed by the given heading names. Only a line
+ * `## <name>` with a name in `known` starts a section; any other line (including other
+ * `## ` lines) belongs to the current section's content.
+ */
+export function splitSections(body: string, known: readonly string[]): Record<string, string> {
+  const out: Record<string, string[]> = {};
+  let cur: string[] | undefined;
+  for (const line of body.split('\n')) {
+    const m = /^## (.*?)\s*$/.exec(line);
+    if (m && known.includes(m[1]!)) {
+      cur = [];
+      out[m[1]!] = cur;
+    } else cur?.push(line);
+  }
+  const res: Record<string, string> = {};
+  for (const [k, v] of Object.entries(out)) res[k] = v.join('\n').replace(/\s+$/, '');
+  return res;
+}
+
 export type Frontmatter = Record<string, unknown>;
 
 /** Parse `---\n<yaml>\n---\n<body>`. Empty YAML values read as `undefined`. */

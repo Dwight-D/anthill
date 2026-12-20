@@ -1,7 +1,7 @@
 import { mkdir, readdir } from 'node:fs/promises';
 import type { Clock } from '../clock.ts';
 import { isoSeconds } from '../clock.ts';
-import { nextSequence, readFrontmatter, serialized, writeFrontmatter } from '../fsutil.ts';
+import { nextSequence, readFrontmatter, serialized, splitSections, writeFrontmatter } from '../fsutil.ts';
 
 export interface Escalation {
   id: string;
@@ -21,12 +21,7 @@ export interface EscalationStore {
 }
 
 function sections(body: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const p of body.split(/^## /m).slice(1)) {
-    const nl = p.indexOf('\n');
-    out[(nl < 0 ? p : p.slice(0, nl)).trim()] = (nl < 0 ? '' : p.slice(nl + 1)).replace(/\s+$/, '');
-  }
-  return out;
+  return splitSections(body, ['Question', 'Context', 'Options', 'Answer']);
 }
 
 export function createEscalationStore(runDir: string, clock: Clock): EscalationStore {
