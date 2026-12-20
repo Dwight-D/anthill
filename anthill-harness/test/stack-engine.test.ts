@@ -450,8 +450,10 @@ test('overflow: auto-summary is shown in the retry cycle, then the frame complet
     'F-0001': [
       approach('bg approach'),
       run(
-        { text: 'working on it', usage: { contextTokens: 1000 } },
-        { calls: [{ builtin: 'write', input: { file_path: 'x.ts' }, output: 'ok' }], usage: { contextTokens: 46000 } },
+        // a text-only turn ends the cycle, so the first turn also carries a call; the fake
+        // provider emits usage before calls, so the over-limit turn's own calls are never seen
+        { text: 'working on it', calls: [{ builtin: 'write', input: { file_path: 'x.ts' }, output: 'ok' }], usage: { contextTokens: 1000 } },
+        { calls: [{ builtin: 'read', input: { file_path: 'y.ts' }, output: 'y' }], usage: { contextTokens: 46000 } },
       ),
       once('complete_step', {
         outcome: 'done',

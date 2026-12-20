@@ -780,7 +780,7 @@ provider lacks `nativeContinuation`.
 - Cycle (native provider): re-anchor — rerun F's head turn with no
   continuation (prefix = `renderPrefix(F)`, which ends with F's head), store
   the new anchor (`version + 1`), then run the cycle from it. Event
-  `continuation_fallback {frame, version}`.
+  `continuation_fallback {frame, anchorVersion, error}`.
 - Cycle (non-native provider): every cycle sends
   `[user: renderPrefix(F), assistant: approach(F)]` as `prefix`.
 Children created after a re-anchor fork from the new anchor.
