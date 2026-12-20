@@ -1745,6 +1745,33 @@ test('14.7 gate fails with brokenTests: the test-writer runs next with a BROKEN 
   assert.deepEqual(r.brokenTests, ['tests/a.spec.mjs', 'tests/b.spec.mjs'])
 })
 
+test('14.7a the first test-writer with brokenTests is told the repair is in addition to writing the item\'s tests', async () => {
+  const { calls } = await run(withKey(), { state: () => testedE(), implement: IMPL_GATE_FAIL({ brokenTests: ['tests/a.spec.mjs'] }) })
+  const tw = callOf(calls, 'write-tests')
+  assert.match(tw.prompt, /IN ADDITION to your task: writing this item's tests/)
+  assert.doesNotMatch(tw.prompt, /Write no other test/)
+})
+
+test('14.7b a test-writer whose files are only the repaired broken tests blocks the run; no runner', async () => {
+  const { r, stages } = await run(withKey(), {
+    state: () => testedE(),
+    implement: IMPL_GATE_FAIL({ brokenTests: ['tests/a.spec.mjs'] }),
+    'write-tests': ok({ compileGate: gate(), files: ['tests/a.spec.mjs'], commits: ['t1'] }),
+  })
+  assert.equal(r.outcome, 'blocked')
+  assert.match(r.reason, /wrote no test for this item/)
+  assert.ok(!stages.includes('run-tests'))
+})
+
+test('14.7c a test-writer that returns no files blocks the run', async () => {
+  const { r, stages } = await run(withKey(), {
+    state: () => testedE(),
+    'write-tests': ok({ compileGate: gate(), files: [], commits: [] }),
+  })
+  assert.equal(r.outcome, 'blocked')
+  assert.ok(!stages.includes('run-tests'))
+})
+
 test('14.8 fix round: broken tests after the implementer run an extra test-writer call before the runner', async () => {
   const { r, stages } = await run(withKey(), {
     state: () => testedE(),

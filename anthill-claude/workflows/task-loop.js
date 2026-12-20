@@ -498,6 +498,10 @@ try {
   if (!slots.tests) {
     const wt = await run('write-tests', 'test-writer', writeTestsPrompt(null, null, out.brokenTests), WRITE_TESTS, 'Test')
     out.evidence.compile = { by: 'test-writer', ...wt.compileGate }
+    // a tested item needs tests of its own: files limited to compile repairs mean none were written
+    const own = (wt.files || []).filter(f => !out.brokenTests.includes(f))
+    if (!own.length)
+      throw stop('blocked', { reason: `write-tests: the test-writer wrote no test for this item (files: ${(wt.files || []).join(', ') || 'none'})` })
     slots.tests = true
   }
   // F-IP-R02: a stored report is read by its result; error or unparseable reruns the tests
@@ -529,7 +533,7 @@ try {
       } else {
         out.evidence.build = { by: 'implementer', ...impl.buildGate }
         if (out.brokenTests.length) {                          // compile repair of exactly those test files
-          const wt = await run('write-tests', 'test-writer', writeTestsPrompt(null, null, out.brokenTests), WRITE_TESTS, 'Test')
+          const wt = await run('write-tests', 'test-writer', writeTestsPrompt(null, null, out.brokenTests, true), WRITE_TESTS, 'Test')
           out.evidence.compile = { by: 'test-writer', ...wt.compileGate }
         }
       }
@@ -636,11 +640,13 @@ function implementPrompt(c, evidence, waves) {
   return facts('implement', lines)
 }
 
-function writeTestsPrompt(c, misroutedReason, broken) {
+function writeTestsPrompt(c, misroutedReason, broken, repairOnly) {
   const lines = []
   if (broken && broken.length) lines.push(
     `BROKEN TESTS: the implementer's build gate failed because these test files no longer compile: ${broken.join(', ')}.`,
-    `Repair compilation in exactly those files (signatures, imports, names). Change no assertion and no expected value.`)
+    repairOnly
+      ? `Repair compilation in exactly those files (signatures, imports, names). Change no assertion and no expected value. Write no other test.`
+      : `Repair compilation in those files (signatures, imports, names; change no assertion and no expected value) IN ADDITION to your task: writing this item's tests. The repair is not the task; tests.md and your files must name the test files you wrote for this item.`)
   if (c && misroutedReason) lines.push(
     `FIX ROUND ${out.fixRounds}: the implementer returned misrouted: ${misroutedReason}. The fix is a test edit.`,
     `Lead's instructions: ${c.instructions}`,
