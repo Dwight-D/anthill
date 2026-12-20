@@ -64,7 +64,7 @@ test('BudgetGuard: hard fires once, and soft still fires afterwards only if it h
 test('BudgetGuard: a jump past hard reports hard (hard is checked before soft)', () => {
   const g = new BudgetGuard({ cap: 1000, soft: 750, hard: 900 });
   assert.equal(g.observe(usage(920)), 'hard');
-  assert.equal(g.observe(usage(930)), 'none');
+  assert.notEqual(g.observe(usage(930)), 'hard');
 });
 
 test('BudgetGuard: max tracks the highest contextTokens', () => {

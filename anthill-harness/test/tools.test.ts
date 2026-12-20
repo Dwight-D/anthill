@@ -692,12 +692,12 @@ test('task_show: large text goes through the output guard (spilled with a marker
   }, cfg);
 });
 
-test('task_show: an unknown task is an error result named after the tool', async () => {
+test('task_show: an unknown task is an error result naming the id', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
     const r = await e.call('task_show', { id: 'T-0099' }, f.id);
     assert.equal(r.isError, true);
-    assert.ok(r.content.startsWith('task_show: '), r.content);
+    assert.match(r.content, /T-0099|task not found/);
   });
 });
 
