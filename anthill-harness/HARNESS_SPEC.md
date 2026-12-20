@@ -1,0 +1,1391 @@
+# Anthill harness — context-stack agent harness (build spec)
+
+Status: build spec for backlog item ANT-74. Date: 2026-12-20.
+
+Research basis: `.anthill/supervisor/scratchpad/2026-12-20-agent-sdk-context-stack.md`
+(cited below as **R§n**; its experiments as **EXP-n**; its "Open risks" list
+as **R-open-n**). Every Claude Agent SDK
+option, function, type, message field and environment variable this spec names
+is listed with its research citation in §15.
+
+---
+
+## 1. Purpose and scope
+
+The Anthill harness is a standalone TypeScript program (Node 24) that drives a
+coding goal to done with an agent whose context is a **hierarchical stack**:
+
+- The top of the stack holds the goal and a distilled background.
+- Below it sit narrower **steps** toward the goal. A step runs in its own
+  **frame**, records its results in persistent stores, and **pops**. The
+  parent's context is then rewound to just under the parent's own head, and
+  the next step's brief is placed there.
+- Context holds only steering information: goal, priorities, plan state, the
+  last step's distilled result, and references to files. Task details,
+  artefacts and logs live in plain files with deterministic status.
+- The top agent supervises: it picks the approach, tracks progress, and steers
+  cheaper subagents (other model tiers, small contexts) through a `delegate`
+  tool that returns only a distilled result.
+- Every frame has a hard context cap (default 300 000 tokens). The harness
+  measures context per model request and enforces the cap.
+
+The harness runs on the user's **Claude subscription login** (`/login` OAuth
+credential found by the Claude Code CLI). It never reads, stores, or passes
+credentials and never uses an API key (§9.6).
+
+In scope (this build):
+- The provider-neutral core: stack engine, stores, budget guard, harness tools,
+  renderers, status.
+- The Claude provider (the only module importing `@anthropic-ai/claude-agent-sdk`).
+- A scripted fake provider for deterministic tests.
+- CLI: `run`, `status`, `resume`.
+- A commit per completed task, made by the harness's own code (§5.9).
+- A live smoke test on haiku and an acceptance demo (§13).
+
+Out of scope (this build): the `anthill harness` Go CLI wrapper (it later
+shells out to this program; there is no coupling to the Go code); other
+providers; parallel steps; branches or pushes managed by the harness; distribution to other
+users (the subscription terms cover the user's own local use only, R§1).
+
+Location: `anthill-harness/` at the repository root. The directory holds its
+own `package.json`; it is not part of the Go module (Go commands name their
+targets and never walk into it).
+
+---
+
+## 2. Glossary
+
+- **Run** — one execution of one goal. It owns a **run directory** holding all
+  persistent state (§7). A run is resumable.
+- **Frame** — one bounded agent context with one purpose. Kinds:
+  `background` (gathers and distils background for the goal), `root` (the
+  supervisor; owns the goal), `step` (one step pushed by a parent frame),
+  `delegate` (a subagent called through the `delegate` tool). A frame has a
+  head, an anchor, a status, a model tier, a budget, and on exit a summary.
+- **Head** — the frozen text that defines a frame: for the root, goal and
+  distilled background; for a step, the parent's brief plus the linked task.
+  The head is rendered once at frame creation and stored (`head.md`).
+- **Head turn** — the frame's first model turn: the head as a user message,
+  answered by a short plain-text approach statement with no tool calls. The
+  approach is stored (`approach.md`).
+- **Anchor** — the conversation position at the end of the head turn. Every
+  cycle of the frame starts from its anchor, and every child step frame forks
+  from it.
+- **Cycle** — one model run of a frame from its anchor: the anchor plus one
+  **cycle message** (rendered state: last step result, plan, tasks, notes,
+  budget). A cycle ends when the agent calls a frame-ending tool, or the
+  harness stops it.
+- **Stack** — the chain of non-terminal frames from the bottom-most active
+  frame up to the root (or the background frame before the root exists),
+  stored in `run.json`.
+- **Step** — a unit of work a frame hands to a child frame with `push_step`.
+  A step is usually linked to one task.
+- **Push** — creating a child step frame under the current frame. The parent
+  becomes `waiting`; the child runs.
+- **Pop** — the end of a frame: its summary is recorded, it leaves the stack,
+  and its parent runs a new cycle from its anchor with the pop result in the
+  cycle message.
+- **Rewind** — the parent's return to its anchor after a pop. Everything the
+  parent did in the cycle that pushed the step, and everything the child did,
+  is absent from the parent's next cycle; only the cycle message carries
+  information forward.
+- **Continuation** — an opaque provider token that addresses an anchor. The
+  core stores and passes it back, never inspects it. The Claude provider's
+  continuation is `{sessionId, uuid}`, realised by forking the recorded
+  session at that message (R§2, R§8).
+- **Rendered prefix** — the deterministic text rendering of a frame's
+  ancestors' heads and approaches plus the frame's own head, produced purely
+  from the run directory. It is byte-identical for identical files, so a
+  provider's prompt cache hits on it. It is the fallback used whenever a
+  continuation is unavailable or rejected.
+- **Distillation** — the bounded text a frame returns when it pops (summary,
+  outcome, file references), and the bounded background and plan texts. Caps
+  are enforced by the tools that accept them (§9.4).
+- **Tier** — a provider-neutral model size: `small`, `medium`, `large`. The
+  Claude provider maps them to `haiku`, `sonnet`, `opus` (R§8 table).
+
+---
+
+## 3. Architecture
+
+```
+            cli.ts (composition root) ── app.ts ── config.ts
+                    │                       │
+                    │                       ├── providers/index.ts ── providers/claude/*  (only SDK importer)
+                    │                       │                     └── providers/fake/*
+                    ▼                       ▼
+   core/engine/stack-engine.ts ── core/engine/frame-runner.ts ── AgentProvider (core/provider.ts)
+            │          │                     │
+            │          └── core/engine/render.ts, budget.ts
+            ├── core/store/* (run, frame, task, note, escalation, event-log)
+            └── core/tools/* (ToolDef implementations: frame, task, note, plan, delegate)
+```
+
+Dependency rules (enforced by `test/isolation.test.ts`):
+- Nothing under `src/core/` imports `@anthropic-ai/*` or anything under
+  `src/providers/`.
+- Only files under `src/providers/claude/` import `@anthropic-ai/claude-agent-sdk`.
+- Providers import core types (`core/provider.ts`, `core/tokens.ts`) and
+  nothing else from core.
+- `src/app.ts` and `src/cli.ts` are the composition root: they may import
+  everything.
+
+### 3.1 Module layout
+
+```
+anthill-harness/
+  HARNESS_SPEC.md
+  README.md                     usage, setup, demo
+  package.json                  type: module; bin anthill-harness → src/cli.ts
+  tsconfig.json
+  .gitignore                    node_modules/, .harness/
+  src/
+    cli.ts                      argv parsing, commands run/status/resume, exit codes
+    app.ts                      buildHarness(config, opts?): wires provider, stores, engine
+    config.ts                   HarnessConfig zod schema, defaults, loadConfig()
+    core/
+      provider.ts               AgentProvider, FrameRequest, FrameRun, AgentEvent, ToolDef,
+                                ToolContext, ToolResult, Continuation, Tier, Builtin, errors
+      tokens.ts                 estimateTokens(), truncateToTokens()
+      ids.ts                    Sequence (F-0001, T-0001, E-0001), runId()
+      clock.ts                  Clock interface (now()), systemClock, fixed clock for tests
+      fsutil.ts                 atomicWrite(), readFrontmatter(), writeFrontmatter(), RunLock
+      git.ts                    Git: assertRepo(), commitAll() (child_process `git`; no SDK)
+      store/
+        run-store.ts            run.json, goal.md, input.md, background.md, plan.md, report.md
+        frame-store.ts          frames/<id>/{frame.json, head.md, approach.md, summary.md}
+        task-store.ts           tasks/T-NNNN-<slug>.md
+        note-store.ts           notes/<slug>.md
+        escalation-store.ts     escalations/E-NNNN.md
+        event-log.ts            events.jsonl (append-only)
+      engine/
+        budget.ts               BudgetGuard
+        spill.ts                outputGuard(): spill oversized tool output to a file
+        render.ts               renderRootHead, renderStepHead, renderBackgroundHead,
+                                renderDelegateHead, renderPrefix, renderCycle, renderAutoSummary
+        prompts.ts              FRAME_SYSTEM, DELEGATE_SYSTEM, HEAD_TURN_SUFFIX, WRAP_UP texts
+        frame-runner.ts         runs one provider call for one frame; events → log + budget
+        stack-engine.ts         the run state machine (§5)
+        status.ts               buildStatus(runDir): StatusReport; formatStatus()
+      tools/
+        frame-tools.ts          push_step, complete_step, fail_step, escalate
+        task-tools.ts           task_create, task_update, task_list, task_show
+        note-tools.ts           note
+        plan-tools.ts           plan_write
+        delegate-tool.ts        delegate
+        report-tool.ts          report (delegate frames only)
+        toolsets.ts             frameToolset(), delegateToolset()
+    providers/
+      index.ts                  createProvider(config, deps): AgentProvider
+      fake/
+        fake-provider.ts        FakeProvider implements AgentProvider
+        script.ts               FakeScript types and helpers
+      claude/
+        claude-provider.ts      ClaudeProvider implements AgentProvider; exposes .claude
+        extensions.ts           ClaudeExtensions interface (Claude-only capabilities)
+        options.ts              buildQueryOptions(): the fixed isolation options
+        mcp-tools.ts            ToolDef[] → createSdkMcpServer
+        input-queue.ts          streaming-input AsyncIterable (append, steer, close)
+        events.ts               SDK message → AgentEvent mapping, usage dedupe
+        continuation.ts         anchor capture (getSessionMessages), fork options, refusal detection
+        hooks.ts                PostToolUse: output guard + endFrame guard
+        integrity.ts            system/init check, subscription assertion, env scrub
+  test/
+    (per wave, §14)
+    live/smoke.live.test.ts     opt-in live test on haiku
+  demo/
+    PLAN.md                     the acceptance plan (§13)
+    fixture/                    the target project the plan modifies
+    run-demo.ts                 copies fixture to a temp workdir, runs, checks
+```
+
+### 3.2 Package
+
+- `package.json`: `"type": "module"`, `"engines": {"node": ">=24"}`.
+  Dependencies: `@anthropic-ai/claude-agent-sdk` pinned **exactly** `0.3.353`
+  (R, header; risk R-open-4), `zod` `^4` (SDK peer, R§4), `yaml` `^2` (task
+  frontmatter). Dev: `typescript`, `tsx`, `@types/node`.
+- Scripts: `"harness": "tsx src/cli.ts"`, `"typecheck": "tsc --noEmit"`,
+  `"test": "node --import tsx --test \"test/**/*.test.ts\""` (live tests are
+  named `*.live.test.ts` and skip unless `HARNESS_LIVE=1`),
+  `"test:live": "tsx scripts/test-live.ts"` (sets `HARNESS_LIVE=1` and spawns
+  `node --import tsx --test test/live/*.live.test.ts`; works in PowerShell and
+  POSIX shells), `"demo": "tsx demo/run-demo.ts"`.
+- `tsconfig.json`: `target ES2023`, `module/moduleResolution NodeNext`,
+  `strict`, `noEmit`, `verbatimModuleSyntax`, `allowImportingTsExtensions`,
+  `types: ["node"]`, include `src`, `test`, `demo/*.ts`.
+
+---
+
+## 4. Interfaces (TypeScript)
+
+### 4.1 Provider seam — `src/core/provider.ts`
+
+```ts
+import type { z } from 'zod';
+
+export type Tier = 'small' | 'medium' | 'large';
+export type Builtin = 'read' | 'write' | 'edit' | 'shell' | 'glob' | 'grep';
+export const ALL_BUILTINS: readonly Builtin[] = ['read', 'write', 'edit', 'shell', 'glob', 'grep'];
+
+/** Opaque per-anchor token. The core stores it in frame.json and never inspects `opaque`. */
+export interface Continuation { provider: string; opaque: unknown }
+
+export interface Msg { role: 'user' | 'assistant'; text: string }
+
+export interface ToolContext {
+  runDir: string;
+  frameId: string;          // the frame whose model called the tool
+  signal: AbortSignal;      // aborted when the frame run is interrupted
+}
+
+export interface ToolResult {
+  content: string;          // text returned to the model
+  isError?: boolean;        // validation / domain error; never ends the frame
+  endFrame?: boolean;       // overrides ToolDef.endsFrame for this call
+}
+
+/** A harness tool, defined once, exposed by every provider in its native form. */
+export interface ToolDef<S extends z.ZodRawShape = z.ZodRawShape> {
+  name: string;             // snake_case, unique per toolset
+  description: string;
+  schema: S;                // zod raw shape; JSON Schema derivable with z.toJSONSchema
+  endsFrame: boolean;       // a successful call ends the frame run after its result
+  handler(args: z.infer<z.ZodObject<S>>, ctx: ToolContext): Promise<ToolResult>;
+}
+
+export interface FrameRequest {
+  frameId: string;
+  system: string;                 // identical for every frame of one kind-family (cache prefix)
+  model: Tier;
+  cwd: string;                    // the workdir the agent edits
+  tools: ToolDef[];               // identical list for every frame of one kind-family
+  builtins: Builtin[];
+  /** Resume from this anchor and append `append`. */
+  continuation?: Continuation;
+  /** Used when `continuation` is absent: the full conversation to send, ending before `append`. */
+  prefix: Msg[];
+  /** The new user message of this run (head, cycle message, or nudge). */
+  append: string;
+  maxTurns: number;               // backstop on model requests in this run
+  /** Core-provided guard applied to every built-in tool output (spill to file when large). */
+  outputGuard(toolName: string, text: string): string;
+}
+
+export type DoneReason =
+  | 'end_frame'     // a tool with endsFrame (or endFrame:true) succeeded
+  | 'end_turn'      // the model stopped without a frame-ending tool
+  | 'max_turns'     // maxTurns reached
+  | 'interrupted'   // interrupt() was called
+  | 'error';        // provider/transport error
+
+export type AgentEvent =
+  | { type: 'text'; text: string }
+  | { type: 'tool_call'; id: string; name: string; builtin?: Builtin; input: unknown }
+  | { type: 'tool_result'; id: string; name: string; chars: number; isError: boolean }
+  | { type: 'usage'; requestId: string; inputTokens: number; cacheReadTokens: number;
+      cacheWriteTokens: number; outputTokens: number;
+      /** input + cacheRead + cacheWrite + output: the tokens the next request re-sends (R§3). */
+      contextTokens: number }
+  | { type: 'done'; reason: DoneReason;
+      /** Addresses the conversation position at the end of this run (present when the provider
+       *  supports native continuation and the run reached a clean end). */
+      continuation?: Continuation; error?: string };
+
+export interface FrameRun extends AsyncIterable<AgentEvent> {
+  /** Stop the run; the stream then yields done{reason:'interrupted'} and ends. */
+  interrupt(): Promise<void>;
+  /** Deliver a user message into the running conversation (capabilities.steer). */
+  steer?(text: string): void;
+}
+
+export interface ProviderCapabilities {
+  nativeContinuation: boolean;  // continuation tokens are produced and honoured
+  promptCache: boolean;         // byte-identical prefixes are cached
+  steer: boolean;               // FrameRun.steer is available
+}
+
+export interface AgentProvider {
+  readonly id: string;
+  readonly capabilities: ProviderCapabilities;
+  runFrame(req: FrameRequest): FrameRun;
+  /** Release processes/sessions held by the provider. */
+  close(): Promise<void>;
+}
+
+/** Thrown by runFrame's iterator before any event when a continuation cannot be honoured. */
+export class ContinuationRejected extends Error {}
+/** Auth or isolation check failed; the run must stop (exit 5). */
+export class ProviderIntegrityError extends Error {}
+```
+
+Rules every provider implements:
+1. With `continuation`, the provider resumes at exactly that position, appends
+   `append` as a user message, and never mutates the conversation the
+   continuation came from (a second run from the same continuation sees the
+   same history).
+2. Without `continuation`, the provider sends `prefix` then `append`. A
+   provider that accepts only user messages folds `prefix` and `append` into
+   one user message, joined by `\n\n---\n\n`.
+3. `usage` events are emitted once per model request (deduplicated) for the
+   main conversation only.
+4. A `ToolDef` call is validated against its schema; on success with
+   `endsFrame` (or `endFrame: true`) and without `isError`, the run ends after
+   the tool result with no further model request, and `done.reason` is
+   `end_frame`. The second and later frame-ending calls in the same run return
+   `isError` with "frame already ending".
+5. `outputGuard` is applied to every built-in tool output before it enters the
+   conversation.
+6. The `done` event is always the last event, exactly once, including after
+   errors and interrupts.
+
+### 4.2 Claude-only interface — `src/providers/claude/extensions.ts`
+
+Capabilities that exist only on Claude. The composition root may use them;
+the core never does.
+
+```ts
+export interface ClaudeExtensions {
+  /** Subscription assertion result from the most recent init (R§1). */
+  accountInfo(): Promise<{ subscriptionType?: string; apiKeySource: string }>;
+  /** Context probe via Query.getContextUsage (R§3); undefined when no query is live. */
+  contextProbe(frameId: string): Promise<{ totalTokens: number; maxTokens: number;
+    isAutoCompactEnabled: boolean } | undefined>;
+  /** Claude session ids created by this provider instance (for cleanup / diagnostics). */
+  sessionIds(): string[];
+  /** deleteSession() for each id (R§2). */
+  deleteSessions(ids: string[]): Promise<void>;
+}
+
+export interface ClaudeProviderOptions {
+  tiers: Record<Tier, string>;          // default {small:'haiku', medium:'sonnet', large:'opus'}
+  cliPath?: string;                     // pathToClaudeCodeExecutable (R§1)
+  serverName: 'harness';                // MCP server name → tool names mcp__harness__<name>
+}
+
+export class ClaudeProvider implements AgentProvider {
+  readonly id = 'claude';
+  readonly capabilities = { nativeContinuation: true, promptCache: true, steer: true };
+  readonly claude: ClaudeExtensions;
+  constructor(opts: ClaudeProviderOptions);
+  runFrame(req: FrameRequest): FrameRun;
+  close(): Promise<void>;
+}
+```
+
+### 4.3 Stores — `src/core/store/*`
+
+All stores take `runDir` and a `Clock`. All writes are atomic (write to
+`<file>.tmp-<pid>`, then rename). One process holds a run at a time
+(`RunLock`, §7.1). Stores are the only writers of their files.
+
+```ts
+export type RunStatus = 'running' | 'escalated' | 'interrupted' | 'done' | 'failed';
+export type Phase = 'background' | 'main' | 'finished';
+
+export interface RunRecord {
+  schema: 1; id: string; createdAt: string; updatedAt: string;
+  status: RunStatus; phase: Phase;
+  workdir: string; provider: string;
+  input: { kind: 'text' | 'file'; source: string };   // goal text, or original file path
+  stack: string[];                                    // frame ids, bottom (current) last
+  rootFrame?: string; backgroundFrame?: string;
+  config: HarnessConfig;                              // snapshot at run creation
+  outcome?: { status: 'done' | 'failed'; summary: string };
+}
+
+export interface RunStore {
+  create(rec: Omit<RunRecord, 'createdAt' | 'updatedAt'>): Promise<void>;
+  load(): Promise<RunRecord>;
+  update(patch: Partial<RunRecord>): Promise<RunRecord>;
+  writeText(name: 'goal.md' | 'input.md' | 'background.md' | 'plan.md' | 'report.md', text: string): Promise<void>;
+  readText(name: 'goal.md' | 'input.md' | 'background.md' | 'plan.md' | 'report.md'): Promise<string | undefined>;
+}
+
+export type FrameKind = 'background' | 'root' | 'step' | 'delegate';
+export type FrameStatus = 'pending' | 'running' | 'waiting' | 'done' | 'failed' | 'overflow'
+  | 'exhausted' | 'escalated';
+export type Outcome = 'done' | 'partial' | 'blocked' | 'failed' | 'overflow' | 'exhausted';
+
+export interface FrameRecord {
+  id: string; parent?: string; kind: FrameKind; depth: number;
+  task?: string; tier: Tier; status: FrameStatus;
+  anchor?: { continuation?: Continuation; version: number; contextTokens: number };
+  cycles: number; nudges: number; consecutiveOverflows: number;
+  pending?: PendingInput;             // input for the next cycle message
+  maxContextTokens: number; requests: number;
+  outcome?: Outcome; files?: string[];
+  createdAt: string; endedAt?: string;
+}
+
+/** What the next cycle message reports. Exactly one is set per cycle. */
+export type PendingInput =
+  | { kind: 'first' }
+  | { kind: 'pop'; child: string }                    // read child's record + summary.md
+  | { kind: 'nudge'; reason: 'no_frame_tool' | 'tool_error' }
+  | { kind: 'answer'; escalation: string }
+  | { kind: 'resumed' }
+  | { kind: 'overflow_retry' };
+
+export interface FrameStore {
+  create(rec: Omit<FrameRecord, 'id' | 'createdAt'>, head: string): Promise<FrameRecord>;
+  get(id: string): Promise<FrameRecord>;
+  update(id: string, patch: Partial<FrameRecord>): Promise<FrameRecord>;
+  head(id: string): Promise<string>;
+  setApproach(id: string, text: string): Promise<void>;
+  approach(id: string): Promise<string | undefined>;
+  setSummary(id: string, text: string): Promise<void>;
+  summary(id: string): Promise<string | undefined>;
+  /** Pending frame-ending intent recorded by a tool handler during the current run. */
+  setIntent(id: string, intent: FrameIntent | undefined): Promise<void>;
+  intent(id: string): Promise<FrameIntent | undefined>;
+  list(): Promise<FrameRecord[]>;
+}
+
+export type FrameIntent =
+  | { kind: 'push'; brief: string; task?: string }
+  | { kind: 'complete'; outcome: 'done' | 'partial' | 'blocked'; summary: string; files: string[] }
+  | { kind: 'fail'; reason: string }
+  | { kind: 'escalate'; escalation: string };
+
+export type TaskStatus = 'new' | 'in-progress' | 'blocked' | 'done' | 'discarded';
+export interface Task {
+  id: string; title: string; summary: string; status: TaskStatus;
+  priority: 'high' | 'normal' | 'low'; order: number; parent?: string; frame?: string;
+  /** Set by the commit step (§5.9): a commit sha, or 'none' when there was nothing to commit. */
+  commit?: string;
+  createdAt: string; updatedAt: string; closedAt?: string;
+  description: string; acceptance: string; evidence: string; log: string[];
+}
+export interface TaskStore {
+  create(t: { title: string; summary: string; description: string; acceptance: string;
+    priority?: Task['priority']; order?: number; parent?: string }, by: string): Promise<Task>;
+  get(id: string): Promise<Task>;
+  update(id: string, patch: { status?: TaskStatus; title?: string; summary?: string;
+    priority?: Task['priority']; order?: number; acceptance?: string;
+    appendEvidence?: string; appendLog?: string; frame?: string; commit?: string }, by: string): Promise<Task>;
+  /** Tasks with status done and no `commit` field, sorted by closed-at then id. */
+  uncommitted(): Promise<Task[]>;
+  list(filter?: { status?: TaskStatus[]; parent?: string }): Promise<Task[]>;  // sorted order, id
+}
+
+export interface NoteStore {
+  write(title: string, body: string, by: string): Promise<{ path: string }>;  // upsert by slug
+  index(): Promise<{ title: string; path: string; updatedAt: string }[]>;     // sorted by path
+}
+
+export interface EscalationStore {
+  create(e: { frame: string; question: string; context: string; options: string[] }): Promise<string>;
+  get(id: string): Promise<{ id: string; frame: string; status: 'open' | 'answered';
+    question: string; context: string; options: string[]; answer?: string }>;
+  answer(id: string, text: string): Promise<void>;
+  open(): Promise<string[]>;
+}
+
+export type HarnessEvent = { ts: string; frame?: string; type: string } & Record<string, unknown>;
+export interface EventLog {
+  append(e: Omit<HarnessEvent, 'ts'>): Promise<void>;
+  read(filter?: { frame?: string; types?: string[] }): Promise<HarnessEvent[]>;
+}
+```
+
+### 4.3a Git — `src/core/git.ts`
+
+Deterministic wrapper over the `git` executable (`child_process.execFile`,
+`cwd = workdir`, no shell). It is the only code that runs git.
+
+```ts
+export class NotAGitRepo extends Error {}
+export interface Git {
+  /** `git rev-parse --is-inside-work-tree` == "true", else throws NotAGitRepo. */
+  assertRepo(): Promise<void>;
+  /** Stage everything except the excluded paths and commit.
+   *  Returns the new HEAD sha, or undefined when nothing is staged (no commit made). */
+  commitAll(message: { subject: string; body?: string }, exclude: string[]): Promise<string | undefined>;
+}
+export function createGit(workdir: string): Git;
+```
+
+`commitAll` runs, in order:
+1. `git add -A -- . ':(exclude)<p>'` for each excluded path (always
+   `.harness`, plus `runsDir` when it lies inside the workdir elsewhere).
+2. `git diff --cached --quiet` — exit 0 means nothing staged: return
+   `undefined`.
+3. `git commit -m <subject> [-m <body>]` (hooks run normally; no
+   `--no-verify`).
+4. `git rev-parse HEAD` → sha.
+
+A non-zero exit of any step throws an error carrying the command and stderr.
+
+### 4.4 Engine pieces
+
+```ts
+// core/engine/budget.ts
+export interface BudgetLimits { cap: number; soft: number; hard: number }
+export type BudgetAction = 'none' | 'soft' | 'hard';
+export class BudgetGuard {
+  constructor(limits: BudgetLimits);
+  /** Feed one usage event; returns the action to take now (each of soft/hard fires once). */
+  observe(e: Extract<AgentEvent, { type: 'usage' }>): BudgetAction;
+  readonly max: number;          // max contextTokens observed
+  readonly overCap: number;      // count of observations with contextTokens > cap
+}
+
+// core/engine/frame-runner.ts
+export interface RunResult {
+  reason: DoneReason; continuation?: Continuation; error?: string;
+  budget: 'none' | 'soft' | 'hard';  // highest threshold reached in this run
+  maxContextTokens: number; requests: number;
+  lastText: string;                  // last assistant text block (for auto-summary)
+  filesTouched: string[];            // paths from write/edit built-in calls
+}
+export interface FrameRunner {
+  run(frame: FrameRecord, req: Omit<FrameRequest, 'outputGuard'>, limits: BudgetLimits): Promise<RunResult>;
+}
+
+// core/engine/stack-engine.ts
+export interface StackEngine {
+  start(input: { kind: 'text' | 'file'; source: string }): Promise<RunRecord>;
+  resume(opts: { answer?: string }): Promise<RunRecord>;
+}
+```
+
+---
+
+## 5. Stack lifecycle
+
+The engine is an iterative state machine over `run.json.stack` (bottom frame
+last). After every transition it persists `run.json` and the touched frame
+records, so a killed process resumes from the last transition (§10).
+
+### 5.1 Intake (no model call)
+
+1. Create run id `YYYYMMDD-HHMMSS-<slug>` (slug: first 5 words of the goal,
+   kebab-case, max 40 chars) and the run directory (§7). Acquire the run lock.
+   Before creating anything: `git.assertRepo()` on the workdir; failure is a
+   startup error (exit 2, §10).
+2. Input:
+   - Text: `goal.md` = the text verbatim.
+   - File: copy the file to `input.md`; `goal.md` =
+     `Drive the plan in <runDir>/input.md (copied from <original path>) to done.`
+     followed by a blank line and the file's first `# ` heading line, if any.
+3. `run.json`: `status: running`, `phase: background`, config snapshot.
+4. Event `run_start`.
+
+### 5.2 Background frame
+
+1. Create frame `background` (depth 0, tier `config.models.background`, no
+   parent), head = `renderBackgroundHead(goal)`: the goal, the workdir path,
+   the run directory path, and the instruction: survey what the goal needs
+   (read the input file, explore the code), record details as notes, and
+   finish with `complete_step` whose summary is the **distilled background**
+   (≤ `distill.backgroundMaxTokens`): what exists, constraints, priorities,
+   file references.
+2. Execute it as a frame (§5.4). It may push steps and delegate.
+3. On pop with outcome `done` or `partial`: write its summary to
+   `background.md`; `phase: main`; continue at §5.3. On any other outcome:
+   run `failed` with the frame's summary.
+
+### 5.3 Root frame
+
+1. Create frame `root` (depth 0, tier `config.models.frame`), head =
+   `renderRootHead(goal.md, background.md)`.
+2. Execute it as a frame (§5.4). On root pop:
+   - `complete_step` outcome `done` → run `done`; write `report.md`
+     (§7.8); `phase: finished`.
+   - `fail_step`, or outcome `partial`/`blocked`, or `overflow`/`exhausted`
+     beyond retry limits → run `failed`; write `report.md`.
+
+### 5.4 Executing a frame (all kinds except `delegate`)
+
+Let F be the bottom frame of the stack.
+
+**A. Head turn** (when F has no anchor):
+1. Request: `continuation` = the parent's anchor continuation (none for
+   background/root); `prefix` = `renderPrefix(F)` folded per rule 4.1.2 (used
+   when no continuation); `append` = `head(F) + HEAD_TURN_SUFFIX`, where
+   `HEAD_TURN_SUFFIX` asks for "your approach for this frame in at most 5
+   lines; do not call tools in this reply"; `maxTurns: 1`.
+2. Result `end_turn` → store the last assistant text as `approach.md`; anchor
+   = `{continuation: result.continuation, version: n+1, contextTokens:
+   result.maxContextTokens}`; F `running`; F.pending = `{kind:'first'}`.
+3. Any other result → retry once without continuation (fallback, §5.6);
+   a second failure → F pops with outcome `failed`, summary "head turn failed:
+   <reason>".
+
+**B. Cycle** (F has an anchor):
+1. Clear F's intent. Request: `continuation` = F.anchor.continuation;
+   `prefix` = `renderPrefix(F)` + assistant `approach(F)` (only for providers
+   without native continuation); `append` = `renderCycle(F)`;
+   `maxTurns: limits.maxTurnsPerCycle`. Run via the frame runner with F's
+   budget limits (§8). Increment `cycles`.
+2. Branch on the result and F's recorded intent:
+
+| Result / intent | Transition |
+|---|---|
+| `end_frame` + intent `push` | Create child C: kind `step`, depth F.depth+1, tier `config.models.frame`, task = intent.task, head = `renderStepHead(brief, task)`. Linked task → `in-progress`, `frame: C`. F → `waiting`; push C on the stack. Event `push`. |
+| `end_frame` + intent `complete` | F's summary = intent.summary; outcome = intent.outcome; files = intent.files. Linked task: `done` → status `done`, Evidence += summary, then the commit step (§5.9) with the summary's first line; `partial` → stays `in-progress`, Log += "partial: <first line>"; `blocked` → status `blocked`, Log += summary first line. Pop F (§5.5). |
+| `end_frame` + intent `fail` | summary = "failed: " + reason; outcome `failed`; linked task → `blocked`, Log += reason. Pop F. |
+| `end_frame` + intent `escalate` | F → `escalated`; run → `escalated`; event `escalation`; release lock; exit 3. |
+| `interrupted` after budget `hard` | outcome `overflow`; summary = `renderAutoSummary(F, result)`. If F is the root or background frame: `consecutiveOverflows += 1`; when ≤ `limits.maxConsecutiveOverflows`, F.pending = `overflow_retry` and run another cycle; else pop with outcome `overflow`. Other frames pop with outcome `overflow`. |
+| `max_turns` | outcome `exhausted`; summary = auto-summary; same handling as `overflow`. |
+| `end_turn` (no frame tool) | `nudges += 1`; when ≤ `limits.maxNudges` (default 2) F.pending = `nudge(no_frame_tool)` and run another cycle; else pop with outcome `failed`, summary = auto-summary. |
+| `error` | Retry the same cycle once after 10 s; a second error → pop with outcome `failed`. A `ContinuationRejected` triggers the fallback (§5.6) instead and does not count as an error. |
+
+A successful `end_frame` resets `consecutiveOverflows` and `nudges` to 0.
+
+After every cycle, whatever its result, the engine runs the commit step
+(§5.9) for any task that reached `done` during the cycle through
+`task_update` (no agent is running while it commits).
+
+### 5.5 Pop
+
+1. F.status = outcome (`done` for `done`/`partial`/`blocked`; otherwise the
+   outcome name), `endedAt`; write `summary.md`; event `pop` with `{outcome,
+   maxContextTokens, requests, cycles}`.
+2. Remove F from the stack. If the stack is empty, F was the background or
+   root frame: continue at §5.2 step 3 or §5.3 step 2.
+3. Parent P: status `running`; P.pending = `{kind:'pop', child: F.id}`.
+   Continue at §5.4 B with P. P's next cycle starts from P's anchor.
+
+**What the parent retains after a pop.** Exactly: the conversation up to P's
+anchor (the system prompt, P's ancestors' heads and approaches, P's head, P's
+approach), followed by one new user message, the cycle message, whose
+"Last step result" section holds F's id, task id, outcome, summary
+(≤ `distill.summaryMaxTokens`), and file list. Nothing else from F, and
+nothing from P's previous cycle (its tool calls, reads, or reasoning), is in
+P's context. Durable facts from that cycle are in tasks, notes and the plan,
+which the cycle message renders.
+
+### 5.6 Continuation fallback
+
+Triggered when a cycle or head turn throws `ContinuationRejected`, or the
+provider lacks `nativeContinuation`.
+- Head turn: rerun with no continuation; `prefix` = `renderPrefix(F)`.
+- Cycle (native provider): re-anchor — rerun F's head turn with no
+  continuation (prefix = `renderPrefix(F)`, which ends with F's head), store
+  the new anchor (`version + 1`), then run the cycle from it. Event
+  `continuation_fallback {frame, version}`.
+- Cycle (non-native provider): every cycle sends
+  `[user: renderPrefix(F), assistant: approach(F)]` as `prefix`.
+Children created after a re-anchor fork from the new anchor.
+
+### 5.7 Delegate frames
+
+Run synchronously inside the `delegate` tool handler (§6.3):
+1. Create frame C: kind `delegate`, parent = calling frame, depth parent+1,
+   tier = args.tier, head = `renderDelegateHead(brief, files)`.
+2. One run: no continuation, `prefix: []`, `append` = head, system =
+   `DELEGATE_SYSTEM`, tools = `delegateToolset()`, `maxTurns:
+   limits.maxTurnsPerDelegate`, budget = delegate limits (§8).
+3. `end_frame` with a `report` intent → outcome and summary from the report.
+   `end_turn` without `report` → one nudge run from `result.continuation`
+   (append "Call report now with what you have."), then outcome `failed`
+   with auto-summary. `interrupted` (hard) → `overflow` + auto-summary.
+   `max_turns` → `exhausted` + auto-summary. `error` → `failed`.
+4. Pop C (record only; delegate frames never enter `run.json.stack`). The
+   tool returns `renderDelegateResult(C)` to the caller.
+Delegate frames cannot delegate or push.
+
+### 5.8 Lifecycle in one picture
+
+```
+intake → [background frame: head turn → cycles (push/pop children) → complete] → background.md
+       → [root frame: head turn → cycle 1 (no tasks: push planning step)
+            → step frame (plan): head turn → cycle: task_create×N, plan_write, complete → pop
+          → cycle 2 (plan + tasks rendered): push step for T-0001
+            → step frame: head turn → cycles (edits, delegate, maybe push sub-steps) → complete → pop
+          → cycle 3 (re-assess with T-0001 result) … → complete_step(done)] → report.md
+```
+
+### 5.9 Commit per completed task
+
+When a task reaches `done`, the harness — deterministic engine code, never
+the agent — commits the workdir changes on the current branch:
+
+1. Trigger points: the pop of a frame whose `complete_step` outcome `done`
+   closed its linked task (after the task update), and the end of every cycle
+   for tasks returned by `TaskStore.uncommitted()` (tasks set `done` with
+   `task_update`). Commits run only between model runs.
+2. Message: subject `<T-id>: <title>`; body = the first line of the step
+   summary (complete_step path), else the first line of the `evidence` text
+   given to `task_update`, else the task's `summary`.
+3. `git.commitAll(message, ['.harness', <runsDir if inside workdir>])`.
+4. Sha returned: task `commit: <sha>`, Evidence += `commit <sha>`, Log +=
+   `<ts> committed <short sha> by harness`; event `commit {task, sha}`.
+5. Nothing staged: task `commit: none`, Log += `<ts> nothing to commit`;
+   event `commit_skipped {task}`.
+6. Git error (e.g. a hook rejects): task keeps status `done` and no `commit`
+   field; Log += `<ts> commit failed: <first stderr line>`; event
+   `commit_failed {task, error}`; the run continues, and the task is retried
+   at the next trigger point. `status` lists such tasks.
+
+When several tasks reach `done` in one cycle, the first commit (in
+closed-at order) holds all changes; the others are `commit_skipped`.
+Agents never commit, push or switch branches (system prompt, §6.4).
+
+---
+
+## 6. Tools
+
+### 6.1 Built-ins
+
+Frames and delegates get the six coding built-ins (`read`, `write`, `edit`,
+`shell`, `glob`, `grep`). The Claude provider maps them to `Read`, `Write`,
+`Edit`, `Bash`, `Glob`, `Grep` and exposes no other built-in (R§5, R§8b).
+
+### 6.2 Frame toolset (background, root, step frames)
+
+One identical list for every frame (keeps the system+tools cache prefix
+shared; R§2 "Cache", R§5). Handlers check the calling frame's kind where
+semantics differ.
+
+| Tool | Args | Ends frame | Effect |
+|---|---|---|---|
+| `push_step` | `brief: string` (≤ `distill.briefMaxTokens`), `task?: string` | yes | Records intent `push`. Errors: depth would exceed `limits.maxDepth`; task unknown or `done`; brief over cap; caller is a delegate. |
+| `complete_step` | `outcome: 'done'\|'partial'\|'blocked'`, `summary: string` (≤ `summaryMaxTokens`; background frame: ≤ `backgroundMaxTokens`), `files?: string[]` | yes | Records intent `complete`. Root frame: only `outcome: 'done'` accepted (others error: "use fail_step"). |
+| `fail_step` | `reason: string` (≤ `summaryMaxTokens`) | yes | Records intent `fail`. |
+| `escalate` | `question: string`, `context: string`, `options?: string[]` | yes | Creates `E-NNNN`, records intent `escalate`. |
+| `task_create` | `title`, `summary`, `description`, `acceptance`, `priority?`, `order?`, `parent?` | no | Creates `T-NNNN`; returns id and path. |
+| `task_update` | `id`, `status?`, `title?`, `summary?`, `priority?`, `order?`, `acceptance?`, `evidence?` (appended), `log?` (appended) | no | Updates; returns the new one-line status. |
+| `task_list` | `status?: TaskStatus[]`, `parent?` | no | Table `id | status | priority | order | title`, ≤ 100 rows, then "+N more". |
+| `task_show` | `id` | no | The task file text (passed through `outputGuard`). |
+| `note` | `title`, `body` | no | Upserts `notes/<slug>.md`; returns path. |
+| `plan_write` | `text` (≤ `distill.planMaxTokens`) | no | Overwrites `plan.md` (the distilled plan: approach, order, risks, task ids). Event `plan_write`. |
+| `delegate` | `tier: 'small'\|'medium'\|'large'`, `brief: string`, `files?: string[]`, `maxContextTokens?: number` (≤ `budget.delegateCap`) | no | Runs a delegate frame (§5.7); returns its distilled result. |
+
+Every handler records `{frame, tool, ok}` in the event log; frame-ending
+handlers write the intent through `FrameStore.setIntent` and return
+`{content: 'recorded'}`.
+
+Claude aliases (safety net, R§8b): `TodoWrite → mcp__harness__task_create`,
+`Agent → mcp__harness__delegate`. A stray call reaches our handler and fails
+schema validation with an error naming the right tool.
+
+### 6.3 Delegate toolset
+
+Built-ins plus:
+
+| Tool | Args | Ends frame | Effect |
+|---|---|---|---|
+| `report` | `outcome: 'done'\|'partial'\|'blocked'\|'failed'`, `summary: string` (≤ `summaryMaxTokens`), `files?: string[]` | yes | Records the delegate's result. |
+| `note` | as above | no | |
+| `task_show` | as above | no | Read-only task access. |
+
+`renderDelegateResult(C)` (the only text the caller receives):
+
+```
+delegate <C.id> (<tier>) outcome: <outcome>; max context <maxContextTokens>
+<summary>
+files: <comma-separated files, or "none">
+transcript events: events.jsonl frame=<C.id>
+```
+
+### 6.4 System prompts (`core/engine/prompts.ts`)
+
+`FRAME_SYSTEM` (one string for all non-delegate frames; contains no run-
+specific text so it is byte-identical across runs) states:
+- You run inside a context-stack harness. Your context is a stack: the goal
+  and background at the top, then the brief of each step down to yours.
+  When you push a step, your current work is discarded from context; when the
+  step pops you resume from your frame's head with a status message. Record
+  anything you need later in tasks, notes or the plan before pushing.
+- Keep context small: delegate bounded reading or implementation to a
+  cheaper tier with a self-contained brief; read files narrowly.
+- Every reply sequence ends with exactly one of `push_step`, `complete_step`,
+  `fail_step`, `escalate`.
+- Summaries are distillations: outcome, decisions, what changed (paths),
+  what remains. No narrative.
+- Briefs are self-contained: the child sees your head, not your current work.
+- Never commit, push, or change git branches; the harness commits each
+  completed task itself.
+- Escalate only when the goal cannot proceed without a user decision.
+
+`DELEGATE_SYSTEM`: you are a subagent with a small context; do exactly the
+brief; write long outputs to files; finish with `report`.
+
+`WRAP_UP` (soft threshold steer, §8): "Context budget: <ctx> of <cap> tokens
+used. Stop starting new work. Record results (task_update, note), then end
+this frame now: complete_step (outcome partial if unfinished) or push_step."
+
+---
+
+## 7. Run directory and file formats
+
+Default location: `<workdir>/.harness/runs/<run-id>/` (`config.runsDir`). On
+creation of `<workdir>/.harness/`, the harness writes `.harness/.gitignore`
+containing `*` so the directory never shows up in the workdir's git status.
+
+```
+<run-id>/
+  run.json  run.lock  goal.md  input.md?  background.md?  plan.md?  report.md?
+  events.jsonl
+  frames/F-0001/{frame.json, head.md, approach.md, summary.md}
+  tasks/T-0001-<slug>.md
+  notes/<slug>.md
+  escalations/E-0001.md
+  spill/<frame>-<n>.txt
+  sequences.json            {"F": n, "T": n, "E": n, "spill": n}
+```
+
+### 7.1 `run.lock`
+`{"pid": n, "host": "...", "startedAt": "..."}`. Acquired with exclusive
+create; a lock whose pid is not alive on this host is stale and replaced
+(event `stale_lock`). `status` never takes the lock.
+
+### 7.2 `run.json`
+The `RunRecord` of §4.3, pretty-printed JSON.
+
+### 7.3 Frames
+`frame.json` = `FrameRecord`. `head.md`, `approach.md`, `summary.md` are
+plain text, written once each (approach rewritten on re-anchor).
+
+### 7.4 Tasks — Anthill-item shape
+File `tasks/T-NNNN-<slug>.md` (slug fixed at creation). YAML frontmatter
+uses Anthill backlog field names where they apply (`anthill-cli/docs/BACKLOG_V2_SPEC.md` §1):
+
+```markdown
+---
+id: T-0003
+title: Add budget command
+summary: `budget set <category> <amount>` persists per-category monthly budgets.
+status: in-progress          # new | in-progress | blocked | done | discarded
+priority: normal             # high | normal | low
+order: 3
+parent: T-0001               # optional
+frame: F-0007                # last frame that worked it
+commit:                      # sha of the task's commit, or none (§5.9)
+created-at: 2026-12-20T22:40:00Z
+updated-at: 2026-12-20T23:05:00Z
+closed-at:                   # set when status becomes done or discarded
+---
+
+## Description
+...
+
+## Acceptance
+...
+
+## Evidence
+...
+
+## Log
+- 2026-12-20T22:40:00Z new by F-0004
+- 2026-12-20T22:51:12Z in-progress by F-0007
+```
+
+Status changes always append a Log line `<ts> <status> by <frame>`. The
+commit step (§5.9) writes `commit`, an Evidence line and a Log line. Status is
+a record, not a gate: every transition is allowed.
+
+### 7.5 Notes
+`notes/<slug>.md`: first line `# <title>`, blank line, body. Upsert by slug
+of the title.
+
+### 7.6 Escalations
+`escalations/E-NNNN.md`: frontmatter `id, frame, status (open|answered),
+created-at, answered-at`; sections `## Question`, `## Context`, `## Options`
+(list), `## Answer`.
+
+### 7.7 `events.jsonl`
+One JSON object per line, `{ts, type, frame?, ...}`. Types and fields:
+
+| type | fields |
+|---|---|
+| `run_start` | `input`, `workdir`, `provider` |
+| `frame_start` | `kind`, `parent`, `depth`, `tier`, `task` |
+| `head_turn` | `anchorVersion`, `contextTokens` |
+| `cycle_start` | `cycle`, `pending` |
+| `usage` | `requestId`, `input`, `cacheRead`, `cacheWrite`, `output`, `contextTokens` |
+| `tool_call` | `name`, `builtin?`, `inputChars` |
+| `tool_result` | `name`, `chars`, `isError` |
+| `spill` | `tool`, `chars`, `path` |
+| `budget_soft` / `budget_hard` | `contextTokens`, `threshold` |
+| `cap_exceeded` | `contextTokens`, `cap` |
+| `cycle_end` | `reason`, `intent`, `maxContextTokens`, `requests` |
+| `push` | `child`, `task` |
+| `pop` | `outcome`, `maxContextTokens`, `requests`, `cycles` |
+| `delegate` | `child`, `tier`, `outcome` |
+| `continuation_fallback` | `anchorVersion`, `error` |
+| `task` | `id`, `status`, `by` |
+| `commit` | `task`, `sha` |
+| `commit_skipped` | `task` |
+| `commit_failed` | `task`, `error` |
+| `plan_write` | `chars` |
+| `escalation` | `id` |
+| `error` | `message`, `where` |
+| `run_end` | `status`, `maxContextTokens` (max over all frames), `capViolations` |
+
+### 7.8 `report.md`
+Rendered by `status.ts` at run end: outcome and summary, task table, frame
+table (id, kind, tier, task, outcome, max context, requests), totals per tier
+(requests, input/cache/output tokens), cap and violations.
+
+### 7.9 Render formats (`core/engine/render.ts`)
+
+All renderers are pure functions of store content; same files → same bytes.
+Lists are sorted (tasks by `order` then id; notes by path). No timestamps
+appear in heads or prefixes.
+
+`renderRootHead`:
+```
+# Goal
+<goal.md>
+
+# Background (distilled)
+<background.md>
+
+# Harness
+Run directory: <runDir>  Workdir: <workdir>
+Frame: <id> (root, depth 0). Context cap per frame: <cap> tokens.
+```
+
+`renderStepHead(brief, task)`:
+```
+# Step <frame id> (depth <d>), pushed by <parent id>
+<brief>
+
+## Task <T-id>: <title>          (section omitted when no task)
+File: <path>
+Summary: <summary>
+Acceptance:
+<acceptance>
+```
+
+`renderPrefix(F)`: one text, sections for each frame from the top ancestor
+down to F:
+```
+# Stack context
+<for each ancestor A, top first>
+## Frame <A.id> (<kind>, depth <d>)
+<head(A)>
+### Approach recorded for <A.id>
+<approach(A)>
+</for>
+## Frame <F.id> (<kind>, depth <d>) — current
+<head(F)>
+```
+
+`renderCycle(F)` — the message appended at the anchor each cycle:
+```
+# Cycle <n> — frame <F.id>
+## Last step result
+<one of:
+  "None (first cycle)."
+  "Step <C.id> (task <T-id|none>) outcome: <outcome>; max context <tokens>.\n<summary>\nFiles: <files|none>"
+  "Your last cycle ended without push_step, complete_step, fail_step or escalate. End this cycle with one of them."
+  "User answer to <E-id> (<question first line>):\n<answer>"
+  "The run was resumed after an interruption. Check task status before continuing."
+  "Your last cycle hit the context limit and was stopped. Auto-summary:\n<auto-summary>\nDo less per cycle: delegate reading, push smaller steps.">
+## Plan
+<plan.md, or "No plan yet.">
+## Tasks
+<root/background: all tasks; step: its task and the tasks whose parent is its task>
+| id | status | order | title |
+<≤ 40 rows; then "+N more (task_list)">
+Counts: new <a>, in-progress <b>, blocked <c>, done <d>, discarded <e>
+## Notes
+- <path> — <title>        (≤ 30 entries, then "+N more")
+## Budget
+Anchor context <anchor.contextTokens> tokens; soft <soft>; hard <hard>; cap <cap>.
+## Next
+End this cycle with push_step, complete_step, fail_step or escalate.
+```
+For the root's first cycle with no tasks, "Next" adds: "No tasks exist. Push
+a planning step that creates tasks (task_create) and writes the plan
+(plan_write)." When `run.input.kind` is `file`, it adds the `input.md` path.
+
+`renderAutoSummary(F, result)`:
+```
+Auto-summary (harness): frame <F.id> stopped: <overflow at <ctx> tokens | max turns | no frame tool | error>.
+Brief: <first line of head>
+Files written or edited: <result.filesTouched | none>
+Last assistant text: <last 800 chars of result.lastText>
+```
+
+Cycle-message size is bounded by the caps: plan ≤ 3k, summary ≤ 1.5k, task
+table ≤ 40 rows, notes ≤ 30 lines (≈ 8k tokens worst case).
+
+---
+
+## 8. Context budget
+
+Limits per frame, from config:
+- Frames (background, root, step): `cap = budget.cap` (default 300 000),
+  `soft = floor(cap × budget.softRatio)` (default 0.75 → 225 000),
+  `hard = floor(cap × budget.hardRatio)` (default 0.90 → 270 000).
+- Delegates: `cap = min(args.maxContextTokens ?? budget.delegateCap, budget.delegateCap)`
+  (default 100 000), same ratios.
+- Config validation: `cap − hard ≥ budget.maxToolResultTokens + 8 000`
+  (headroom for one maximal tool result plus one output), else config error.
+
+Measurement (R§3, EXP-4): the provider emits one `usage` event per model
+request of the main conversation, `contextTokens = input + cacheRead +
+cacheWrite + output`. The frame runner feeds every event to a fresh
+`BudgetGuard` per run and to the event log.
+
+Algorithm (`BudgetGuard.observe`, then frame runner reaction):
+```
+max = max(max, e.contextTokens)
+if e.contextTokens > cap: overCap += 1; log cap_exceeded
+if e.contextTokens >= hard and not hardFired:
+    hardFired = true; log budget_hard; return 'hard'
+if e.contextTokens >= soft and not softFired:
+    softFired = true; log budget_soft; return 'soft'
+return 'none'
+```
+- `soft` → if `capabilities.steer`: `run.steer(WRAP_UP)`; else the core sets a
+  per-run flag that makes every harness-tool result end with the WRAP_UP
+  text.
+- `hard` → `run.interrupt()`; the run ends `interrupted`; the engine treats
+  it as `overflow` (§5.4 B).
+- A frame whose anchor `contextTokens ≥ soft` cannot push: `push_step` errors
+  "frame anchor too large; complete_step or fail_step" (prevents children that
+  start above the threshold).
+
+Growth limits between measurements (usage is known only after a request,
+R§3, risk R-open-5):
+- `outputGuard(tool, text)`: when `estimateTokens(text) >
+  budget.maxToolResultTokens` (default 20 000), write the full text to
+  `spill/<frame>-<n>.txt` and return the first `budget.spillPreviewTokens`
+  (default 2 000) tokens plus `[output truncated: <chars> chars; full text at
+  <path>]`. Applied by providers to built-in outputs and by the core to every
+  harness-tool result.
+- `estimateTokens(text) = ceil(text.length / 4)`. It is used only for local
+  caps (distillations, spill); the budget always uses provider usage.
+
+Compaction and auto-memory are disabled in the Claude provider (§9.4), so the
+conversation the harness forks from is never rewritten.
+
+Acceptance metric: `maxContextTokens` per frame is logged on every `pop` and
+`run_end`; `capViolations` (sum of `overCap`) must be 0.
+
+---
+
+## 9. Claude provider (`src/providers/claude/`)
+
+### 9.1 Tools → MCP
+`mcp-tools.ts`: one `createSdkMcpServer({name: 'harness', version: '1',
+tools})`, each `ToolDef` wrapped with `tool(name, description, schema,
+handler)` (R§4). The wrapper calls the core handler, then the core output
+guard, and returns `{content: [{type: 'text', text}], isError}`; when the call
+ends the frame it adds `_meta: {'claude/endTurn': true}` (R§4, EXP-2) and sets
+the run's `endFrame` flag. Tool names seen by the model are
+`mcp__harness__<name>`.
+
+### 9.2 Query options (`options.ts`, R§5, R§3)
+```ts
+{
+  model: tiers[req.model],                     // 'haiku' | 'sonnet' | 'opus'
+  cwd: req.cwd,
+  systemPrompt: { type: 'custom', prompt: req.system, snapshot: true },
+  settingSources: [],
+  tools: req.builtins.map(toClaudeName),       // ['Read','Write','Edit','Bash','Glob','Grep']
+  mcpServers: { harness: server },
+  allowedTools: [...claudeBuiltins, 'mcp__harness__*'],
+  strictMcpConfig: true,
+  skills: [],
+  toolAliases: { TodoWrite: 'mcp__harness__task_create', Agent: 'mcp__harness__delegate' },
+  env: scrubbedEnv(),                          // §9.6
+  hooks: { PostToolUse: [outputGuardHook, endFrameGuardHook] },
+  maxTurns: req.maxTurns,
+  abortController,
+  pathToClaudeCodeExecutable: opts.cliPath,    // only when configured
+  // with a continuation (§9.3):
+  resume, resumeSessionAt, forkSession: true,
+}
+```
+The `agents` option is never passed. `permissionMode` is not set (all tools
+are in `allowedTools`).
+
+### 9.3 Running, continuation, interrupt
+- Prompt is a streaming-input `AsyncIterable` (`input-queue.ts`) so that
+  `interrupt()` and mid-run messages work (R§3). First item:
+  `{type: 'user', message: {role: 'user', content: append}, parent_tool_use_id: null}`
+  (shape as in EXP-4's script `exp2.mjs`). `steer(text)` enqueues another
+  such message. The queue closes when the `result` message arrives.
+- With a continuation `{sessionId, uuid}`: `resume: sessionId,
+  resumeSessionAt: uuid, forkSession: true` (R§2 recommendation, EXP-3). The
+  original session is never mutated, so the anchor is reusable for every
+  sibling and every later cycle. `resumeDropsTurn` is not used (the adapter
+  always forks).
+- Without a continuation: a fresh session; `prefix` and `append` folded into
+  one user message (rule 4.1.2; R§2 "Injecting synthetic history … deprecated").
+- On the `result` message with a clean end (`end_turn` or `end_frame`):
+  `getSessionMessages(sessionId, {dir: cwd})`, take the **last chain entry's**
+  `uuid` (R§4, R-open-3), emit `done` with `continuation = {provider:
+  'claude', opaque: {sessionId, uuid}}`. The session id is the `session_id`
+  carried on SDK messages (EXP-3, `exp2.mjs`).
+- Refusal: a `result` of subtype `error_during_execution` whose error text
+  starts with `Resume rejected`, or a resume of a missing session →
+  throw `ContinuationRejected` (R§2).
+- `interrupt()` → `Query.interrupt()` (R§3); drain the iterator; emit
+  `done{reason:'interrupted'}`. `close()` aborts via `abortController`.
+- The iterator throws after an `error_max_turns` result (R experiments,
+  negative finding): catch it and emit `done{reason:'max_turns'}`.
+
+### 9.4 Events and usage (`events.ts`, R§3, R§8 table)
+- `SDKAssistantMessage` with `parent_tool_use_id === null`: content `text`
+  blocks → `text`; `tool_use` blocks → `tool_call` (`builtin` set for the six
+  built-ins); `message.usage` → one `usage` event per distinct `message.id`
+  (dedupe), `contextTokens = input_tokens + cache_read_input_tokens +
+  cache_creation_input_tokens + output_tokens`.
+- `SDKUserMessage` tool-result blocks → `tool_result`.
+- `SDKResultMessage`: `success` → `end_frame` if the run's endFrame flag is
+  set, else `end_turn`; `error_max_turns` → `max_turns`; other subtypes →
+  `error` (or `ContinuationRejected`, §9.3).
+- Messages with a non-null `parent_tool_use_id` are ignored for usage.
+
+### 9.5 Hooks (`hooks.ts`, R§3, R§4)
+- `outputGuardHook` (PostToolUse, built-in tools): returns
+  `updatedToolOutput = req.outputGuard(toolName, output)` when the guard
+  changed it.
+- `endFrameGuardHook` (PostToolUse, matched to the frame-ending MCP tools):
+  returns `continue: false` when the run's endFrame flag is set — the second
+  guard behind `claude/endTurn` (R§4, R-open-2).
+
+### 9.6 Integrity and isolation (`integrity.ts`, R§1, R§5)
+- Env (`scrubbedEnv`): `process.env` minus `ANTHROPIC_API_KEY`,
+  `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`; plus `DISABLE_COMPACT=1`,
+  `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, `ENABLE_CLAUDEAI_MCP_SERVERS=false`.
+- On every `system/init` message: `apiKeySource` ∈ {`none`, `oauth`,
+  `/login managed key`}; `tools` equals exactly the expected set (the mapped
+  built-ins plus `mcp__harness__<name>` for every ToolDef); `mcp_servers`
+  contains only `harness`. Any mismatch → `interrupt()`, throw
+  `ProviderIntegrityError` naming the field and values.
+- Once per process: `Query.accountInfo()`; `subscriptionType` must be set,
+  else `ProviderIntegrityError`.
+- At the first cycle of each frame: `Query.getContextUsage({detail:
+  'summary'})` must report `isAutoCompactEnabled === false` (R§3, R-open-9);
+  else `ProviderIntegrityError`.
+
+### 9.7 Sessions
+Every head turn and cycle creates a forked session under
+`~/.claude/projects/<encoded-workdir>/` (R§2, R-open-7). The provider records
+the ids (`ClaudeExtensions.sessionIds`). Sessions are kept after the run (the
+anchors of a resumable run live in them).
+
+---
+
+## 10. Error handling and resume
+
+| Condition | Behaviour | Exit |
+|---|---|---|
+| Config invalid | message naming the field | 2 |
+| Workdir is not a git repository (`run`, `resume`) | "<workdir> is not a git repository" | 2 |
+| Commit fails | §5.9 step 6; the run continues | — |
+| Usage error (bad args, unknown run) | usage text | 2 |
+| Run lock held by a live process | "run <id> is held by pid <n>" | 2 |
+| `ProviderIntegrityError` | event `error`; run `failed`; message names the check | 5 |
+| Provider error | retry once (§5.4 B); then frame `failed` | — |
+| `ContinuationRejected` | fallback §5.6 | — |
+| Tool handler throws | the tool returns `isError` with the message; event `error`; the frame continues | — |
+| Escalation | run `escalated`; prints the escalation file path and the `resume --answer` command | 3 |
+| SIGINT / SIGTERM | first signal: interrupt the active run, mark the active frame `pending` with `pending: resumed`, run `interrupted`, release lock; second signal: exit immediately | 4 |
+| Run finished `failed` | `report.md` written | 1 |
+| Run finished `done` | `report.md` written | 0 |
+| Limits: `maxFrames` reached | run `failed`, reason "frame limit" | 1 |
+
+`resume [run-id] [--answer <text>]`:
+1. Load `run.json` (latest run when no id); refuse `done`/`failed` runs.
+2. Acquire the lock. Frames in status `running` become `pending` with
+   `pending: {kind:'resumed'}`.
+3. If the run is `escalated`: `--answer` is required; answer the open
+   escalation; the escalating frame gets `pending: {kind:'answer'}` and
+   status `running`.
+4. Run status `running`; continue the state machine at the bottom frame of
+   the stack (head turn if it has no anchor, else a cycle). Ancestors stay
+   `waiting` and resume normally on pops.
+
+---
+
+## 11. CLI surface (`src/cli.ts`)
+
+Executable: `anthill-harness` (`npm run harness -- …` during development).
+
+```
+anthill-harness run <goal-text | plan-file> [--workdir <dir>] [--config <file>]
+                    [--cap <tokens>] [--frame-tier small|medium|large]
+anthill-harness status [<run-id>] [--workdir <dir>] [--json] [--events <n>]
+anthill-harness resume [<run-id>] [--workdir <dir>] [--answer <text>]
+```
+
+- `run`: the argument is a plan/goal file when it names an existing file,
+  else goal text. `--workdir` defaults to the current directory. Prints the
+  run id and run directory first, then one line per `push`/`pop`/`delegate`
+  event (`F-0007 pop done max=84 213`), then the final status.
+- `status`: deterministic, read-only, from the run directory only (no model
+  calls, no lock). Default run: the most recent by run id. Text output:
+  ```
+  run <id>  status <status>  phase <phase>
+  goal: <first line of goal.md>
+  stack: F-0002 root (waiting) > F-0009 step T-0004 (running, max 61 230)
+  tasks: new 2, in-progress 1, blocked 0, done 3, discarded 0
+    T-0001 done        Data model v2            commit 1a2b3c4
+    ...
+  frames: 14 (done 12, overflow 0, failed 0); delegates 5
+  context: cap 300 000; max frame context 142 118 (F-0006); cap violations 0
+  usage by tier: large 61 req, medium 9 req, small 22 req
+  open escalation: E-0001 <question first line>
+  recent events: (last <n>, default 5)
+  ```
+  `--json` prints the `StatusReport` object (the same data).
+- `resume`: §10.
+
+---
+
+## 12. Configuration (`src/config.ts`)
+
+Sources, later wins: built-in defaults < `<workdir>/harness.config.json` <
+`--config <file>` < CLI flags. Validated by a zod schema; unknown keys are an
+error. The resolved config is snapshotted into `run.json`; `resume` uses the
+snapshot.
+
+```json
+{
+  "provider": "claude",
+  "runsDir": ".harness/runs",
+  "models": { "frame": "large", "background": "large" },
+  "tiers": { "claude": { "small": "haiku", "medium": "sonnet", "large": "opus" } },
+  "budget": {
+    "cap": 300000, "softRatio": 0.75, "hardRatio": 0.9,
+    "delegateCap": 100000, "maxToolResultTokens": 20000, "spillPreviewTokens": 2000
+  },
+  "distill": {
+    "summaryMaxTokens": 1500, "backgroundMaxTokens": 6000,
+    "planMaxTokens": 3000, "briefMaxTokens": 3000
+  },
+  "limits": {
+    "maxDepth": 4, "maxFrames": 400, "maxTurnsPerCycle": 150,
+    "maxTurnsPerDelegate": 80, "maxNudges": 2, "maxConsecutiveOverflows": 2
+  },
+  "claude": { "cliPath": null }
+}
+```
+
+`provider: "fake"` is accepted only through `buildHarness(config, {provider})`
+in tests; the CLI accepts `claude` only.
+
+---
+
+## 13. Acceptance demo (first goal)
+
+**Target.** `demo/fixture/` is a small Node 24 ESM project, "ledger": a CLI
+that records expenses in a JSON file (`src/store.js`, `src/cli.js`,
+`test/*.test.js` with `node:test`, ~300 lines total, all tests green).
+
+**Plan.** `demo/PLAN.md` describes a moderately complex feature, "budgets and
+monthly reports", in five deliverables with acceptance criteria:
+1. Data file v2: entries gain `category`; a migration upgrades v1 files on
+   load; tests for both versions.
+2. `ledger budget set <category> <amount>` / `budget list`, persisted.
+3. `ledger report --month YYYY-MM`: per-category totals against budget,
+   over-budget marked; tests.
+4. `ledger import <file.csv>` with row validation and a per-row error report;
+   tests.
+5. README section for the new commands.
+
+**Run.** `npm run demo` (`demo/run-demo.ts`): copies the fixture to a fresh
+temp directory, `git init` + initial commit there, runs
+`anthill-harness run <tmp>/PLAN.md --workdir <tmp>` with the default config,
+then runs the checks below and prints a frame table (id, kind, tier, task,
+outcome, max context) and PASS/FAIL per check. `npm run demo -- --cap 120000`
+runs the same with a lower cap to exercise soft/hard handling.
+
+**Checks (all must pass):**
+1. Exit code 0; `run.json.status == done`.
+2. Every task in `tasks/` is `done` or `discarded`, at least 4 `done`, each
+   `done` task has non-empty Evidence.
+3. One commit per `done` task: every `done` task has a `commit` sha; `git
+   log` in the workdir has, after the initial commit, exactly one commit per
+   `done` task with subject `<T-id>: <title>`, and no other commits; no
+   commit touches `.harness/`.
+4. `node --test` in the workdir exits 0, and the workdir's tests cover the new
+   commands (the test files mention `budget`, `report`, `import`).
+5. `events.jsonl`: every `pop` has `maxContextTokens ≤ cap`; `run_end.capViolations == 0`;
+   max context per frame is printed.
+6. Stack use: the root frame popped at least 3 step frames; at least one
+   `delegate` event on a tier other than the frame tier.
+7. `anthill-harness status <run-id>` exits 0 and reports `status done`.
+
+---
+
+## 14. Build plan (waves)
+
+Each wave is one worker. A wave starts after the waves it depends on are
+merged; "Gate" = `npm run typecheck && npm test` green in `anthill-harness/`.
+"Trivial path" waves need no tests of their own.
+
+| Wave | Depends on | Implementation files | Tests | Path |
+|---|---|---|---|---|
+| W0 Scaffold | — | `package.json`, `tsconfig.json`, `.gitignore`, `README.md` (stub), `src/cli.ts` (prints usage) | none; `npm install`, `npm run typecheck` exit 0 | trivial |
+| W1 Core contracts | W0 | `core/provider.ts`, `core/tokens.ts`, `core/ids.ts`, `core/clock.ts` | `test/tokens.test.ts`, `test/ids.test.ts`, `test/isolation.test.ts` (import rules of §3) | tested |
+| W2 FS + task/note stores + git | W1 | `core/fsutil.ts`, `core/git.ts`, `core/store/task-store.ts`, `core/store/note-store.ts` | `test/fsutil.test.ts` (atomic write, frontmatter round-trip, lock + stale lock), `test/git.test.ts` (temp repo: not-a-repo error, commit returns sha, nothing-staged returns undefined, `.harness/` excluded, hook rejection throws), `test/task-store.test.ts` (create/update/list, Log lines, slug fixity, ordering, `commit` field, `uncommitted()`), `test/note-store.test.ts` | tested |
+| W3 Run/frame/escalation stores + event log | W2 | `core/store/run-store.ts`, `frame-store.ts`, `escalation-store.ts`, `event-log.ts` | `test/run-frame-store.test.ts`, `test/escalation-store.test.ts`, `test/event-log.test.ts` | tested |
+| W4 Config | W1 | `src/config.ts` | `test/config.test.ts` (defaults, layering, unknown key, headroom rule §8) | tested |
+| W5 Render + budget + spill | W3, W4 | `core/engine/render.ts`, `budget.ts`, `spill.ts`, `prompts.ts` | `test/render.test.ts` (byte-identical re-render; section bounds; cycle variants for every PendingInput), `test/budget.test.ts` (thresholds fire once, overCap, ratios), `test/spill.test.ts` | tested |
+| W6 Fake provider | W1 | `providers/fake/fake-provider.ts`, `script.ts` | `test/fake-provider.test.ts` (continuation semantics: a fork from an anchor never sees later turns; rejection; endFrame; interrupt; steer; usage) | tested |
+| W7 Harness tools | W5 | `core/tools/frame-tools.ts`, `task-tools.ts`, `note-tools.ts`, `plan-tools.ts`, `report-tool.ts`, `toolsets.ts` | `test/tools.test.ts` (each handler against real stores in a temp dir: caps, kind checks, intents, double-end error) | tested |
+| W8 Frame runner | W6, W7 | `core/engine/frame-runner.ts` | `test/frame-runner.test.ts` (with fake: usage → log, soft steer, soft fallback footer when no steer, hard interrupt → interrupted, outputGuard applied, filesTouched) | tested |
+| W9 Stack engine | W8 | `core/engine/stack-engine.ts` | `test/stack-engine.test.ts` (fake scripts: full lifecycle background → plan → 3 steps → done; rewind retains exactly anchor + cycle message; overflow auto-summary + retry; nudge; escalate + resume --answer; kill + resume; continuation rejected → re-anchor; maxDepth; anchor-too-large push refusal; commit step in a temp git repo: one commit per done task via complete_step and via task_update, skip when nothing changed, commit failure logged and retried, not-a-repo startup error) | tested |
+| W10 Delegate tool | W9 | `core/tools/delegate-tool.ts` (+ toolset wiring) | `test/delegate.test.ts` (fake: distilled result only, own cap/overflow, nudge then fail, no nested delegate) | tested |
+| W11 Status, app, CLI | W10 | `core/engine/status.ts`, `src/app.ts`, `src/cli.ts`, `providers/index.ts` | `test/status.test.ts` (fixture run dir → text and JSON), `test/cli.test.ts` (arg parsing, exit codes, `run` end-to-end via `buildHarness` with the fake provider) | tested |
+| W12 Claude adapter, pure parts | W1 | `providers/claude/options.ts`, `mcp-tools.ts`, `events.ts`, `hooks.ts`, `integrity.ts`, `extensions.ts` | `test/claude-pure.test.ts` (options snapshot incl. env scrub; event mapping from recorded SDK message fixtures incl. dedupe and subagent exclusion; init check accept/reject; hook outputs). No model calls. | tested |
+| W13 Claude adapter, runtime | W11, W12 | `providers/claude/claude-provider.ts`, `input-queue.ts`, `continuation.ts` | `test/claude-queue.test.ts` (input queue, refusal detection on fixture results) + W14 live test. Check: the SDK's `tool()` accepts an `alwaysLoad` extra (d.ts:11641, not covered by the research); confirm from `system/init.tools` and the first request that all `mcp__harness__*` tools load up front (not deferred by tool search), and pass `alwaysLoad: true` if they would otherwise be deferred, since deferral changes the tool prefix the cache depends on | tested |
+| W14 Live smoke test | W13 | `test/live/smoke.live.test.ts`, `scripts/test-live.ts` | itself, in a temp git repo, `HARNESS_LIVE=1`, all tiers → `haiku`, cap 60 000: integrity checks pass; head turn + 2 steps + delegate; first request after a rewind has `cacheRead > 0`; a secret word placed in step 1's brief is absent from step 2's answer (EXP-3 replay); `maxContextTokens ≤ cap` | tested (live) |
+| W15 Demo | W14 | `demo/fixture/**`, `demo/PLAN.md`, `demo/run-demo.ts`, README usage section | the demo checks of §13 are its acceptance; fixture tests green on the unmodified fixture | trivial (fixture/doc) + run |
+
+W4, W6 and W12 depend only on W1 and can run in parallel with W2–W3.
+
+---
+
+## 15. SDK surface used (with research citations)
+
+| Name | Use | Research |
+|---|---|---|
+| `query()` | one per head turn / cycle / delegate run | R§8 table, R§6 |
+| `createSdkMcpServer`, `tool()` | harness tools as in-process MCP | R§4 |
+| `_meta['claude/endTurn']` | end the run after a frame-ending tool | R§4, EXP-2 |
+| `getSessionMessages()` | anchor = last chain entry uuid | R§2, R§4 |
+| `deleteSession()` | `ClaudeExtensions.deleteSessions` | R§2 |
+| `resume`, `resumeSessionAt`, `forkSession` (option) | rewind / fork at anchor | R§2, EXP-3 |
+| `resumeDropsTurn` | not used | R§2 |
+| `model` (`haiku`/`sonnet`/`opus`) | tier mapping | R§8 table |
+| `systemPrompt {type:'custom', prompt, snapshot}` | harness prompts | R§5 |
+| `settingSources: []`, `strictMcpConfig`, `skills: []`, `tools`, `allowedTools`, `toolAliases`, `mcpServers` | isolation and toolset | R§5, R§8b |
+| `agents`, `permissionMode` | not passed | R§6, R§5 |
+| `env`: `DISABLE_COMPACT`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY`, `ENABLE_CLAUDEAI_MCP_SERVERS`; scrub `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN` | compaction/memory/connectors off; subscription auth | R§1, R§3, R§5 |
+| `hooks.PostToolUse` (`updatedToolOutput`, `continue: false`) | output guard; endFrame guard | R§3, R§4 |
+| `maxTurns`, `abortController` | backstops, teardown | R§3 |
+| `pathToClaudeCodeExecutable` | optional CLI pin | R§1 |
+| `Query.interrupt()` | hard threshold | R§3 |
+| `Query.getContextUsage()` (`isAutoCompactEnabled`) | compaction-off check | R§3, EXP-4 |
+| `Query.accountInfo()` (`subscriptionType`) | subscription assertion | R§1 |
+| `system/init` (`apiKeySource`, `tools`, `mcp_servers`) | drift / auth check | R§1, R§5, EXP-1 |
+| `SDKAssistantMessage` (`message.usage`: `input_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens`, `output_tokens`; `message.id`; `parent_tool_use_id`) | usage events | R§3, R§8 table |
+| `SDKUserMessage` | streaming input; tool results | R§8 table, R§3 |
+| `SDKResultMessage` (`success`, `error_max_turns`, `error_during_execution`, `Resume rejected`) | done mapping, refusal | R§2, R§3, EXP-2 |
+| `session_id`, `uuid` | continuation token | EXP-3 (`exp2.mjs`) |
+
+---
+
+## 16. Decisions
+
+Decided by the user, 2026-12-20.
+
+- **Step-frame tier.** Step frames run on `models.frame` (`large`, opus on
+  Claude) and fork from the parent's anchor, sharing its cache prefix.
+  Cheaper work goes through `delegate`.
+- **Run directory.** Runs live in `<workdir>/.harness/runs/`; `.harness/`
+  carries a `.gitignore` containing `*`.
+- **Claude sessions.** Forked sessions are kept after a run ends.
+- **Git.** The harness commits each completed task on the current branch with
+  its own code (§5.9). The workdir must be a git repository. Agents never
+  commit, push or switch branches.
+- **Escalation.** An escalation pauses the run (exit 3) until
+  `resume --answer`.
+- **Demo target.** The bundled "ledger" fixture and plan (§13).
+- **Thresholds.** Soft 75 %, hard 90 % of the cap (default 300 000); delegate
+  cap 100 000.
+- **Tier names.** The model sees `small`/`medium`/`large` in the `delegate`
+  schema.

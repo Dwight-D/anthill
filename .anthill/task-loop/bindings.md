@@ -16,6 +16,8 @@ always name their targets (`. ./anthill-cli/...`), never `./...` at the root.
 - `anthill-claude/`: `for f in hooks/scripts/*.mjs; do node --check "$f" || exit 1; done
   && claude plugin validate .` (syntax check of the hook scripts;
   `workflows/*.js` are not checked, task-loop.js uses a top-level return)
+- `anthill-harness/` (TypeScript, Node 24): `npm run typecheck` in
+  `anthill-harness/` (after `npm install` when `package.json` changed).
 - `anthill-fw/`: none (structured prose). The implementer's evidence is:
   cross-references resolve, template placeholders preserved, CHANGELOG entry
   for a consumer-visible change.
@@ -27,6 +29,7 @@ exit code, last lines.
 - Go (root): `go vet . ./anthill-cli/...` and `gofmt -l assets.go anthill-cli`
   printing nothing.
 - `anthill-claude/`: `claude plugin validate .`
+- `anthill-harness/`: `npm run typecheck`
 
 Run by: the test writer. Evidence: command, exit code.
 
@@ -40,6 +43,9 @@ blocked at plan.
   the whole suite.
 - `anthill-claude/`: `node --test tests/` then `claude plugin test .`
   Arguments: none; both run in full.
+- `anthill-harness/`: `npm test` (deterministic, fake provider; no model
+  calls). Arguments: none; runs in full. Live tests (`HARNESS_LIVE=1
+  npm run test:live`) run only when the item's acceptance names them.
 
 Lease: the repository checkout (`.anthill/resources.md`).
 
