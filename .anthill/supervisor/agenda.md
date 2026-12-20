@@ -28,6 +28,13 @@ Updated: 2026-12-20 (new mission: context-stack harness, ANT-74)
 - The top agent supervises: big-picture approach and progress, steering
   cheaper subagents (other models) with small contexts.
 - Bare-bones tools: read/write files, shell, scripts, subagents.
+- Provider isolation (2026-12-20): the harness core talks to a generic
+  agent/model interface; the Claude Agent SDK sits behind it as one
+  adapter. Claude-specific features that don't abstract cleanly are
+  exposed on a separate interface/module, so they can be isolated or
+  removed later. Capabilities Claude provides as tools (task boards,
+  todos, subagents) get our own interfaces and implementations, fed back
+  into Claude as our tools — never coupling the core to the SDK.
 - First goal: give it a plan for a moderately complex feature; it drives
   it to done while staying under a context threshold (300k to start).
 
