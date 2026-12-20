@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-12-03 (battlehounds loop feedback shipped: CLI 0.7.0, plugin 0.14.0)
+Updated: 2026-12-20 (new mission: context-stack harness, ANT-74)
 
 > The supervisor's survival file: user intent ONLY â€” goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -13,6 +13,23 @@ Updated: 2026-12-03 (battlehounds loop feedback shipped: CLI 0.7.0, plugin 0.14.
   portable framework â€” skills, templates, adoption docs), `anthill-cli/` (the
   Go companion CLI â€” schema owner and bootstrap surface, `go install`), and
   `anthill-claude/` (the per-user Claude Code plugin: mods and hooks).
+
+## Now (2026-12-20): context-stack agent harness (`ANT-74`)
+
+- Build our own agent harness on the **Claude Agent SDK, in TypeScript**,
+  running on the user's **Claude subscription login — never API keys**.
+  Its own program for now; an `anthill harness` CLI command wraps it
+  later; reuse Anthill concepts/models where it can, stay separable.
+- Core idea: a hierarchical context stack — goal and distilled background
+  at the top, narrower steps below; finish a step, record its results to
+  persistent stores, rewind the context to just under the parent, place
+  the next step there. Context holds only steering information plus
+  references; details live in queryable files.
+- The top agent supervises: big-picture approach and progress, steering
+  cheaper subagents (other models) with small contexts.
+- Bare-bones tools: read/write files, shell, scripts, subagents.
+- First goal: give it a plan for a moderately complex feature; it drives
+  it to done while staying under a context threshold (300k to start).
 
 ## Standing structure (2026-12-19): one monorepo, plugin-installed skills
 
