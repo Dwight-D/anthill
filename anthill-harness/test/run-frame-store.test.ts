@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRunStore, type RunRecord } from '../src/core/store/run-store.ts';
@@ -226,5 +226,33 @@ test('frame: files live under frames/<id>/', async () => {
     assert.ok(names.includes('head.md'));
     assert.ok(names.includes('summary.md'));
     assert.ok(!names.some((n) => n.includes('.tmp-')));
+  });
+});
+
+test('run: create writes <workdir>/.harness/.gitignore with "*" when runDir has no .harness ancestor', async () => {
+  await withDir(async (dir) => {
+    const wd = join(dir, 'work');
+    const s = createRunStore(join(dir, 'run'), clock());
+    await s.create({ ...runInput, workdir: wd });
+    assert.equal(readFileSync(join(wd, '.harness', '.gitignore'), 'utf8').trim(), '*');
+  });
+});
+
+test('run: create writes .gitignore in the nearest .harness ancestor of runDir', async () => {
+  await withDir(async (dir) => {
+    const h = join(dir, '.harness');
+    const s = createRunStore(join(h, 'runs', 'r1'), clock());
+    await s.create({ ...runInput, workdir: join(dir, 'elsewhere') });
+    assert.equal(readFileSync(join(h, '.gitignore'), 'utf8').trim(), '*');
+  });
+});
+
+test('run: create never overwrites an existing .gitignore', async () => {
+  await withDir(async (dir) => {
+    const h = join(dir, '.harness');
+    mkdirSync(h, { recursive: true });
+    writeFileSync(join(h, '.gitignore'), 'custom\n');
+    await createRunStore(join(h, 'runs', 'r1'), clock()).create(runInput);
+    assert.equal(readFileSync(join(h, '.gitignore'), 'utf8'), 'custom\n');
   });
 });

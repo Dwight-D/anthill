@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createEventLog } from '../src/core/store/event-log.ts';
@@ -67,5 +67,14 @@ test('append: concurrent appends all land as intact lines', async () => {
     const evs = await l.read();
     assert.equal(evs.length, 20);
     assert.deepEqual(new Set(evs.map((e) => e.i)).size, 20);
+  });
+});
+
+test('read: skips a truncated line and keeps the rest', async () => {
+  await withLog(async (l, dir) => {
+    await l.append({ type: 'a' });
+    await l.append({ type: 'b' });
+    appendFileSync(join(dir, 'events.jsonl'), '{"type":"c","ts":"2026-12-2');
+    assert.deepEqual((await l.read()).map((e) => e.type), ['a', 'b']);
   });
 });

@@ -12,6 +12,7 @@ import {
   parseFrontmatter,
   readFrontmatter,
   readTextIfExists,
+  splitSections,
   serialized,
   writeFrontmatter,
 } from '../src/core/fsutil.ts';
@@ -172,4 +173,17 @@ test('RunLock.read: undefined when no lock exists', async () => {
   await withDir(async (dir) => {
     assert.equal(await RunLock.read(dir), undefined);
   });
+});
+
+test('splitSections: only known headings start a section; other "## " lines stay in content', () => {
+  const body = '## A\none\n## Other\ntwo\n\n## B\nthree\n';
+  const s = splitSections(body, ['A', 'B']);
+  assert.deepEqual(Object.keys(s).sort(), ['A', 'B']);
+  assert.match(s['A']!, /one\n## Other\ntwo/);
+  assert.match(s['B']!, /three/);
+});
+
+test('splitSections: a line equal to a known heading starts a section', () => {
+  const s = splitSections('## Log\nx\n', ['Log']);
+  assert.match(s['Log']!, /x/);
 });

@@ -76,3 +76,15 @@ test('get and answer on an unknown id throw not found', async () => {
     await assert.rejects(s.answer('E-0099', 'x'), /not found/);
   });
 });
+
+test('round-trip: "## " lines inside question/context stay in the field', async () => {
+  await withStore(async (s) => {
+    const question = 'Which?\n## Heading in question';
+    const context = 'intro\n## Sub heading\nmore';
+    const id = await s.create({ ...e, question, context });
+    const g = await s.get(id);
+    assert.equal(g.question, question);
+    assert.equal(g.context, context);
+    assert.deepEqual(g.options, ['sqlite', 'postgres']);
+  });
+});

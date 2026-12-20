@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { createTaskStore } from '../src/core/store/task-store.ts';
 import { fixedClock } from '../src/core/clock.ts';
 
@@ -189,4 +189,30 @@ test('uncommitted: same closed-at ties break by id', async () => {
     await s.update(a.id, { status: 'done' }, 'x');
     assert.deepEqual((await s.uncommitted()).map((t) => t.id), [a.id, b.id]);
   }, 0);
+});
+
+test('round-trip: "## " lines inside description/acceptance stay in the field', async () => {
+  await withStore(async (s) => {
+    const description = 'intro\n## Sub heading\nmore';
+    const acceptance = '## Not a section\nstill acceptance';
+    const t = await s.create({ ...base, description, acceptance }, 'a');
+    const g = await s.get(t.id);
+    assert.equal(g.description, description);
+    assert.equal(g.acceptance, acceptance);
+    const u = await s.update(t.id, { status: 'in-progress' }, 'a');
+    assert.equal(u.description, description);
+    assert.equal(u.acceptance, acceptance);
+    assert.equal(u.log.length, 2);
+  });
+});
+
+test('path: returns the task file path; unknown id throws task not found', async () => {
+  await withStore(async (s, dir) => {
+    const t = await s.create(base, 'a');
+    const p = await s.path(t.id);
+    assert.ok(existsSync(p));
+    assert.ok(p.split(sep).join('/').endsWith('tasks/T-0001-add-budget-command.md'));
+    assert.ok(p.startsWith(dir));
+    await assert.rejects(s.path('T-0099'), /task not found: T-0099/);
+  });
 });
