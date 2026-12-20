@@ -28,6 +28,15 @@ coding goal to done with an agent whose context is a **hierarchical stack**:
   tool that returns only a distilled result.
 - Every frame has a hard context cap (default 300 000 tokens). The harness
   measures context per model request and enforces the cap.
+- The goal is pinned as a **goal definition** (intent, success criteria,
+  values) at the top. Every push states how the pusher will judge the step
+  and what it does afterwards; every returned step carries an assessment and
+  is judged by the frame that pushed it before its task counts as done.
+
+The operating model this build serves — goal definition and alignment,
+pinned statements, breadcrumbs, checkpoints and their contracts, return and
+judgement — is described in `VISION.md`. This spec builds its first
+milestone.
 
 The harness runs on the user's **Claude subscription login** (`/login` OAuth
 credential found by the Claude Code CLI). It never reads, stores, or passes
@@ -36,6 +45,8 @@ credentials and never uses an API key (§9.6).
 In scope (this build):
 - The provider-neutral core: stack engine, stores, budget guard, harness tools,
   renderers, status.
+- Goal definition (charter), step contracts, breadcrumbs, assessments and the
+  parent's verdict on every returned step (§4.3b, §5, §6.2).
 - The Claude provider (the only module importing `@anthropic-ai/claude-agent-sdk`).
 - A scripted fake provider for deterministic tests.
 - CLI: `run`, `status`, `resume`.
@@ -62,18 +73,20 @@ targets and never walk into it).
   supervisor; owns the goal), `step` (one step pushed by a parent frame),
   `delegate` (a subagent called through the `delegate` tool). A frame has a
   head, an anchor, a status, a model tier, a budget, and on exit a summary.
-- **Head** — the frozen text that defines a frame: for the root, goal and
-  distilled background; for a step, the parent's brief plus the linked task.
+- **Head** — the frozen text that defines a frame: for the root, goal, goal
+  definition and distilled background; for a step, the parent's brief,
+  success criteria and references plus the linked task.
   The head is rendered once at frame creation and stored (`head.md`).
 - **Head turn** — the frame's first model turn: the head as a user message,
-  answered by a short plain-text approach statement with no tool calls. The
-  approach is stored (`approach.md`).
+  answered by the frame's checkpoint contract (approach, success check,
+  after) in plain text with no tool calls. The approach is stored
+  (`approach.md`).
 - **Anchor** — the conversation position at the end of the head turn. Every
   cycle of the frame starts from its anchor, and every child step frame forks
   from it.
 - **Cycle** — one model run of a frame from its anchor: the anchor plus one
   **cycle message** (rendered state: last step result, plan, tasks, notes,
-  budget). A cycle ends when the agent calls a frame-ending tool, or the
+  budget, breadcrumb). A cycle ends when the agent calls a frame-ending tool, or the
   harness stops it.
 - **Stack** — the chain of non-terminal frames from the bottom-most active
   frame up to the root (or the background frame before the root exists),
@@ -101,6 +114,25 @@ targets and never walk into it).
 - **Distillation** — the bounded text a frame returns when it pops (summary,
   outcome, file references), and the bounded background and plan texts. Caps
   are enforced by the tools that accept them (§9.4).
+- **Goal definition (charter)** — the bounded statement the background frame
+  produces from the goal: intent, success criteria, values and judgements,
+  optional baseline and scope (`charter.md`). It is pinned in the root head.
+  A plan file input is an aligned goal definition; its acceptance criteria
+  are the success criteria.
+- **Step contract** — what a frame states when it pushes a step: the
+  child's success `criteria` (rendered in the child head) and its own `then`
+  (what it does after the step returns: push a further step or complete).
+- **Breadcrumb** — a frame's current next-step note (`FrameRecord.next`),
+  rendered in the "Next" section of its cycle messages. A push sets the
+  child's breadcrumb from `next` and the pusher's from `then`. Heads are
+  durable; breadcrumbs are replaced on every push and never enter a head or
+  prefix.
+- **Assessment** — a frame's statement, at `complete_step`, of each success
+  criterion it was given (the root: each criterion of the goal definition)
+  as met or not met, with evidence.
+- **Verdict** — the parent's judgement of a popped step against the criteria
+  it set (`judge_step`: `accept`, `rework`, `reject`). A linked task becomes
+  `done`, and is committed, only on `accept`.
 - **Tier** — a provider-neutral model size: `small`, `medium`, `large`. The
   Claude provider maps them to `haiku`, `sonnet`, `opus` (R§8 table).
 
@@ -489,6 +521,54 @@ export interface EventLog {
 }
 ```
 
+### 4.3b Contract and verdict state (W3 additions, built in W5)
+
+These additions extend the §4.3 store types. They live in `run-store.ts` and
+`frame-store.ts` and are built in wave W5 (§14).
+
+```ts
+// RunStore text files: the name union also includes 'charter.md'
+type RunTextFile = 'goal.md' | 'input.md' | 'background.md' | 'charter.md' | 'plan.md' | 'report.md';
+
+// RunRecord: additional field
+  /** Breadcrumb from the background frame's complete_step; becomes the root frame's `next`. */
+  rootNext?: string;
+
+export interface StepContract {
+  criteria: string;   // how the pusher will judge the step's outcome
+  then: string;       // what the pusher does after the step returns
+}
+export type Verdict = 'accept' | 'rework' | 'reject';
+
+// FrameRecord: additional fields
+  /** Step frames: the contract their parent set at push. */
+  contract?: StepContract;
+  /** Current breadcrumb, rendered in the next cycle message's "Next" section. */
+  next?: string;
+  /** Set on a parent at a step child's pop; cleared by judge_step. While set, push_step
+   *  and complete_step return an error (verdict gate, §5.4 B). */
+  awaitingVerdict?: string;           // child frame id
+  /** Set on a step frame by its parent's judge_step. */
+  verdict?: { kind: Verdict; reason: string };
+  /** The frame's own assessment from complete_step. */
+  assessment?: string;
+
+export interface Charter {
+  intent: string; criteria: string[]; values: string[]; baseline?: string; scope?: string;
+}
+
+/** FrameIntent with the contract fields: the push and complete members carry these fields. */
+export type FrameIntent =
+  | { kind: 'push'; brief: string; task?: string; criteria: string; next: string; then: string; refs: string[] }
+  | { kind: 'complete'; outcome: 'done' | 'partial' | 'blocked'; summary: string; files: string[];
+      assessment?: string; charter?: Charter; next?: string }
+  | { kind: 'fail'; reason: string }
+  | { kind: 'escalate'; escalation: string };
+```
+
+All fields are optional on records, so frame and run files written without
+them load unchanged.
+
 ### 4.3a Git — `src/core/git.ts`
 
 Deterministic wrapper over the `git` executable (`child_process.execFile`,
@@ -577,22 +657,33 @@ records, so a killed process resumes from the last transition (§10).
 1. Create frame `background` (depth 0, tier `config.models.background`, no
    parent), head = `renderBackgroundHead(goal)`: the goal, the workdir path,
    the run directory path, and the instruction: survey what the goal needs
-   (read the input file, explore the code), record details as notes, and
-   finish with `complete_step` whose summary is the **distilled background**
-   (≤ `distill.backgroundMaxTokens`): what exists, constraints, priorities,
-   file references.
+   (read the input file, explore the code), record details as notes, define
+   the goal, and finish with `complete_step` carrying the **distilled
+   background** as `summary` (≤ `distill.backgroundMaxTokens`: what exists,
+   constraints, priorities, file references), the **goal definition** as
+   `charter` (intent, observable success criteria, values and judgements,
+   optional baseline and scope), and the root's first breadcrumb as `next`.
+   Defining the goal: when the input is a plan, its deliverables, acceptance
+   criteria and stated priorities are the definition, restated in the
+   charter. Otherwise derive it from the goal text and the project's guidance
+   (README, docs, conventions). When no observable criteria can be derived,
+   `escalate` with a proposed definition as `context` and alternatives as
+   `options`; otherwise proceed without asking.
 2. Execute it as a frame (§5.4). It may push steps and delegate.
 3. On pop with outcome `done` or `partial`: write its summary to
-   `background.md`; `phase: main`; continue at §5.3. On any other outcome:
-   run `failed` with the frame's summary.
+   `background.md`, `renderCharter(charter)` to `charter.md` (event
+   `charter`), and `next` to `run.json.rootNext`; `phase: main`; continue at
+   §5.3. On any other outcome: run `failed` with the frame's summary.
 
 ### 5.3 Root frame
 
-1. Create frame `root` (depth 0, tier `config.models.frame`), head =
-   `renderRootHead(goal.md, background.md)`.
+1. Create frame `root` (depth 0, tier `config.models.frame`, `next` =
+   `run.json.rootNext`), head = `renderRootHead(goal.md, charter.md,
+   background.md)`.
 2. Execute it as a frame (§5.4). On root pop:
-   - `complete_step` outcome `done` → run `done`; write `report.md`
-     (§7.8); `phase: finished`.
+   - `complete_step` outcome `done` → run `done`; write `report.md` (§7.8),
+     including the root's assessment against the goal definition;
+     `phase: finished`.
    - `fail_step`, or outcome `partial`/`blocked`, or `overflow`/`exhausted`
      beyond retry limits → run `failed`; write `report.md`.
 
@@ -604,8 +695,8 @@ Let F be the bottom frame of the stack.
 1. Request: `continuation` = the parent's anchor continuation (none for
    background/root); `prefix` = `renderPrefix(F)` folded per rule 4.1.2 (used
    when no continuation); `append` = `head(F) + HEAD_TURN_SUFFIX`, where
-   `HEAD_TURN_SUFFIX` asks for "your approach for this frame in at most 5
-   lines; do not call tools in this reply"; `maxTurns: 1`.
+   `HEAD_TURN_SUFFIX` (§6.4) asks for the frame's checkpoint contract with
+   no tool calls; `maxTurns: 1`.
 2. Result `end_turn` → store the last assistant text as `approach.md`; anchor
    = `{continuation: result.continuation, version: n+1, contextTokens:
    result.maxContextTokens}`; F `running`; F.pending = `{kind:'first'}`.
@@ -623,8 +714,8 @@ Let F be the bottom frame of the stack.
 
 | Result / intent | Transition |
 |---|---|
-| `end_frame` + intent `push` | Create child C: kind `step`, depth F.depth+1, tier `config.models.frame`, task = intent.task, head = `renderStepHead(brief, task)`. Linked task → `in-progress`, `frame: C`. F → `waiting`; push C on the stack. Event `push`. |
-| `end_frame` + intent `complete` | F's summary = intent.summary; outcome = intent.outcome; files = intent.files. Linked task: `done` → status `done`, Evidence += summary, then the commit step (§5.9) with the summary's first line; `partial` → stays `in-progress`, Log += "partial: <first line>"; `blocked` → status `blocked`, Log += summary first line. Pop F (§5.5). |
+| `end_frame` + intent `push` | Create child C: kind `step`, depth F.depth+1, tier `config.models.frame`, task = intent.task, `contract = {criteria, then}`, `next = intent.next`, head = `renderStepHead(brief, criteria, refs, task)`. F.next = intent.then. Linked task → `in-progress`, `frame: C`. F → `waiting`; push C on the stack. Event `push`. |
+| `end_frame` + intent `complete` | F's summary = intent.summary; outcome = intent.outcome; files = intent.files; assessment = intent.assessment. Linked task: `done` → stays `in-progress`, Evidence += summary, Log += "completed by <F.id>; awaiting verdict"; `partial` → stays `in-progress`, Log += "partial: <first line>"; `blocked` → status `blocked`, Log += summary first line. Pop F (§5.5). |
 | `end_frame` + intent `fail` | summary = "failed: " + reason; outcome `failed`; linked task → `blocked`, Log += reason. Pop F. |
 | `end_frame` + intent `escalate` | F → `escalated`; run → `escalated`; event `escalation`; release lock; exit 3. |
 | `interrupted` after budget `hard` | outcome `overflow`; summary = `renderAutoSummary(F, result)`. If F is the root or background frame: `consecutiveOverflows += 1`; when ≤ `limits.maxConsecutiveOverflows`, F.pending = `overflow_retry` and run another cycle; else pop with outcome `overflow`. Other frames pop with outcome `overflow`. |
@@ -634,9 +725,17 @@ Let F be the bottom frame of the stack.
 
 A successful `end_frame` resets `consecutiveOverflows` and `nudges` to 0.
 
+Verdict gate. While F.awaitingVerdict is set, `push_step` and
+`complete_step` return `isError` "judge step <child> first (judge_step)";
+`fail_step` and `escalate` are allowed. The gate survives overflow retries,
+nudges and resume (it is stored in `frame.json`). Every popped step frame is
+judged, whatever its outcome; delegate results are not (they return inside
+the calling cycle, §5.7).
+
 After every cycle, whatever its result, the engine runs the commit step
 (§5.9) for any task that reached `done` during the cycle through
-`task_update` (no agent is running while it commits).
+`judge_step` (`accept`) or `task_update` (no agent is running while it
+commits).
 
 ### 5.5 Pop
 
@@ -645,14 +744,17 @@ After every cycle, whatever its result, the engine runs the commit step
    maxContextTokens, requests, cycles}`.
 2. Remove F from the stack. If the stack is empty, F was the background or
    root frame: continue at §5.2 step 3 or §5.3 step 2.
-3. Parent P: status `running`; P.pending = `{kind:'pop', child: F.id}`.
-   Continue at §5.4 B with P. P's next cycle starts from P's anchor.
+3. Parent P: status `running`; P.pending = `{kind:'pop', child: F.id}`;
+   when F is a step frame, P.awaitingVerdict = F.id. Continue at §5.4 B
+   with P. P's next cycle starts from P's anchor.
 
 **What the parent retains after a pop.** Exactly: the conversation up to P's
 anchor (the system prompt, P's ancestors' heads and approaches, P's head, P's
 approach), followed by one new user message, the cycle message, whose
-"Last step result" section holds F's id, task id, outcome, summary
-(≤ `distill.summaryMaxTokens`), and file list. Nothing else from F, and
+"Last step result" section holds F's id, task id, outcome, the first line of
+F's brief and the criteria P set at push, F's summary
+(≤ `distill.summaryMaxTokens`), F's assessment, and file list, and whose
+"Next" section holds P's own breadcrumb (the `then` P gave at push). Nothing else from F, and
 nothing from P's previous cycle (its tool calls, reads, or reasoning), is in
 P's context. Durable facts from that cycle are in tasks, notes and the plan,
 which the cycle message renders.
@@ -690,12 +792,14 @@ Delegate frames cannot delegate or push.
 ### 5.8 Lifecycle in one picture
 
 ```
-intake → [background frame: head turn → cycles (push/pop children) → complete] → background.md
+intake → [background frame: head turn → cycles (push/pop children) → complete(summary, charter, next)]
+       → background.md, charter.md
        → [root frame: head turn → cycle 1 (no tasks: push planning step)
             → step frame (plan): head turn → cycle: task_create×N, plan_write, complete → pop
-          → cycle 2 (plan + tasks rendered): push step for T-0001
-            → step frame: head turn → cycles (edits, delegate, maybe push sub-steps) → complete → pop
-          → cycle 3 (re-assess with T-0001 result) … → complete_step(done)] → report.md
+          → cycle 2 (plan + tasks rendered): judge_step(plan step) → push step for T-0001
+            → step frame: head turn → cycles (edits, delegate, maybe push sub-steps) → complete(assessment) → pop
+          → cycle 3: judge_step(accept → T-0001 done; commit at cycle end) → push next step
+          … → complete_step(done, assessment against the charter)] → report.md
 ```
 
 ### 5.9 Commit per completed task
@@ -703,13 +807,13 @@ intake → [background frame: head turn → cycles (push/pop children) → compl
 When a task reaches `done`, the harness — deterministic engine code, never
 the agent — commits the workdir changes on the current branch:
 
-1. Trigger points: the pop of a frame whose `complete_step` outcome `done`
-   closed its linked task (after the task update), and the end of every cycle
-   for tasks returned by `TaskStore.uncommitted()` (tasks set `done` with
-   `task_update`). Commits run only between model runs.
-2. Message: subject `<T-id>: <title>`; body = the first line of the step
-   summary (complete_step path), else the first line of the `evidence` text
-   given to `task_update`, else the task's `summary`.
+1. Trigger point: the end of every cycle, for tasks returned by
+   `TaskStore.uncommitted()`. A task reaches `done` either through the
+   parent's `judge_step` verdict `accept` on the step that worked it, or
+   through `task_update`. Commits run only between model runs.
+2. Message: subject `<T-id>: <title>`; body = the first line of the
+   accepted step's summary (judge_step path), else the first line of the
+   `evidence` text given to `task_update`, else the task's `summary`.
 3. `git.commitAll(message, ['.harness', <runsDir if inside workdir>])`.
 4. Sha returned: task `commit: <sha>`, Evidence += `commit <sha>`, Log +=
    `<ts> committed <short sha> by harness`; event `commit {task, sha}`.
@@ -742,10 +846,11 @@ semantics differ.
 
 | Tool | Args | Ends frame | Effect |
 |---|---|---|---|
-| `push_step` | `brief: string` (≤ `distill.briefMaxTokens`), `task?: string` | yes | Records intent `push`. Errors: depth would exceed `limits.maxDepth`; task unknown or `done`; brief over cap; caller is a delegate. |
-| `complete_step` | `outcome: 'done'\|'partial'\|'blocked'`, `summary: string` (≤ `summaryMaxTokens`; background frame: ≤ `backgroundMaxTokens`), `files?: string[]` | yes | Records intent `complete`. Root frame: only `outcome: 'done'` accepted (others error: "use fail_step"). |
+| `push_step` | `brief: string` (≤ `distill.briefMaxTokens`), `criteria: string` (≤ `briefMaxTokens`; how you will judge the step's outcome), `next: string` (≤ `BREADCRUMB_MAX_TOKENS`; the child's first moves), `then: string` (≤ `BREADCRUMB_MAX_TOKENS`; what you do after it returns: push a further step, or complete), `task?: string`, `refs?: string[]` (paths of notes, tasks, reports the child should read) | yes | Records intent `push`. Errors: verdict gate (§5.4 B); depth would exceed `limits.maxDepth`; task unknown or `done`; a text over its cap; a ref that does not exist; caller is a delegate. |
+| `complete_step` | `outcome: 'done'\|'partial'\|'blocked'`, `summary: string` (≤ `summaryMaxTokens`; background frame: ≤ `backgroundMaxTokens`), `files?: string[]`, `assessment?: string` (≤ `summaryMaxTokens`; each success criterion met / not met, with evidence), `charter?: {intent: string, criteria: string[], values: string[], baseline?: string, scope?: string}` (rendered ≤ `planMaxTokens`), `next?: string` (≤ `BREADCRUMB_MAX_TOKENS`) | yes | Records intent `complete`. Errors: verdict gate; root or step frame without `assessment`; background frame without `charter` (with at least one criterion) or without `next`; `charter` or `next` from a non-background frame. Root frame: only `outcome: 'done'` accepted (others error: "use fail_step"). |
 | `fail_step` | `reason: string` (≤ `summaryMaxTokens`) | yes | Records intent `fail`. |
 | `escalate` | `question: string`, `context: string`, `options?: string[]` | yes | Creates `E-NNNN`, records intent `escalate`. |
+| `judge_step` | `child: string`, `verdict: 'accept'\|'rework'\|'reject'`, `reason: string` (≤ `summaryMaxTokens`; judged against the criteria you set) | no | Only for the caller's `awaitingVerdict` child (else error). Sets child.verdict, clears awaitingVerdict. Linked task: `accept` + child outcome `done` → status `done` (committed at cycle end, §5.9); `accept` + other outcome → status unchanged, Log += "accepted <outcome>: <reason first line>"; `rework` → `in-progress`, Log += "rework: <reason first line>"; `reject` → `blocked`, Log += "rejected: <reason first line>". Event `judge`. Returns the task's new one-line status (or "recorded" when no task). |
 | `task_create` | `title`, `summary`, `description`, `acceptance`, `priority?`, `order?`, `parent?` | no | Creates `T-NNNN`; returns id and path. |
 | `task_update` | `id`, `status?`, `title?`, `summary?`, `priority?`, `order?`, `acceptance?`, `evidence?` (appended), `log?` (appended) | no | Updates; returns the new one-line status. |
 | `task_list` | `status?: TaskStatus[]`, `parent?` | no | Table `id | status | priority | order | title`, ≤ 100 rows, then "+N more". |
@@ -756,7 +861,8 @@ semantics differ.
 
 Every handler records `{frame, tool, ok}` in the event log; frame-ending
 handlers write the intent through `FrameStore.setIntent` and return
-`{content: 'recorded'}`.
+`{content: 'recorded'}`. `BREADCRUMB_MAX_TOKENS = 400` is a constant in
+`core/tools/frame-tools.ts`.
 
 Claude aliases (safety net, R§8b): `TodoWrite → mcp__harness__task_create`,
 `Agent → mcp__harness__delegate`. A stray call reaches our handler and fails
@@ -785,8 +891,8 @@ transcript events: events.jsonl frame=<C.id>
 
 `FRAME_SYSTEM` (one string for all non-delegate frames; contains no run-
 specific text so it is byte-identical across runs) states:
-- You run inside a context-stack harness. Your context is a stack: the goal
-  and background at the top, then the brief of each step down to yours.
+- You run inside a context-stack harness. Your context is a stack: the goal,
+  its definition and background at the top, then the brief of each step down to yours.
   When you push a step, your current work is discarded from context; when the
   step pops you resume from your frame's head with a status message. Record
   anything you need later in tasks, notes or the plan before pushing.
@@ -800,9 +906,27 @@ specific text so it is byte-identical across runs) states:
 - Never commit, push, or change git branches; the harness commits each
   completed task itself.
 - Escalate only when the goal cannot proceed without a user decision.
+- Each frame is a checkpoint. When your work narrows to a subgoal, push it
+  with a self-contained brief, the criteria you will judge it by, the
+  child's first moves (`next`), and what you will do after it returns
+  (`then`). Reference the notes, tasks and reports it needs with `refs`.
+- When a step returns, judge it against the criteria you set (`judge_step`)
+  before you push or complete. Accept only what meets them; send back
+  (`rework`) what is close; reject what is wrong. Then fold the result into
+  tasks and the plan, and follow your breadcrumb: push the next step, or
+  complete.
+- Complete with an assessment: each criterion of your head (the root: each
+  criterion of the goal definition, compared with its baseline) met or not,
+  with evidence.
 
 `DELEGATE_SYSTEM`: you are a subagent with a small context; do exactly the
 brief; write long outputs to files; finish with `report`.
+
+`HEAD_TURN_SUFFIX`: "State your checkpoint contract for this frame in at
+most 8 lines, under three labels. Approach: how you will proceed. Success
+check: how you will tell the work succeeded, against the criteria above.
+After: what you do once it is done or fails (push a further step, or
+complete and return). Do not call tools in this reply."
 
 `WRAP_UP` (soft threshold steer, §8): "Context budget: <ctx> of <cap> tokens
 used. Stop starting new work. Record results (task_update, note), then end
@@ -818,7 +942,7 @@ containing `*` so the directory never shows up in the workdir's git status.
 
 ```
 <run-id>/
-  run.json  run.lock  goal.md  input.md?  background.md?  plan.md?  report.md?
+  run.json  run.lock  goal.md  input.md?  background.md?  charter.md?  plan.md?  report.md?
   events.jsonl
   frames/F-0001/{frame.json, head.md, approach.md, summary.md}
   tasks/T-0001-<slug>.md
@@ -903,7 +1027,9 @@ One JSON object per line, `{ts, type, frame?, ...}`. Types and fields:
 | `budget_soft` / `budget_hard` | `contextTokens`, `threshold` |
 | `cap_exceeded` | `contextTokens`, `cap` |
 | `cycle_end` | `reason`, `intent`, `maxContextTokens`, `requests` |
-| `push` | `child`, `task` |
+| `push` | `child`, `task`, `refs` |
+| `judge` | `child`, `task`, `verdict` |
+| `charter` | `criteria` (count), `chars` |
 | `pop` | `outcome`, `maxContextTokens`, `requests`, `cycles` |
 | `delegate` | `child`, `tier`, `outcome` |
 | `continuation_fallback` | `anchorVersion`, `error` |
@@ -917,9 +1043,11 @@ One JSON object per line, `{ts, type, frame?, ...}`. Types and fields:
 | `run_end` | `status`, `maxContextTokens` (max over all frames), `capViolations` |
 
 ### 7.8 `report.md`
-Rendered by `status.ts` at run end: outcome and summary, task table, frame
-table (id, kind, tier, task, outcome, max context, requests), totals per tier
-(requests, input/cache/output tokens), cap and violations.
+Rendered by `status.ts` at run end: outcome and summary, the goal
+definition (`charter.md`) and the root's assessment against it, task table,
+frame table (id, kind, tier, task, outcome, verdict, max context,
+requests), totals per tier (requests, input/cache/output tokens), cap and
+violations.
 
 ### 7.9 Render formats (`core/engine/render.ts`)
 
@@ -927,10 +1055,27 @@ All renderers are pure functions of store content; same files → same bytes.
 Lists are sorted (tasks by `order` then id; notes by path). No timestamps
 appear in heads or prefixes.
 
+`renderCharter(charter)` (the text of `charter.md`):
+```
+## Intent
+<intent>
+## Success criteria
+- <criterion>          (one per line, in given order)
+## Values and judgements
+- <value>
+## Baseline              (omitted when unset)
+<baseline>
+## Scope                 (omitted when unset)
+<scope>
+```
+
 `renderRootHead`:
 ```
 # Goal
 <goal.md>
+
+# Goal definition (pinned)
+<charter.md>
 
 # Background (distilled)
 <background.md>
@@ -940,10 +1085,16 @@ Run directory: <runDir>  Workdir: <workdir>
 Frame: <id> (root, depth 0). Context cap per frame: <cap> tokens.
 ```
 
-`renderStepHead(brief, task)`:
+`renderStepHead(brief, criteria, refs, task)`:
 ```
 # Step <frame id> (depth <d>), pushed by <parent id>
 <brief>
+
+## Success criteria (set by <parent id>)
+<criteria>
+
+## References             (section omitted when no refs)
+- <ref>
 
 ## Task <T-id>: <title>          (section omitted when no task)
 File: <path>
@@ -965,6 +1116,8 @@ down to F:
 ## Frame <F.id> (<kind>, depth <d>) — current
 <head(F)>
 ```
+A prefix holds heads (pins) and approaches (contracts) only; breadcrumbs
+never enter it.
 
 `renderCycle(F)` — the message appended at the anchor each cycle:
 ```
@@ -972,11 +1125,13 @@ down to F:
 ## Last step result
 <one of:
   "None (first cycle)."
-  "Step <C.id> (task <T-id|none>) outcome: <outcome>; max context <tokens>.\n<summary>\nFiles: <files|none>"
+  "Step <C.id> (task <T-id|none>) outcome: <outcome>; max context <tokens>.\nYou pushed it to: <first line of C's brief>\nCriteria you set:\n<C.contract.criteria>\nIts report:\n<summary>\nIts assessment:\n<C.assessment | none (stopped by the harness)>\nFiles: <files|none>"
   "Your last cycle ended without push_step, complete_step, fail_step or escalate. End this cycle with one of them."
   "User answer to <E-id> (<question first line>):\n<answer>"
   "The run was resumed after an interruption. Check task status before continuing."
   "Your last cycle hit the context limit and was stopped. Auto-summary:\n<auto-summary>\nDo less per cycle: delegate reading, push smaller steps.">
+## Awaiting your judgement      (only while F.awaitingVerdict is set and pending is not pop)
+Step <C.id> returned and is not judged. Call judge_step before push_step or complete_step.
 ## Plan
 <plan.md, or "No plan yet.">
 ## Tasks
@@ -989,6 +1144,8 @@ Counts: new <a>, in-progress <b>, blocked <c>, done <d>, discarded <e>
 ## Budget
 Anchor context <anchor.contextTokens> tokens; soft <soft>; hard <hard>; cap <cap>.
 ## Next
+<"Your breadcrumb: " + F.next, when set>
+<"Judge <C.id> first (judge_step).", while F.awaitingVerdict is set>
 End this cycle with push_step, complete_step, fail_step or escalate.
 ```
 For the root's first cycle with no tasks, "Next" adds: "No tasks exist. Push
@@ -1003,8 +1160,9 @@ Files written or edited: <result.filesTouched | none>
 Last assistant text: <last 800 chars of result.lastText>
 ```
 
-Cycle-message size is bounded by the caps: plan ≤ 3k, summary ≤ 1.5k, task
-table ≤ 40 rows, notes ≤ 30 lines (≈ 8k tokens worst case).
+Cycle-message size is bounded by the caps: plan ≤ 3k, summary ≤ 1.5k,
+assessment ≤ 1.5k, criteria ≤ 3k, breadcrumb ≤ 0.4k, task table ≤ 40 rows,
+notes ≤ 30 lines (≈ 13k tokens worst case).
 
 ---
 
@@ -1226,6 +1384,7 @@ anthill-harness resume [<run-id>] [--workdir <dir>] [--answer <text>]
   frames: 14 (done 12, overflow 0, failed 0); delegates 5
   context: cap 300 000; max frame context 142 118 (F-0006); cap violations 0
   usage by tier: large 61 req, medium 9 req, small 22 req
+  verdicts: accept 5, rework 1, reject 0; awaiting F-0012
   open escalation: E-0001 <question first line>
   recent events: (last <n>, default 5)
   ```
@@ -1307,6 +1466,13 @@ runs the same with a lower cap to exercise soft/hard handling.
 6. Stack use: the root frame popped at least 3 step frames; at least one
    `delegate` event on a tier other than the frame tier.
 7. `anthill-harness status <run-id>` exits 0 and reports `status done`.
+8. Goal definition: `charter.md` exists with at least one success
+   criterion; `report.md` contains the root's assessment.
+9. Judgement: every popped step frame has a verdict (`judge` events equal
+   step pops), and every `done` task's working step was accepted.
+
+A task reaches `done` once, on its accepting verdict, so check 3 holds
+through rework: reworked changes land in that one commit.
 
 ---
 
@@ -1323,17 +1489,17 @@ merged; "Gate" = `npm run typecheck && npm test` green in `anthill-harness/`.
 | W2 FS + task/note stores + git | W1 | `core/fsutil.ts`, `core/git.ts`, `core/store/task-store.ts`, `core/store/note-store.ts` | `test/fsutil.test.ts` (atomic write, frontmatter round-trip, lock + stale lock), `test/git.test.ts` (temp repo: not-a-repo error, commit returns sha, nothing-staged returns undefined, `.harness/` excluded, hook rejection throws), `test/task-store.test.ts` (create/update/list, Log lines, slug fixity, ordering, `commit` field, `uncommitted()`), `test/note-store.test.ts` | tested |
 | W3 Run/frame/escalation stores + event log | W2 | `core/store/run-store.ts`, `frame-store.ts`, `escalation-store.ts`, `event-log.ts` | `test/run-frame-store.test.ts`, `test/escalation-store.test.ts`, `test/event-log.test.ts` | tested |
 | W4 Config | W1 | `src/config.ts` | `test/config.test.ts` (defaults, layering, unknown key, headroom rule §8) | tested |
-| W5 Render + budget + spill | W3, W4 | `core/engine/render.ts`, `budget.ts`, `spill.ts`, `prompts.ts` | `test/render.test.ts` (byte-identical re-render; section bounds; cycle variants for every PendingInput), `test/budget.test.ts` (thresholds fire once, overCap, ratios), `test/spill.test.ts` | tested |
+| W5 Render + budget + spill; W3 additions | W3, W4 | `core/engine/render.ts`, `budget.ts`, `spill.ts`, `prompts.ts`; **W3 additions** (§4.3b) in `core/store/run-store.ts` (`charter.md`, `RunRecord.rootNext`) and `core/store/frame-store.ts` (`StepContract`, `Verdict`, `Charter`, FrameRecord `contract`/`next`/`awaitingVerdict`/`verdict`/`assessment`, the §4.3b `FrameIntent`) | `test/render.test.ts` (byte-identical re-render; section bounds; cycle variants for every PendingInput; charter render; step head with criteria and refs; pop variant with criteria and assessment; breadcrumb in "Next"; awaiting-judgement section; prefix contains no breadcrumb), `test/budget.test.ts` (thresholds fire once, overCap, ratios), `test/spill.test.ts`, `test/store-additions.test.ts` (`charter.md` round-trip; the §4.3b fields persist; records without them load) | tested |
 | W6 Fake provider | W1 | `providers/fake/fake-provider.ts`, `script.ts` | `test/fake-provider.test.ts` (continuation semantics: a fork from an anchor never sees later turns; rejection; endFrame; interrupt; steer; usage) | tested |
-| W7 Harness tools | W5 | `core/tools/frame-tools.ts`, `task-tools.ts`, `note-tools.ts`, `plan-tools.ts`, `report-tool.ts`, `toolsets.ts` | `test/tools.test.ts` (each handler against real stores in a temp dir: caps, kind checks, intents, double-end error) | tested |
+| W7 Harness tools | W5 | `core/tools/frame-tools.ts` (incl. `judge_step`), `task-tools.ts`, `note-tools.ts`, `plan-tools.ts`, `report-tool.ts`, `toolsets.ts` | `test/tools.test.ts` (each handler against real stores in a temp dir: caps, kind checks, intents, double-end error; push requires criteria/next/then and existing refs; complete requires assessment (root, step) and charter + next (background); judge_step task transitions per verdict and outcome, wrong-child error; verdict gate on push/complete, not on fail/escalate) | tested |
 | W8 Frame runner | W6, W7 | `core/engine/frame-runner.ts` | `test/frame-runner.test.ts` (with fake: usage → log, soft steer, soft fallback footer when no steer, hard interrupt → interrupted, outputGuard applied, filesTouched) | tested |
-| W9 Stack engine | W8 | `core/engine/stack-engine.ts` | `test/stack-engine.test.ts` (fake scripts: full lifecycle background → plan → 3 steps → done; rewind retains exactly anchor + cycle message; overflow auto-summary + retry; nudge; escalate + resume --answer; kill + resume; continuation rejected → re-anchor; maxDepth; anchor-too-large push refusal; commit step in a temp git repo: one commit per done task via complete_step and via task_update, skip when nothing changed, commit failure logged and retried, not-a-repo startup error) | tested |
+| W9 Stack engine | W8 | `core/engine/stack-engine.ts` | `test/stack-engine.test.ts` (fake scripts: full lifecycle background → plan → 3 steps → done; rewind retains exactly anchor + cycle message; overflow auto-summary + retry; nudge; escalate + resume --answer; kill + resume; continuation rejected → re-anchor; maxDepth; anchor-too-large push refusal; background charter → `charter.md` and root head, `rootNext` → root breadcrumb; child gets `next`, parent gets `then` after the pop; verdict gate survives overflow retry and resume; commit step in a temp git repo: one commit per task on `accept` at cycle end and via task_update, rework → no commit then one commit on the later accept, skip when nothing changed, commit failure logged and retried, not-a-repo startup error) | tested |
 | W10 Delegate tool | W9 | `core/tools/delegate-tool.ts` (+ toolset wiring) | `test/delegate.test.ts` (fake: distilled result only, own cap/overflow, nudge then fail, no nested delegate) | tested |
-| W11 Status, app, CLI | W10 | `core/engine/status.ts`, `src/app.ts`, `src/cli.ts`, `providers/index.ts` | `test/status.test.ts` (fixture run dir → text and JSON), `test/cli.test.ts` (arg parsing, exit codes, `run` end-to-end via `buildHarness` with the fake provider) | tested |
+| W11 Status, app, CLI | W10 | `core/engine/status.ts`, `src/app.ts`, `src/cli.ts`, `providers/index.ts` | `test/status.test.ts` (fixture run dir → text and JSON, verdict line, `report.md` with goal definition, root assessment and verdict column), `test/cli.test.ts` (arg parsing, exit codes, `run` end-to-end via `buildHarness` with the fake provider) | tested |
 | W12 Claude adapter, pure parts | W1 | `providers/claude/options.ts`, `mcp-tools.ts`, `events.ts`, `hooks.ts`, `integrity.ts`, `extensions.ts` | `test/claude-pure.test.ts` (options snapshot incl. env scrub; event mapping from recorded SDK message fixtures incl. dedupe and subagent exclusion; init check accept/reject; hook outputs). No model calls. | tested |
 | W13 Claude adapter, runtime | W11, W12 | `providers/claude/claude-provider.ts`, `input-queue.ts`, `continuation.ts` | `test/claude-queue.test.ts` (input queue, refusal detection on fixture results) + W14 live test. Check: the SDK's `tool()` accepts an `alwaysLoad` extra (d.ts:11641, not covered by the research); confirm from `system/init.tools` and the first request that all `mcp__harness__*` tools load up front (not deferred by tool search), and pass `alwaysLoad: true` if they would otherwise be deferred, since deferral changes the tool prefix the cache depends on | tested |
 | W14 Live smoke test | W13 | `test/live/smoke.live.test.ts`, `scripts/test-live.ts` | itself, in a temp git repo, `HARNESS_LIVE=1`, all tiers → `haiku`, cap 60 000: integrity checks pass; head turn + 2 steps + delegate; first request after a rewind has `cacheRead > 0`; a secret word placed in step 1's brief is absent from step 2's answer (EXP-3 replay); `maxContextTokens ≤ cap` | tested (live) |
-| W15 Demo | W14 | `demo/fixture/**`, `demo/PLAN.md`, `demo/run-demo.ts`, README usage section | the demo checks of §13 are its acceptance; fixture tests green on the unmodified fixture | trivial (fixture/doc) + run |
+| W15 Demo | W14 | `demo/fixture/**`, `demo/PLAN.md`, `demo/run-demo.ts`, README usage section | the demo checks of §13 (1-9) are its acceptance; fixture tests green on the unmodified fixture | trivial (fixture/doc) + run |
 
 W4, W6 and W12 depend only on W1 and can run in parallel with W2–W3.
 
@@ -1389,3 +1555,28 @@ Decided by the user, 2026-12-20.
   cap 100 000.
 - **Tier names.** The model sees `small`/`medium`/`large` in the `delegate`
   schema.
+
+Decided by the user, 2026-12-21.
+
+- **Operating model.** `VISION.md` describes the operating model; this
+  build implements its first milestone.
+- **Goal definition.** The background frame produces a charter (intent,
+  criteria, values, baseline, scope) pinned in the root head. A plan file is
+  an aligned definition, and its acceptance criteria are restated in the
+  charter. For a text goal the agent escalates only when no observable
+  criteria can be derived; otherwise it proceeds on its own charter.
+- **Judgement.** A parent judges every popped step (`judge_step`), whatever
+  its outcome. A task is `done`, and committed, only on `accept`.
+
+### Later milestones
+
+1. **Checkpoint restore.** `resume --from <frame>` abandons the frames below
+   that frame and resumes at its anchor (the checkpoint), with a defined
+   workdir policy (reset to the checkpoint's commit, or keep changes).
+2. **Alignment gate.** `run --confirm-goal` escalates the charter for the
+   user's confirmation before the root frame starts.
+3. **Pin in place.** A `repin` tool amends the current frame's head and
+   re-anchors through the §5.6 re-anchor path.
+4. **Workflow profiles.** Background head, prompts and toolset per workflow
+   (open goal, plan execution, defect, research), selected by config.
+5. **Dedicated caps.** Config keys for charter and breadcrumb sizes.

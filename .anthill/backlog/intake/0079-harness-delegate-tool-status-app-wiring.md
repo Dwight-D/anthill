@@ -19,7 +19,7 @@ Part of ANT-74 (context-stack agent harness, TypeScript, `anthill-harness/`). Th
 Gates: `npm run typecheck` and `npm test` in `anthill-harness/` (see .anthill/task-loop/bindings.md).
 
 ## Acceptance
-- Every implementation file HARNESS_SPEC.md §14 lists for waves W10, W11 exists and follows the spec's interfaces and module import rules (§3, §4).
+- [controller] Every implementation file HARNESS_SPEC.md §14 lists for waves W10, W11 exists and follows the spec's interfaces and module import rules (§3, §4).
 - Every test §14 lists for waves W10, W11 exists and passes under `npm test` in `anthill-harness/`; `npm run typecheck` exits 0.
 - `run` end-to-end with the fake provider completes and `status` reports done.
 
