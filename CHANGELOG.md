@@ -7,6 +7,8 @@ Earlier history: `anthill-cli/CHANGELOG.md` (CLI through 0.8.0),
 
 ## Unreleased
 
+## 0.16.1 — 2026-12-21
+
 - The CLI strips a leading UTF-8 BOM from every user-input file it reads (`--plan-file`, `--acceptance-file`, `--description-file`, `--evidence-file`), so BOM-prefixed acceptance files keep all lines (ANT-71).
 - task-loop: a tested run blocks with `write-tests: the test-writer wrote no test for this item` when the first test-writer's `files` names only the implementer's `brokenTests` (or nothing), so no item reaches the runner without its own tests. When the implementer reported broken test files, the first test-writer's prompt states that their compile repair is in addition to writing the item's tests; a repair after a fix round stays repair-only (ANT-84).
 
