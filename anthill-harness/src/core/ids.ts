@@ -16,9 +16,14 @@ export class Sequence {
     return this.n;
   }
 
-  next(): string {
+  /** Advance the counter and return the raw number issued. */
+  nextNumber(): number {
     this.n += 1;
-    return formatId(this.prefix, this.n);
+    return this.n;
+  }
+
+  next(): string {
+    return formatId(this.prefix, this.nextNumber());
   }
 }
 

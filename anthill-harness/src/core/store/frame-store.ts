@@ -34,6 +34,17 @@ export interface FrameRecord {
   requests: number;
   outcome?: Outcome;
   files?: string[];
+  /** Step frames: the contract their parent set at push. */
+  contract?: StepContract;
+  /** Current breadcrumb, rendered in the next cycle message's "Next" section. */
+  next?: string;
+  /** Set on a parent at a step child's pop; cleared by judge_step. While set, push_step
+   *  and complete_step return an error (verdict gate, §5.4 B). */
+  awaitingVerdict?: string; // child frame id
+  /** Set on a step frame by its parent's judge_step. */
+  verdict?: { kind: Verdict; reason: string };
+  /** The frame's own assessment from complete_step. */
+  assessment?: string;
   createdAt: string;
   endedAt?: string;
 }
@@ -47,14 +58,39 @@ export type PendingInput =
   | { kind: 'resumed' }
   | { kind: 'overflow_retry' };
 
+export interface StepContract {
+  criteria: string; // how the pusher will judge the step's outcome
+  then: string; // what the pusher does after the step returns
+}
+export type Verdict = 'accept' | 'rework' | 'reject';
+
+export interface Charter {
+  intent: string;
+  criteria: string[];
+  values: string[];
+  baseline?: string;
+  scope?: string;
+}
+
 export type FrameIntent =
-  | { kind: 'push'; brief: string; task?: string }
-  | { kind: 'complete'; outcome: 'done' | 'partial' | 'blocked'; summary: string; files: string[] }
+  | { kind: 'push'; brief: string; task?: string; criteria: string; next: string; then: string; refs: string[] }
+  | {
+      kind: 'complete';
+      outcome: 'done' | 'partial' | 'blocked';
+      summary: string;
+      files: string[];
+      assessment?: string;
+      charter?: Charter;
+      next?: string;
+    }
   | { kind: 'fail'; reason: string }
-  | { kind: 'escalate'; escalation: string };
+  | { kind: 'escalate'; escalation: string }
+  /** Delegate frames: the result recorded by the `report` tool. */
+  | { kind: 'report'; outcome: 'done' | 'partial' | 'blocked' | 'failed'; summary: string; files: string[] };
 
 export interface FrameStore {
-  create(rec: Omit<FrameRecord, 'id' | 'createdAt'>, head: string): Promise<FrameRecord>;
+  /** `head` may be a function of the new frame id, for heads that name their own frame. */
+  create(rec: Omit<FrameRecord, 'id' | 'createdAt'>, head: string | ((id: string) => string)): Promise<FrameRecord>;
   get(id: string): Promise<FrameRecord>;
   update(id: string, patch: Partial<FrameRecord>): Promise<FrameRecord>;
   head(id: string): Promise<string>;
@@ -89,7 +125,7 @@ export function createFrameStore(runDir: string, clock: Clock): FrameStore {
     async create(rec, head) {
       const { id } = await nextSequence(runDir, 'F');
       const full: FrameRecord = { ...rec, id, createdAt: isoSeconds(clock.now()) };
-      await atomicWrite(`${dirOf(id)}/head.md`, head);
+      await atomicWrite(`${dirOf(id)}/head.md`, typeof head === 'function' ? head(id) : head);
       await put(full);
       return full;
     },

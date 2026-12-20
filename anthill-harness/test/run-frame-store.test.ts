@@ -189,7 +189,7 @@ test('frame: intent set, read back for every kind, cleared with undefined', asyn
     const f = await s.create(frameInput, 'h');
     assert.equal(await s.intent(f.id), undefined);
     const intents: FrameIntent[] = [
-      { kind: 'push', brief: 'do x', task: 'T-0001' },
+      { kind: 'push', brief: 'do x', task: 'T-0001', criteria: 'c', next: 'n', then: 't', refs: ['r'] },
       { kind: 'complete', outcome: 'partial', summary: 's', files: ['a', 'b'] },
       { kind: 'fail', reason: 'nope' },
       { kind: 'escalate', escalation: 'E-0001' },

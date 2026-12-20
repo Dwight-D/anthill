@@ -23,9 +23,17 @@ export interface RunRecord {
   backgroundFrame?: string;
   config: HarnessConfig; // snapshot at run creation
   outcome?: { status: 'done' | 'failed'; summary: string };
+  /** Breadcrumb from the background frame's complete_step; becomes the root frame's `next`. */
+  rootNext?: string;
 }
 
-export type RunTextName = 'goal.md' | 'input.md' | 'background.md' | 'plan.md' | 'report.md';
+export type RunTextName =
+  | 'goal.md'
+  | 'input.md'
+  | 'background.md'
+  | 'charter.md'
+  | 'plan.md'
+  | 'report.md';
 
 export interface RunStore {
   create(rec: Omit<RunRecord, 'createdAt' | 'updatedAt'>): Promise<void>;
