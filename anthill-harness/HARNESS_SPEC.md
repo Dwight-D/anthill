@@ -563,7 +563,9 @@ export type FrameIntent =
   | { kind: 'complete'; outcome: 'done' | 'partial' | 'blocked'; summary: string; files: string[];
       assessment?: string; charter?: Charter; next?: string }
   | { kind: 'fail'; reason: string }
-  | { kind: 'escalate'; escalation: string };
+  | { kind: 'escalate'; escalation: string }
+  /** Delegate frames: the result recorded by the `report` tool (§6.3). */
+  | { kind: 'report'; outcome: 'done' | 'partial' | 'blocked' | 'failed'; summary: string; files: string[] };
 ```
 
 All fields are optional on records, so frame and run files written without
@@ -621,13 +623,22 @@ export interface RunResult {
 }
 export interface FrameRunner {
   run(frame: FrameRecord, req: Omit<FrameRequest, 'outputGuard'>, limits: BudgetLimits): Promise<RunResult>;
+  /** Interrupt the run in progress (no-op when idle). */
+  interrupt(): Promise<void>;
 }
+/** createFrameRunner({provider, events, runDir, budget}): wraps harness tools for the soft footer, builds
+ *  the outputGuard, logs usage/tool/budget events; rethrows ContinuationRejected and ProviderIntegrityError. */
 
 // core/engine/stack-engine.ts
 export interface StackEngine {
   start(input: { kind: 'text' | 'file'; source: string }): Promise<RunRecord>;
   resume(opts: { answer?: string }): Promise<RunRecord>;
+  /** Interrupt the active run: active frame `pending` (resumed), run `interrupted`. */
+  interrupt(): Promise<void>;
+  readonly runDir: string | undefined;   // set by start, or given in the deps for resume
 }
+/** createStackEngine({config, workdir, provider, clock?, git?, runsDir?, runDir?, retryDelayMs?,
+ *  delegateTool?, renderReport?, onEvent?}); one engine drives one run. */
 ```
 
 ---
@@ -655,7 +666,7 @@ records, so a killed process resumes from the last transition (§10).
 ### 5.2 Background frame
 
 1. Create frame `background` (depth 0, tier `config.models.background`, no
-   parent), head = `renderBackgroundHead(goal)`: the goal, the workdir path,
+   parent), head = `renderBackgroundHead({goal, workdir, runDir, inputPath?, backgroundMaxTokens?})`: the goal, the workdir path,
    the run directory path, and the instruction: survey what the goal needs
    (read the input file, explore the code), record details as notes, define
    the goal, and finish with `complete_step` carrying the **distilled
@@ -678,8 +689,8 @@ records, so a killed process resumes from the last transition (§10).
 ### 5.3 Root frame
 
 1. Create frame `root` (depth 0, tier `config.models.frame`, `next` =
-   `run.json.rootNext`), head = `renderRootHead(goal.md, charter.md,
-   background.md)`.
+   `run.json.rootNext`), head = `renderRootHead({goal, charter, background, runDir,
+   workdir, frameId, cap})` over `goal.md`, `charter.md`, `background.md`.
 2. Execute it as a frame (§5.4). On root pop:
    - `complete_step` outcome `done` → run `done`; write `report.md` (§7.8),
      including the root's assessment against the goal definition;
@@ -693,8 +704,9 @@ Let F be the bottom frame of the stack.
 
 **A. Head turn** (when F has no anchor):
 1. Request: `continuation` = the parent's anchor continuation (none for
-   background/root); `prefix` = `renderPrefix(F)` folded per rule 4.1.2 (used
-   when no continuation); `append` = `head(F) + HEAD_TURN_SUFFIX`, where
+   background/root); `prefix` = `[user: renderPrefix(F)]` (used when no
+   continuation; it ends with F's head); `append` = `head(F) + HEAD_TURN_SUFFIX` with a
+   continuation, `HEAD_TURN_SUFFIX` alone without one (the prefix already holds the head), where
    `HEAD_TURN_SUFFIX` (§6.4) asks for the frame's checkpoint contract with
    no tool calls; `maxTurns: 1`.
 2. Result `end_turn` → store the last assistant text as `approach.md`; anchor
@@ -707,14 +719,15 @@ Let F be the bottom frame of the stack.
 **B. Cycle** (F has an anchor):
 1. Clear F's intent. Request: `continuation` = F.anchor.continuation;
    `prefix` = `renderPrefix(F)` + assistant `approach(F)` (only for providers
-   without native continuation); `append` = `renderCycle(F)`;
+   without native continuation); `append` = `renderCycle(F)`, rendered
+   before `cycles` is incremented (the message reads "Cycle <cycles + 1>");
    `maxTurns: limits.maxTurnsPerCycle`. Run via the frame runner with F's
-   budget limits (§8). Increment `cycles`.
+   budget limits (§8). Increment `cycles` after the run.
 2. Branch on the result and F's recorded intent:
 
 | Result / intent | Transition |
 |---|---|
-| `end_frame` + intent `push` | Create child C: kind `step`, depth F.depth+1, tier `config.models.frame`, task = intent.task, `contract = {criteria, then}`, `next = intent.next`, head = `renderStepHead(brief, criteria, refs, task)`. F.next = intent.then. Linked task → `in-progress`, `frame: C`. F → `waiting`; push C on the stack. Event `push`. |
+| `end_frame` + intent `push` | Create child C: kind `step`, depth F.depth+1, tier `config.models.frame`, task = intent.task, `contract = {criteria, then}`, `next = intent.next`, head = `renderStepHead({frameId, depth, parent, brief, criteria, refs, task?})` with `refs` as absolute paths. F.next = intent.then. Linked task → `in-progress`, `frame: C`. F → `waiting`; push C on the stack. Event `push`. |
 | `end_frame` + intent `complete` | F's summary = intent.summary; outcome = intent.outcome; files = intent.files; assessment = intent.assessment. Linked task: `done` → stays `in-progress`, Evidence += summary, Log += "completed by <F.id>; awaiting verdict"; `partial` → stays `in-progress`, Log += "partial: <first line>"; `blocked` → status `blocked`, Log += summary first line. Pop F (§5.5). |
 | `end_frame` + intent `fail` | summary = "failed: " + reason; outcome `failed`; linked task → `blocked`, Log += reason. Pop F. |
 | `end_frame` + intent `escalate` | F → `escalated`; run → `escalated`; event `escalation`; release lock; exit 3. |
@@ -846,7 +859,7 @@ semantics differ.
 
 | Tool | Args | Ends frame | Effect |
 |---|---|---|---|
-| `push_step` | `brief: string` (≤ `distill.briefMaxTokens`), `criteria: string` (≤ `briefMaxTokens`; how you will judge the step's outcome), `next: string` (≤ `BREADCRUMB_MAX_TOKENS`; the child's first moves), `then: string` (≤ `BREADCRUMB_MAX_TOKENS`; what you do after it returns: push a further step, or complete), `task?: string`, `refs?: string[]` (paths of notes, tasks, reports the child should read) | yes | Records intent `push`. Errors: verdict gate (§5.4 B); depth would exceed `limits.maxDepth`; task unknown or `done`; a text over its cap; a ref that does not exist; caller is a delegate. |
+| `push_step` | `brief: string` (≤ `distill.briefMaxTokens`), `criteria: string` (≤ `briefMaxTokens`; how you will judge the step's outcome), `next: string` (≤ `BREADCRUMB_MAX_TOKENS`; the child's first moves), `then: string` (≤ `BREADCRUMB_MAX_TOKENS`; what you do after it returns: push a further step, or complete), `task?: string`, `refs?: string[]` (paths of notes, tasks, reports the child should read) | yes | Records intent `push`. Errors: verdict gate (§5.4 B); depth would exceed `limits.maxDepth`; task unknown or `done`; a text over its cap; a ref that does not exist; caller is a delegate. A ref is an absolute path, a path relative to the run directory, or a path relative to the workdir (first that exists); the child's head lists it as an absolute path. |
 | `complete_step` | `outcome: 'done'\|'partial'\|'blocked'`, `summary: string` (≤ `summaryMaxTokens`; background frame: ≤ `backgroundMaxTokens`), `files?: string[]`, `assessment?: string` (≤ `summaryMaxTokens`; each success criterion met / not met, with evidence), `charter?: {intent: string, criteria: string[], values: string[], baseline?: string, scope?: string}` (rendered ≤ `planMaxTokens`), `next?: string` (≤ `BREADCRUMB_MAX_TOKENS`) | yes | Records intent `complete`. Errors: verdict gate; root or step frame without `assessment`; background frame without `charter` (with at least one criterion) or without `next`; `charter` or `next` from a non-background frame. Root frame: only `outcome: 'done'` accepted (others error: "use fail_step"). |
 | `fail_step` | `reason: string` (≤ `summaryMaxTokens`) | yes | Records intent `fail`. |
 | `escalate` | `question: string`, `context: string`, `options?: string[]` | yes | Creates `E-NNNN`, records intent `escalate`. |
@@ -949,7 +962,9 @@ containing `*` so the directory never shows up in the workdir's git status.
   notes/<slug>.md
   escalations/E-0001.md
   spill/<frame>-<n>.txt
-  sequences.json            {"F": n, "T": n, "E": n, "spill": n}
+  sequences.json            {"F": n, "T": n, "E": n}
+                            (spill numbers come from an in-memory counter per run directory,
+                             seeded from the highest `spill/<frame>-<n>.txt` present)
 ```
 
 ### 7.1 `run.lock`
@@ -1024,6 +1039,7 @@ One JSON object per line, `{ts, type, frame?, ...}`. Types and fields:
 | `tool_call` | `name`, `builtin?`, `inputChars` |
 | `tool_result` | `name`, `chars`, `isError` |
 | `spill` | `tool`, `chars`, `path` |
+| `harness_tool` | `tool`, `ok` (one per harness-tool handler call) |
 | `budget_soft` / `budget_hard` | `contextTokens`, `threshold` |
 | `cap_exceeded` | `contextTokens`, `cap` |
 | `cycle_end` | `reason`, `intent`, `maxContextTokens`, `requests` |
@@ -1069,7 +1085,7 @@ appear in heads or prefixes.
 <scope>
 ```
 
-`renderRootHead`:
+`renderRootHead({goal, charter, background, runDir, workdir, frameId, cap})`:
 ```
 # Goal
 <goal.md>
@@ -1085,7 +1101,7 @@ Run directory: <runDir>  Workdir: <workdir>
 Frame: <id> (root, depth 0). Context cap per frame: <cap> tokens.
 ```
 
-`renderStepHead(brief, criteria, refs, task)`:
+`renderStepHead({frameId, depth, parent, brief, criteria, refs, task?})`:
 ```
 # Step <frame id> (depth <d>), pushed by <parent id>
 <brief>
@@ -1103,7 +1119,7 @@ Acceptance:
 <acceptance>
 ```
 
-`renderPrefix(F)`: one text, sections for each frame from the top ancestor
+`renderPrefix(frames, F)` (async): one text, sections for each frame from the top ancestor
 down to F:
 ```
 # Stack context
@@ -1119,7 +1135,7 @@ down to F:
 A prefix holds heads (pins) and approaches (contracts) only; breadcrumbs
 never enter it.
 
-`renderCycle(F)` — the message appended at the anchor each cycle:
+`renderCycle(deps, F)` (async; `deps` = `{runDir, run, frames, tasks, notes, escalations}`) — the message appended at the anchor each cycle:
 ```
 # Cycle <n> — frame <F.id>
 ## Last step result
@@ -1137,6 +1153,7 @@ Step <C.id> returned and is not judged. Call judge_step before push_step or comp
 ## Tasks
 <root/background: all tasks; step: its task and the tasks whose parent is its task>
 | id | status | order | title |
+|---|---|---|---|
 <≤ 40 rows; then "+N more (task_list)">
 Counts: new <a>, in-progress <b>, blocked <c>, done <d>, discarded <e>
 ## Notes
@@ -1152,7 +1169,7 @@ For the root's first cycle with no tasks, "Next" adds: "No tasks exist. Push
 a planning step that creates tasks (task_create) and writes the plan
 (plan_write)." When `run.input.kind` is `file`, it adds the `input.md` path.
 
-`renderAutoSummary(F, result)`:
+`renderAutoSummary(F, head, result)` (`head` = F's head text; `result` = `{reason, budget?, maxContextTokens, lastText, filesTouched}`):
 ```
 Auto-summary (harness): frame <F.id> stopped: <overflow at <ctx> tokens | max turns | no frame tool | error>.
 Brief: <first line of head>

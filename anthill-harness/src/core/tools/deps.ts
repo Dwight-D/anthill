@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { isAbsolute, resolve } from 'node:path';
 import type { z } from 'zod';
 import type { HarnessConfig } from '../../config.ts';
 import { budgetLimits, type BudgetLimits } from '../engine/budget.ts';
@@ -41,7 +43,9 @@ export function guardFor(deps: ToolDeps, ctx: ToolContext): OutputGuard {
     maxToolResultTokens: deps.config.budget.maxToolResultTokens,
     spillPreviewTokens: deps.config.budget.spillPreviewTokens,
     onSpill: (s) => {
-      void deps.events.append({ type: 'spill', frame: ctx.frameId, tool: s.tool, chars: s.chars, path: s.path });
+      deps.events
+        .append({ type: 'spill', frame: ctx.frameId, tool: s.tool, chars: s.chars, path: s.path })
+        .catch(() => undefined);
     },
   });
 }
@@ -67,6 +71,19 @@ export function wrap<A>(
     }
     return recorded(deps, ctx, tool, r);
   };
+}
+
+/**
+ * Resolve a reference path to an absolute path: absolute paths as given, else relative to the run
+ * directory, else relative to the workdir. Returns undefined when none exists.
+ */
+export function resolveRef(runDir: string, workdir: string, ref: string): string | undefined {
+  if (isAbsolute(ref)) return existsSync(ref) ? ref : undefined;
+  for (const base of [runDir, workdir]) {
+    const p = resolve(base, ref);
+    if (existsSync(p)) return p;
+  }
+  return undefined;
 }
 
 export const firstLine = (s: string): string => s.split('\n', 1)[0] ?? '';

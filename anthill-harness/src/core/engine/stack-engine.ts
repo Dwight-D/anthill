@@ -1,0 +1,762 @@
+import { existsSync } from 'node:fs';
+import { copyFile, readFile } from 'node:fs/promises';
+import { basename, isAbsolute, join, relative, resolve } from 'node:path';
+import type { HarnessConfig } from '../../config.ts';
+import { systemClock, isoSeconds, type Clock } from '../clock.ts';
+import { RunLock } from '../fsutil.ts';
+import { createGit, type Git } from '../git.ts';
+import { runId } from '../ids.ts';
+import {
+  ALL_BUILTINS,
+  ContinuationRejected,
+  ProviderIntegrityError,
+  type AgentProvider,
+  type FrameRequest,
+  type Msg,
+  type ToolDef,
+} from '../provider.ts';
+import { createEscalationStore } from '../store/escalation-store.ts';
+import { createEventLog, type EventLog, type HarnessEvent } from '../store/event-log.ts';
+import {
+  createFrameStore,
+  type FrameIntent,
+  type FrameRecord,
+  type FrameStore,
+  type Outcome,
+  type PendingInput,
+} from '../store/frame-store.ts';
+import { createNoteStore } from '../store/note-store.ts';
+import { createRunStore, type RunRecord, type RunStore } from '../store/run-store.ts';
+import { createTaskStore, type Task, type TaskStore } from '../store/task-store.ts';
+import { firstLine, resolveRef, type ToolDeps } from '../tools/deps.ts';
+import { frameToolset } from '../tools/toolsets.ts';
+import { budgetLimits } from './budget.ts';
+import { createFrameRunner, type FrameRunner, type RunResult } from './frame-runner.ts';
+import { FRAME_SYSTEM, HEAD_TURN_SUFFIX } from './prompts.ts';
+import {
+  renderAutoSummary,
+  renderBackgroundHead,
+  renderCharter,
+  renderCycle,
+  renderPrefix,
+  renderRootHead,
+  renderStepHead,
+  type RenderDeps,
+} from './render.ts';
+
+export interface StackEngine {
+  start(input: { kind: 'text' | 'file'; source: string }): Promise<RunRecord>;
+  resume(opts: { answer?: string }): Promise<RunRecord>;
+  /** Interrupt the active run: the active frame becomes `pending` (resumed) and the run `interrupted`. */
+  interrupt(): Promise<void>;
+  /** The run directory: set by `start`, or given in the deps for `resume`. */
+  readonly runDir: string | undefined;
+}
+
+export interface StackEngineDeps {
+  config: HarnessConfig;
+  workdir: string;
+  provider: AgentProvider;
+  clock?: Clock;
+  /** Default: `createGit(workdir)`. */
+  git?: Git;
+  /** Directory holding run directories. Default: `resolve(workdir, config.runsDir)`. */
+  runsDir?: string;
+  /** The run directory `resume` continues. `start` creates its own under `runsDir`. */
+  runDir?: string;
+  /** Wait before the single retry of an errored cycle (§5.4 B). Default 10 000 ms. */
+  retryDelayMs?: number;
+  /** Builds the `delegate` tool appended to the frame toolset (§5.7). */
+  delegateTool?: (deps: ToolDeps) => ToolDef;
+  /** Renders `report.md` at run end (§7.8). */
+  renderReport?: (runDir: string) => Promise<string>;
+  /** Called for every event appended to the log (progress output). */
+  onEvent?: (e: HarnessEvent) => void;
+}
+
+/** A condition that ends the run as failed (e.g. the frame limit). */
+class RunFailure extends Error {}
+
+interface Session {
+  runDir: string;
+  run: RunStore;
+  frames: FrameStore;
+  tasks: TaskStore;
+  events: EventLog;
+  render: RenderDeps;
+  tools: ToolDef[];
+  runner: FrameRunner;
+  lock: RunLock;
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+export function createStackEngine(deps: StackEngineDeps): StackEngine {
+  const clock = deps.clock ?? systemClock;
+  const config = deps.config;
+  const workdir = deps.workdir;
+  const git = deps.git ?? createGit(workdir);
+  const limits = budgetLimits(config.budget);
+  const retryDelay = deps.retryDelayMs ?? 10_000;
+  let currentRunDir = deps.runDir;
+  let interruptRequested = false;
+  let activeRunner: FrameRunner | undefined;
+
+  const stamp = () => isoSeconds(clock.now());
+
+  function open(runDir: string, lock: RunLock): Session {
+    const run = createRunStore(runDir, clock);
+    const frames = createFrameStore(runDir, clock);
+    const tasks = createTaskStore(runDir, clock);
+    const notes = createNoteStore(runDir, clock);
+    const escalations = createEscalationStore(runDir, clock);
+    const base = createEventLog(runDir, clock);
+    const events: EventLog = {
+      async append(e) {
+        await base.append(e);
+        deps.onEvent?.({ ts: stamp(), ...e } as HarnessEvent);
+      },
+      read: (f) => base.read(f),
+    };
+    const toolDeps: ToolDeps = { config, run, frames, tasks, notes, escalations, events };
+    const tools = frameToolset(toolDeps, deps.delegateTool?.(toolDeps));
+    const runner = createFrameRunner({ provider: deps.provider, events, runDir, budget: config.budget });
+    activeRunner = runner;
+    return {
+      runDir,
+      run,
+      frames,
+      tasks,
+      events,
+      render: { runDir, run, frames, tasks, notes, escalations },
+      tools,
+      runner,
+      lock,
+    };
+  }
+
+  // ---- frame creation -------------------------------------------------------------------------
+
+  const blankFrame = (
+    kind: FrameRecord['kind'],
+    depth: number,
+    tier: FrameRecord['tier'],
+  ): Omit<FrameRecord, 'id' | 'createdAt'> => ({
+    kind,
+    depth,
+    tier,
+    status: 'pending',
+    cycles: 0,
+    nudges: 0,
+    consecutiveOverflows: 0,
+    maxContextTokens: 0,
+    requests: 0,
+  });
+
+  async function frameStart(s: Session, f: FrameRecord): Promise<void> {
+    await s.events.append({
+      type: 'frame_start',
+      frame: f.id,
+      kind: f.kind,
+      parent: f.parent,
+      depth: f.depth,
+      tier: f.tier,
+      task: f.task,
+    });
+  }
+
+  async function startBackground(s: Session, run: RunRecord): Promise<void> {
+    const goal = (await s.run.readText('goal.md')) ?? '';
+    const inputPath = run.input.kind === 'file' ? `${s.runDir}/input.md` : undefined;
+    const f = await s.frames.create(
+      blankFrame('background', 0, config.models.background),
+      renderBackgroundHead({
+        goal,
+        workdir,
+        runDir: s.runDir,
+        ...(inputPath ? { inputPath } : {}),
+        backgroundMaxTokens: config.distill.backgroundMaxTokens,
+      }),
+    );
+    await s.run.update({ backgroundFrame: f.id, stack: [f.id] });
+    await frameStart(s, f);
+  }
+
+  async function startRoot(s: Session, run: RunRecord): Promise<void> {
+    const goal = (await s.run.readText('goal.md')) ?? '';
+    const charter = (await s.run.readText('charter.md')) ?? '';
+    const background = (await s.run.readText('background.md')) ?? '';
+    const f = await s.frames.create(
+      { ...blankFrame('root', 0, config.models.frame), ...(run.rootNext ? { next: run.rootNext } : {}) },
+      (id) =>
+        renderRootHead({
+          goal,
+          charter,
+          background,
+          runDir: s.runDir,
+          workdir,
+          frameId: id,
+          cap: config.budget.cap,
+        }),
+    );
+    await s.run.update({ rootFrame: f.id, stack: [f.id] });
+    await frameStart(s, f);
+  }
+
+  // ---- requests -------------------------------------------------------------------------------
+
+  function request(
+    s: Session,
+    f: FrameRecord,
+    p: Pick<FrameRequest, 'prefix' | 'append' | 'maxTurns'> & { continuation?: FrameRequest['continuation'] },
+  ): Omit<FrameRequest, 'outputGuard'> {
+    return {
+      frameId: f.id,
+      system: FRAME_SYSTEM,
+      model: f.tier,
+      cwd: workdir,
+      tools: s.tools,
+      builtins: [...ALL_BUILTINS],
+      ...(p.continuation ? { continuation: p.continuation } : {}),
+      prefix: p.prefix,
+      append: p.append,
+      maxTurns: p.maxTurns,
+    };
+  }
+
+  async function account(s: Session, f: FrameRecord, r: RunResult): Promise<FrameRecord> {
+    const cur = await s.frames.get(f.id);
+    return s.frames.update(f.id, {
+      requests: cur.requests + r.requests,
+      maxContextTokens: Math.max(cur.maxContextTokens, r.maxContextTokens),
+    });
+  }
+
+  // ---- head turn (§5.4 A) ---------------------------------------------------------------------
+
+  /**
+   * Run F's head turn and store the anchor. `reanchor` reruns it without continuation for a frame
+   * that already has a cycle in flight (§5.6): approach and anchor are replaced, `pending` is kept.
+   * Returns false when the frame was popped as failed or the run was interrupted.
+   */
+  async function headTurn(s: Session, f: FrameRecord, reanchor = false): Promise<boolean> {
+    const head = await s.frames.head(f.id);
+    const parent = f.parent ? await s.frames.get(f.parent) : undefined;
+    const parentCont = reanchor || !deps.provider.capabilities.nativeContinuation ? undefined : parent?.anchor?.continuation;
+    await s.frames.update(f.id, { status: 'running' });
+    let why = 'unknown';
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const continuation = attempt === 0 ? parentCont : undefined;
+      const fresh = await s.frames.get(f.id);
+      const prefix: Msg[] = [{ role: 'user', text: await renderPrefix(s.frames, fresh) }];
+      const req = request(s, fresh, {
+        ...(continuation ? { continuation } : {}),
+        prefix,
+        // With a continuation the parent's conversation holds the ancestors; the head is appended.
+        // Without one, the prefix already ends with F's head.
+        append: continuation ? head + HEAD_TURN_SUFFIX : HEAD_TURN_SUFFIX.trimStart(),
+        maxTurns: 1,
+      });
+      let result: RunResult;
+      try {
+        result = await s.runner.run(fresh, req, limits);
+      } catch (e) {
+        if (!(e instanceof ContinuationRejected)) throw e;
+        await s.events.append({
+          type: 'continuation_fallback',
+          frame: f.id,
+          anchorVersion: fresh.anchor?.version ?? 0,
+          error: (e as Error).message,
+        });
+        why = 'continuation rejected';
+        continue;
+      }
+      const cur = await account(s, f, result);
+      if (interruptRequested && result.reason === 'interrupted') return false;
+      if (result.reason === 'end_turn') {
+        await s.frames.setApproach(f.id, result.lastText);
+        const anchor = {
+          ...(result.continuation ? { continuation: result.continuation } : {}),
+          version: (cur.anchor?.version ?? 0) + 1,
+          contextTokens: result.maxContextTokens,
+        };
+        await s.frames.update(f.id, { anchor, status: 'running', ...(reanchor ? {} : { pending: { kind: 'first' } }) });
+        await s.events.append({
+          type: 'head_turn',
+          frame: f.id,
+          anchorVersion: anchor.version,
+          contextTokens: anchor.contextTokens,
+        });
+        return true;
+      }
+      why = result.error ? `${result.reason}: ${result.error}` : result.reason;
+      if (result.reason === 'error' && retryDelay > 0) await sleep(retryDelay);
+    }
+    await pop(s, f, 'failed', `head turn failed: ${why}`);
+    return false;
+  }
+
+  // ---- cycle (§5.4 B) -------------------------------------------------------------------------
+
+  async function cycle(s: Session, f0: FrameRecord): Promise<void> {
+    let f = f0;
+    await s.frames.setIntent(f.id, undefined);
+    const message = await renderCycle(s.render, f);
+    await s.events.append({ type: 'cycle_start', frame: f.id, cycle: f.cycles + 1, pending: f.pending?.kind ?? 'first' });
+    await s.frames.update(f.id, { status: 'running' });
+
+    let result: RunResult;
+    let errors = 0;
+    let reanchored = false;
+    for (;;) {
+      const native = deps.provider.capabilities.nativeContinuation && f.anchor?.continuation;
+      const prefix: Msg[] = native
+        ? []
+        : [
+            { role: 'user', text: await renderPrefix(s.frames, f) },
+            { role: 'assistant', text: (await s.frames.approach(f.id)) ?? '' },
+          ];
+      const req = request(s, f, {
+        ...(native ? { continuation: f.anchor!.continuation } : {}),
+        prefix,
+        append: message,
+        maxTurns: config.limits.maxTurnsPerCycle,
+      });
+      try {
+        result = await s.runner.run(f, req, limits);
+      } catch (e) {
+        if (!(e instanceof ContinuationRejected) || reanchored) throw e;
+        reanchored = true;
+        await s.events.append({
+          type: 'continuation_fallback',
+          frame: f.id,
+          anchorVersion: (f.anchor?.version ?? 0) + 1,
+          error: (e as Error).message,
+        });
+        if (!(await headTurn(s, f, true))) return;
+        f = await s.frames.get(f.id);
+        continue;
+      }
+      await account(s, f, result);
+      if (result.reason === 'error' && !interruptRequested && errors++ < 1) {
+        if (retryDelay > 0) await sleep(retryDelay);
+        continue;
+      }
+      break;
+    }
+    if (interruptRequested && result.reason === 'interrupted') return;
+
+    await commitStep(s);
+
+    const cur = await s.frames.get(f.id);
+    const intent = result.reason === 'end_frame' ? await s.frames.intent(f.id) : undefined;
+    await s.events.append({
+      type: 'cycle_end',
+      frame: f.id,
+      reason: result.reason,
+      intent: intent?.kind,
+      maxContextTokens: result.maxContextTokens,
+      requests: result.requests,
+    });
+    const cycles = cur.cycles + 1;
+    const head = await s.frames.head(f.id);
+
+    if (intent) {
+      await s.frames.update(f.id, { cycles, nudges: 0, consecutiveOverflows: 0 });
+      switch (intent.kind) {
+        case 'push':
+          return pushChild(s, cur, intent);
+        case 'complete':
+          await completeTask(s, cur, intent);
+          return pop(s, cur, intent.outcome, intent.summary, {
+            files: intent.files,
+            ...(intent.assessment ? { assessment: intent.assessment } : {}),
+          });
+        case 'fail':
+          if (cur.task) await s.tasks.update(cur.task, { status: 'blocked', appendLog: intent.reason }, f.id);
+          return pop(s, cur, 'failed', `failed: ${intent.reason}`);
+        case 'escalate':
+          await s.frames.update(f.id, { status: 'escalated' });
+          await s.run.update({ status: 'escalated' });
+          await s.events.append({ type: 'escalation', frame: f.id, id: intent.escalation });
+          return;
+        case 'report':
+          break;
+      }
+    }
+
+    const auto = renderAutoSummary(cur, head, result);
+    if (result.reason === 'interrupted' && result.budget === 'hard') return overflowOrPop(s, cur, cycles, 'overflow', auto);
+    if (result.reason === 'max_turns') return overflowOrPop(s, cur, cycles, 'exhausted', auto);
+    if (result.reason === 'end_turn' || result.reason === 'end_frame') {
+      const nudges = cur.nudges + 1;
+      if (nudges <= config.limits.maxNudges) {
+        await s.frames.update(f.id, { cycles, nudges, pending: { kind: 'nudge', reason: 'no_frame_tool' } });
+        return;
+      }
+      await s.frames.update(f.id, { cycles });
+      return pop(s, cur, 'failed', auto);
+    }
+    await s.frames.update(f.id, { cycles });
+    return pop(s, cur, 'failed', auto);
+  }
+
+  async function overflowOrPop(
+    s: Session,
+    f: FrameRecord,
+    cycles: number,
+    outcome: 'overflow' | 'exhausted',
+    auto: string,
+  ): Promise<void> {
+    if (f.kind === 'root' || f.kind === 'background') {
+      const n = f.consecutiveOverflows + 1;
+      if (n <= config.limits.maxConsecutiveOverflows) {
+        await s.frames.setSummary(f.id, auto);
+        await s.frames.update(f.id, { cycles, consecutiveOverflows: n, pending: { kind: 'overflow_retry' } });
+        return;
+      }
+      await s.frames.update(f.id, { cycles, consecutiveOverflows: n });
+    } else {
+      await s.frames.update(f.id, { cycles });
+    }
+    return pop(s, f, outcome, auto);
+  }
+
+  async function pushChild(s: Session, f: FrameRecord, intent: Extract<FrameIntent, { kind: 'push' }>): Promise<void> {
+    if ((await s.frames.list()).length >= config.limits.maxFrames) throw new RunFailure('frame limit');
+    const run = await s.run.load();
+    const refs = intent.refs.map((r) => resolveRef(s.runDir, run.workdir, r) ?? r);
+    let task: { id: string; title: string; path: string; summary: string; acceptance: string } | undefined;
+    if (intent.task) {
+      const t = await s.tasks.get(intent.task);
+      task = { id: t.id, title: t.title, path: await s.tasks.path(t.id), summary: t.summary, acceptance: t.acceptance };
+    }
+    const child = await s.frames.create(
+      {
+        ...blankFrame('step', f.depth + 1, config.models.frame),
+        parent: f.id,
+        ...(intent.task ? { task: intent.task } : {}),
+        contract: { criteria: intent.criteria, then: intent.then },
+        next: intent.next,
+      },
+      (id) =>
+        renderStepHead({
+          frameId: id,
+          depth: f.depth + 1,
+          parent: f.id,
+          brief: intent.brief,
+          criteria: intent.criteria,
+          refs,
+          ...(task ? { task } : {}),
+        }),
+    );
+    if (intent.task) {
+      const t = await s.tasks.update(intent.task, { status: 'in-progress', frame: child.id }, f.id);
+      await s.events.append({ type: 'task', frame: f.id, id: t.id, status: t.status, by: f.id });
+    }
+    await s.frames.update(f.id, { next: intent.then, status: 'waiting' });
+    await s.run.update({ stack: [...run.stack, child.id] });
+    await frameStart(s, child);
+    await s.events.append({ type: 'push', frame: f.id, child: child.id, task: intent.task, refs });
+  }
+
+  async function completeTask(s: Session, f: FrameRecord, intent: Extract<FrameIntent, { kind: 'complete' }>) {
+    if (!f.task) return;
+    const line = firstLine(intent.summary);
+    if (intent.outcome === 'done') {
+      await s.tasks.update(
+        f.task,
+        { appendEvidence: intent.summary, appendLog: `completed by ${f.id}; awaiting verdict` },
+        f.id,
+      );
+    } else if (intent.outcome === 'partial') {
+      await s.tasks.update(f.task, { appendLog: `partial: ${line}` }, f.id);
+    } else {
+      await s.tasks.update(f.task, { status: 'blocked', appendLog: line }, f.id);
+    }
+  }
+
+  // ---- pop (§5.5) -----------------------------------------------------------------------------
+
+  async function pop(
+    s: Session,
+    f: FrameRecord,
+    outcome: Outcome,
+    summary: string,
+    extra: Partial<FrameRecord> = {},
+  ): Promise<void> {
+    const status: FrameRecord['status'] =
+      outcome === 'done' || outcome === 'partial' || outcome === 'blocked' ? 'done' : outcome;
+    const upd = await s.frames.update(f.id, { ...extra, status, outcome, endedAt: stamp() });
+    await s.frames.setSummary(f.id, summary);
+    await s.events.append({
+      type: 'pop',
+      frame: f.id,
+      outcome,
+      maxContextTokens: upd.maxContextTokens,
+      requests: upd.requests,
+      cycles: upd.cycles,
+    });
+    await finishPop(s, upd);
+  }
+
+  /** Hand the result to the parent, then remove F from the stack. Safe to repeat after a kill. */
+  async function finishPop(s: Session, f: FrameRecord): Promise<void> {
+    const run = await s.run.load();
+    const stack = run.stack.filter((id) => id !== f.id);
+    if (f.parent && stack.includes(f.parent)) {
+      await s.frames.update(f.parent, {
+        status: 'running',
+        pending: { kind: 'pop', child: f.id },
+        ...(f.kind === 'step' ? { awaitingVerdict: f.id } : {}),
+      });
+    }
+    await s.run.update({ stack });
+  }
+
+  // ---- phase transitions ----------------------------------------------------------------------
+
+  async function finishBackground(s: Session, bg: FrameRecord): Promise<void> {
+    const summary = (await s.frames.summary(bg.id)) ?? '';
+    const intent = await s.frames.intent(bg.id);
+    if ((bg.outcome === 'done' || bg.outcome === 'partial') && intent?.kind === 'complete' && intent.charter) {
+      await s.run.writeText('background.md', summary);
+      const charter = renderCharter(intent.charter);
+      await s.run.writeText('charter.md', charter);
+      await s.events.append({ type: 'charter', criteria: intent.charter.criteria.length, chars: charter.length });
+      await s.run.update({ phase: 'main', ...(intent.next ? { rootNext: intent.next } : {}) });
+      return;
+    }
+    await endRun(s, 'failed', summary || 'background frame failed');
+  }
+
+  async function finishRoot(s: Session, root: FrameRecord): Promise<void> {
+    const summary = (await s.frames.summary(root.id)) ?? '';
+    await endRun(s, root.outcome === 'done' ? 'done' : 'failed', summary);
+  }
+
+  async function endRun(s: Session, status: 'done' | 'failed', summary: string): Promise<void> {
+    await s.run.update({ status, phase: 'finished', outcome: { status, summary } });
+    await writeReport(s);
+    const frames = await s.frames.list();
+    const capViolations = (await s.events.read({ types: ['cap_exceeded'] })).length;
+    await s.events.append({
+      type: 'run_end',
+      status,
+      maxContextTokens: frames.reduce((m, f) => Math.max(m, f.maxContextTokens), 0),
+      capViolations,
+    });
+  }
+
+  async function writeReport(s: Session): Promise<void> {
+    if (!deps.renderReport) return;
+    try {
+      await s.run.writeText('report.md', await deps.renderReport(s.runDir));
+    } catch (e) {
+      await s.events.append({ type: 'error', message: (e as Error).message, where: 'report' });
+    }
+  }
+
+  // ---- commit step (§5.9) ---------------------------------------------------------------------
+
+  async function commitStep(s: Session): Promise<void> {
+    const pending = await s.tasks.uncommitted();
+    if (pending.length === 0) return;
+    const exclude = ['.harness'];
+    const rel = relative(workdir, resolve(deps.runsDir ?? resolve(workdir, config.runsDir))).replace(/\\/g, '/');
+    if (rel && !rel.startsWith('..') && !isAbsolute(rel) && rel !== '.harness' && !rel.startsWith('.harness/')) {
+      exclude.push(rel);
+    }
+    for (const t of pending) {
+      try {
+        const sha = await git.commitAll({ subject: `${t.id}: ${t.title}`, body: await commitBody(s, t) }, exclude);
+        if (sha) {
+          await s.tasks.update(
+            t.id,
+            { commit: sha, appendEvidence: `commit ${sha}`, appendLog: `committed ${sha.slice(0, 7)} by harness` },
+            'harness',
+          );
+          await s.events.append({ type: 'commit', task: t.id, sha });
+        } else {
+          await s.tasks.update(t.id, { commit: 'none', appendLog: 'nothing to commit' }, 'harness');
+          await s.events.append({ type: 'commit_skipped', task: t.id });
+        }
+      } catch (e) {
+        const msg = firstLine(((e as Error).message ?? '').replace(/^.*?\): /s, '') || (e as Error).message);
+        await s.tasks.update(t.id, { appendLog: `commit failed: ${msg}` }, 'harness').catch(() => undefined);
+        await s.events.append({ type: 'commit_failed', task: t.id, error: (e as Error).message });
+      }
+    }
+  }
+
+  async function commitBody(s: Session, t: Task): Promise<string> {
+    if (t.frame) {
+      const f = await s.frames.get(t.frame).catch(() => undefined);
+      if (f?.verdict?.kind === 'accept') {
+        const sum = await s.frames.summary(f.id);
+        if (sum) return firstLine(sum);
+      }
+    }
+    if (t.evidence.trim()) return firstLine(t.evidence.trim());
+    return t.summary;
+  }
+
+  // ---- main loop ------------------------------------------------------------------------------
+
+  async function markInterrupted(s: Session): Promise<RunRecord> {
+    const run = await s.run.load();
+    const bottom = run.stack.at(-1);
+    if (bottom) {
+      const f = await s.frames.get(bottom);
+      if (f.status === 'running' || f.status === 'pending') {
+        const p = f.pending;
+        const pending: PendingInput = p && (p.kind === 'pop' || p.kind === 'answer') ? p : { kind: 'resumed' };
+        await s.frames.update(bottom, { status: 'pending', pending });
+      }
+    }
+    return s.run.update({ status: 'interrupted' });
+  }
+
+  async function advance(s: Session, run: RunRecord): Promise<void> {
+    if (run.phase === 'background') {
+      if (!run.backgroundFrame) return startBackground(s, run);
+      return finishBackground(s, await s.frames.get(run.backgroundFrame));
+    }
+    if (run.phase === 'main') {
+      if (!run.rootFrame) return startRoot(s, run);
+      return finishRoot(s, await s.frames.get(run.rootFrame));
+    }
+    await endRun(s, 'failed', 'run has no remaining work');
+  }
+
+  async function drive(s: Session): Promise<RunRecord> {
+    try {
+      for (;;) {
+        if (interruptRequested) return await markInterrupted(s);
+        const run = await s.run.load();
+        if (run.status !== 'running') return run;
+        const bottom = run.stack.at(-1);
+        if (!bottom) {
+          await advance(s, run);
+          continue;
+        }
+        const f = await s.frames.get(bottom);
+        if (f.endedAt) await finishPop(s, f);
+        else if (!f.anchor) await headTurn(s, f);
+        else await cycle(s, f);
+      }
+    } catch (e) {
+      if (e instanceof RunFailure) {
+        await endRun(s, 'failed', e.message);
+        return s.run.load();
+      }
+      if (e instanceof ProviderIntegrityError) {
+        await s.events.append({ type: 'error', message: e.message, where: 'provider_integrity' });
+        await endRun(s, 'failed', e.message);
+      }
+      throw e;
+    }
+  }
+
+  async function acquire(runDir: string): Promise<RunLock> {
+    return RunLock.acquire(runDir, clock);
+  }
+
+  async function guarded(s: Session): Promise<RunRecord> {
+    try {
+      return await drive(s);
+    } finally {
+      activeRunner = undefined;
+      await s.lock.release();
+    }
+  }
+
+  return {
+    get runDir() {
+      return currentRunDir;
+    },
+
+    async interrupt() {
+      interruptRequested = true;
+      await activeRunner?.interrupt();
+    },
+
+    async start(input) {
+      await git.assertRepo();
+      interruptRequested = false;
+      const source = input.kind === 'file' ? resolve(input.source) : input.source;
+      const fileText = input.kind === 'file' ? await readFile(source, 'utf8') : undefined;
+      const heading = fileText?.split('\n').find((l) => l.startsWith('# '));
+      const slugSource = input.kind === 'text' ? input.source : (heading?.slice(2) ?? basename(source));
+      const runsDir = deps.runsDir ?? resolve(workdir, config.runsDir);
+      let id = runId(clock, slugSource);
+      for (let n = 2; existsSync(join(runsDir, id)); n++) id = `${runId(clock, slugSource)}-${n}`;
+      const runDir = join(runsDir, id);
+      currentRunDir = runDir;
+      const lock = await acquire(runDir);
+      const s = open(runDir, lock);
+      try {
+        await s.run.create({
+          schema: 1,
+          id,
+          status: 'running',
+          phase: 'background',
+          workdir,
+          provider: deps.provider.id,
+          input: { kind: input.kind, source },
+          stack: [],
+          config,
+        });
+        if (input.kind === 'text') {
+          await s.run.writeText('goal.md', input.source);
+        } else {
+          await copyFile(source, join(runDir, 'input.md'));
+          await s.run.writeText(
+            'goal.md',
+            `Drive the plan in ${runDir}/input.md (copied from ${source}) to done.` + (heading ? `\n\n${heading}\n` : '\n'),
+          );
+        }
+        if (lock.staleReplaced) await s.events.append({ type: 'stale_lock', pid: lock.staleReplaced.pid });
+        await s.events.append({ type: 'run_start', input: input.source, workdir, provider: deps.provider.id });
+      } catch (e) {
+        await lock.release();
+        throw e;
+      }
+      return guarded(s);
+    },
+
+    async resume(opts) {
+      if (!currentRunDir) throw new Error('resume: no run directory given');
+      interruptRequested = false;
+      const lock = await acquire(currentRunDir);
+      const s = open(currentRunDir, lock);
+      try {
+        const run = await s.run.load();
+        if (run.status === 'done' || run.status === 'failed') {
+          throw new Error(`run ${run.id} is ${run.status}; nothing to resume`);
+        }
+        if (lock.staleReplaced) await s.events.append({ type: 'stale_lock', pid: lock.staleReplaced.pid });
+        for (const f of await s.frames.list()) {
+          if (f.status !== 'running') continue;
+          const p = f.pending;
+          const pending: PendingInput = p && (p.kind === 'pop' || p.kind === 'answer') ? p : { kind: 'resumed' };
+          await s.frames.update(f.id, { status: 'pending', pending });
+        }
+        if (run.status === 'escalated') {
+          if (!opts.answer) throw new Error('resume: --answer is required for an escalated run');
+          const open_ = await s.render.escalations.open();
+          const esc = open_.at(-1);
+          if (!esc) throw new Error('resume: the run is escalated but no escalation is open');
+          await s.render.escalations.answer(esc, opts.answer);
+          const frame = (await s.render.escalations.get(esc)).frame;
+          await s.frames.update(frame, { status: 'running', pending: { kind: 'answer', escalation: esc } });
+        }
+        await s.run.update({ status: 'running' });
+      } catch (e) {
+        await lock.release();
+        throw e;
+      }
+      return guarded(s);
+    },
+  };
+}

@@ -1,11 +1,9 @@
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { z } from 'zod';
 import { renderCharter } from '../engine/render.ts';
 import type { ToolDef, ToolResult } from '../provider.ts';
 import type { Charter, FrameRecord, Verdict } from '../store/frame-store.ts';
 import { estimateTokens } from '../tokens.ts';
-import { defineTool, fail, firstLine, limitsOf, ok, wrap, type ToolDeps } from './deps.ts';
+import { defineTool, fail, firstLine, limitsOf, ok, resolveRef, wrap, type ToolDeps } from './deps.ts';
 
 /** Max tokens of a breadcrumb (`next`, `then`). */
 export const BREADCRUMB_MAX_TOKENS = 400;
@@ -64,7 +62,8 @@ export function pushStepTool(deps: ToolDeps): ToolDef {
           if (t.status === 'done') return fail(`task ${a.task} is already done`);
         }
         const refs = a.refs ?? [];
-        const missing = refs.filter((r) => !existsSync(resolve(ctx.runDir, r)));
+        const workdir = (await deps.run.load()).workdir;
+        const missing = refs.filter((r) => resolveRef(ctx.runDir, workdir, r) === undefined);
         if (missing.length > 0) return fail(`refs not found: ${missing.join(', ')}`);
         await deps.frames.setIntent(ctx.frameId, {
           kind: 'push',
