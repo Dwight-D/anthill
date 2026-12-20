@@ -21,7 +21,7 @@ Gates: `npm run typecheck` and `npm test` in `anthill-harness/` (see .anthill/ta
 ## Acceptance
 - Every implementation file HARNESS_SPEC.md §14 lists for waves W14 exists and follows the spec's interfaces and module import rules (§3, §4).
 - Every test §14 lists for waves W14 exists and passes under `npm test` in `anthill-harness/`; `npm run typecheck` exits 0.
-- [controller] `HARNESS_LIVE=1 npm run test:live` passes on the subscription login (no API key in the environment).\n
+- [controller] `HARNESS_LIVE=1 npm run test:live` passes on the subscription login (no API key in the environment).
 
 ## Triage
 

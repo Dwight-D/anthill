@@ -1,0 +1,151 @@
+import { readFileSync, existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { z } from 'zod';
+
+const tier = z.enum(['small', 'medium', 'large']);
+const posInt = z.number().int().positive();
+
+export const HarnessConfigSchema = z
+  .object({
+    provider: z.enum(['claude', 'fake']),
+    runsDir: z.string().min(1),
+    models: z.object({ frame: tier, background: tier }).strict(),
+    tiers: z
+      .object({
+        claude: z.object({ small: z.string(), medium: z.string(), large: z.string() }).strict(),
+      })
+      .strict(),
+    budget: z
+      .object({
+        cap: posInt,
+        softRatio: z.number().gt(0).lt(1),
+        hardRatio: z.number().gt(0).lte(1),
+        delegateCap: posInt,
+        maxToolResultTokens: posInt,
+        spillPreviewTokens: posInt,
+      })
+      .strict(),
+    distill: z
+      .object({
+        summaryMaxTokens: posInt,
+        backgroundMaxTokens: posInt,
+        planMaxTokens: posInt,
+        briefMaxTokens: posInt,
+      })
+      .strict(),
+    limits: z
+      .object({
+        maxDepth: posInt,
+        maxFrames: posInt,
+        maxTurnsPerCycle: posInt,
+        maxTurnsPerDelegate: posInt,
+        maxNudges: z.number().int().nonnegative(),
+        maxConsecutiveOverflows: z.number().int().nonnegative(),
+      })
+      .strict(),
+    claude: z.object({ cliPath: z.string().nullable() }).strict(),
+  })
+  .strict()
+  .superRefine((c, ctx) => {
+    if (c.budget.softRatio >= c.budget.hardRatio) {
+      ctx.addIssue({ code: 'custom', path: ['budget', 'softRatio'], message: 'softRatio must be below hardRatio' });
+    }
+    const hard = Math.floor(c.budget.cap * c.budget.hardRatio);
+    const need = c.budget.maxToolResultTokens + 8000;
+    if (c.budget.cap - hard < need) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['budget', 'cap'],
+        message: `headroom: cap - hard (${c.budget.cap - hard}) must be >= maxToolResultTokens + 8000 (${need})`,
+      });
+    }
+  });
+
+export type HarnessConfig = z.infer<typeof HarnessConfigSchema>;
+
+export const DEFAULT_CONFIG: HarnessConfig = {
+  provider: 'claude',
+  runsDir: '.harness/runs',
+  models: { frame: 'large', background: 'large' },
+  tiers: { claude: { small: 'haiku', medium: 'sonnet', large: 'opus' } },
+  budget: {
+    cap: 300000,
+    softRatio: 0.75,
+    hardRatio: 0.9,
+    delegateCap: 100000,
+    maxToolResultTokens: 20000,
+    spillPreviewTokens: 2000,
+  },
+  distill: { summaryMaxTokens: 1500, backgroundMaxTokens: 6000, planMaxTokens: 3000, briefMaxTokens: 3000 },
+  limits: {
+    maxDepth: 4,
+    maxFrames: 400,
+    maxTurnsPerCycle: 150,
+    maxTurnsPerDelegate: 80,
+    maxNudges: 2,
+    maxConsecutiveOverflows: 2,
+  },
+  claude: { cliPath: null },
+};
+
+export class ConfigError extends Error {}
+
+type Json = Record<string, unknown>;
+
+function isObject(v: unknown): v is Json {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** Recursive merge: objects merge key by key, everything else is replaced by the later source. */
+export function mergeConfig(base: Json, over: Json): Json {
+  const out: Json = { ...base };
+  for (const [k, v] of Object.entries(over)) {
+    out[k] = isObject(v) && isObject(out[k]) ? mergeConfig(out[k] as Json, v) : v;
+  }
+  return out;
+}
+
+function readJsonFile(path: string): Json {
+  let raw: string;
+  try {
+    raw = readFileSync(path, 'utf8');
+  } catch (e) {
+    throw new ConfigError(`cannot read config file ${path}: ${(e as Error).message}`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (e) {
+    throw new ConfigError(`invalid JSON in ${path}: ${(e as Error).message}`);
+  }
+  if (!isObject(parsed)) throw new ConfigError(`config file ${path} must contain a JSON object`);
+  return parsed;
+}
+
+export interface LoadConfigOptions {
+  workdir: string;
+  /** Path given with --config. */
+  configFile?: string;
+  /** Partial config built from CLI flags (highest precedence). */
+  flags?: Json;
+}
+
+/** Layering, later wins: defaults < <workdir>/harness.config.json < configFile < flags. */
+export function loadConfig(opts: LoadConfigOptions): HarnessConfig {
+  let merged: Json = structuredClone(DEFAULT_CONFIG) as unknown as Json;
+  const workdirFile = join(resolve(opts.workdir), 'harness.config.json');
+  if (existsSync(workdirFile)) merged = mergeConfig(merged, readJsonFile(workdirFile));
+  if (opts.configFile) merged = mergeConfig(merged, readJsonFile(resolve(opts.configFile)));
+  if (opts.flags) merged = mergeConfig(merged, opts.flags);
+  return parseConfig(merged);
+}
+
+/** Validate a full config object; throws ConfigError listing every issue. */
+export function parseConfig(value: unknown): HarnessConfig {
+  const r = HarnessConfigSchema.safeParse(value);
+  if (!r.success) {
+    const msg = r.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; ');
+    throw new ConfigError(`invalid config: ${msg}`);
+  }
+  return r.data;
+}

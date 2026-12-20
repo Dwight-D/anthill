@@ -21,7 +21,7 @@ Gates: `npm run typecheck` and `npm test` in `anthill-harness/` (see .anthill/ta
 ## Acceptance
 - Every implementation file HARNESS_SPEC.md §14 lists for waves W12, W13 exists and follows the spec's interfaces and module import rules (§3, §4).
 - Every test §14 lists for waves W12, W13 exists and passes under `npm test` in `anthill-harness/`; `npm run typecheck` exits 0.
-- The alwaysLoad / tool-deferral check named in W13 is answered in the evidence.\n
+- The alwaysLoad / tool-deferral check named in W13 is answered in the evidence.
 
 ## Triage
 
