@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-21 ANT-75 — done: W0/W1/W4 built; 44 tests pass; conformance review 0 blocking, 5 minor (scratchpad/2026-12-21-ant75-conformance.md)
 - 2026-12-19 ANT-73 — done: preflight tolerates .anthill/ changes, refuses and names dirty code paths; both checked on main
 - 2026-12-19 ANT-71 — done: StripBOM on all CLI input files; tests pass on merged main
 - 2026-12-19 ANT-72 — done: node --check hook gate in release.ps1 and bindings; dry-run on main passes (controller line verified)
