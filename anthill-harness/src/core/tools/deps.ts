@@ -1,0 +1,72 @@
+import type { z } from 'zod';
+import type { HarnessConfig } from '../../config.ts';
+import { budgetLimits, type BudgetLimits } from '../engine/budget.ts';
+import { outputGuard, type OutputGuard } from '../engine/spill.ts';
+import type { ToolContext, ToolDef, ToolResult } from '../provider.ts';
+import type { EscalationStore } from '../store/escalation-store.ts';
+import type { EventLog } from '../store/event-log.ts';
+import type { FrameStore } from '../store/frame-store.ts';
+import type { NoteStore } from '../store/note-store.ts';
+import type { RunStore } from '../store/run-store.ts';
+import type { TaskStore } from '../store/task-store.ts';
+
+/** Stores and settings every harness tool handler works against. */
+export interface ToolDeps {
+  config: HarnessConfig;
+  run: RunStore;
+  frames: FrameStore;
+  tasks: TaskStore;
+  notes: NoteStore;
+  escalations: EscalationStore;
+  events: EventLog;
+}
+
+/** Typed definition helper: keeps handler arguments inferred from the schema. */
+export function defineTool<S extends z.ZodRawShape>(def: ToolDef<S>): ToolDef {
+  return def as unknown as ToolDef;
+}
+
+export const ok = (content: string, extra?: Partial<ToolResult>): ToolResult => ({ content, ...extra });
+export const fail = (content: string): ToolResult => ({ content, isError: true });
+
+export function limitsOf(deps: ToolDeps): BudgetLimits {
+  return budgetLimits(deps.config.budget);
+}
+
+/** The guard applied to harness-tool results that may be large (task_show). */
+export function guardFor(deps: ToolDeps, ctx: ToolContext): OutputGuard {
+  return outputGuard({
+    runDir: ctx.runDir,
+    frameId: ctx.frameId,
+    maxToolResultTokens: deps.config.budget.maxToolResultTokens,
+    spillPreviewTokens: deps.config.budget.spillPreviewTokens,
+    onSpill: (s) => {
+      void deps.events.append({ type: 'spill', frame: ctx.frameId, tool: s.tool, chars: s.chars, path: s.path });
+    },
+  });
+}
+
+/** Record `{frame, tool, ok}` for one handler call and return the result unchanged. */
+export async function recorded(deps: ToolDeps, ctx: ToolContext, tool: string, r: ToolResult): Promise<ToolResult> {
+  await deps.events.append({ type: 'harness_tool', frame: ctx.frameId, tool, ok: !r.isError });
+  return r;
+}
+
+/** Wrap a handler: store errors become `isError` results, and every call is recorded. */
+export function wrap<A>(
+  deps: ToolDeps,
+  tool: string,
+  fn: (args: A, ctx: ToolContext) => Promise<ToolResult>,
+): (args: A, ctx: ToolContext) => Promise<ToolResult> {
+  return async (args, ctx) => {
+    let r: ToolResult;
+    try {
+      r = await fn(args, ctx);
+    } catch (e) {
+      r = fail(`${tool}: ${(e as Error).message}`);
+    }
+    return recorded(deps, ctx, tool, r);
+  };
+}
+
+export const firstLine = (s: string): string => s.split('\n', 1)[0] ?? '';

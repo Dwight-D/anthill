@@ -1,0 +1,260 @@
+import { budgetLimits } from './budget.ts';
+import type { DoneReason } from '../provider.ts';
+import type { Charter, FrameRecord, FrameStore } from '../store/frame-store.ts';
+import type { EscalationStore } from '../store/escalation-store.ts';
+import type { NoteStore } from '../store/note-store.ts';
+import type { RunStore } from '../store/run-store.ts';
+import type { Task, TaskStore } from '../store/task-store.ts';
+
+const MAX_TASK_ROWS = 40;
+const MAX_NOTE_LINES = 30;
+
+/** Stores a cycle message is rendered from. */
+export interface RenderDeps {
+  runDir: string;
+  run: RunStore;
+  frames: FrameStore;
+  tasks: TaskStore;
+  notes: NoteStore;
+  escalations: EscalationStore;
+}
+
+function firstLine(text: string): string {
+  return text.split('\n', 1)[0] ?? '';
+}
+
+/** `renderCharter(charter)`: the text of `charter.md`. */
+export function renderCharter(c: Charter): string {
+  const lines = ['## Intent', c.intent, '## Success criteria', ...c.criteria.map((x) => `- ${x}`)];
+  lines.push('## Values and judgements', ...c.values.map((x) => `- ${x}`));
+  if (c.baseline) lines.push('## Baseline', c.baseline);
+  if (c.scope) lines.push('## Scope', c.scope);
+  return lines.join('\n') + '\n';
+}
+
+export interface BackgroundHeadArgs {
+  goal: string;
+  workdir: string;
+  runDir: string;
+  /** Path of the copied plan file (`input.md`) when the input was a file. */
+  inputPath?: string;
+  /** Distilled-background cap in tokens. */
+  backgroundMaxTokens?: number;
+}
+
+export function renderBackgroundHead(a: BackgroundHeadArgs): string {
+  const lines = [
+    '# Goal',
+    a.goal,
+    '',
+    '# Harness',
+    `Workdir: ${a.workdir}`,
+    `Run directory: ${a.runDir}`,
+  ];
+  if (a.inputPath) lines.push(`Plan file: ${a.inputPath}`);
+  const cap = a.backgroundMaxTokens ? ` (at most ${a.backgroundMaxTokens} tokens)` : '';
+  lines.push(
+    '',
+    '# Instructions',
+    'Survey what the goal needs: read the input file, explore the code, and record details as notes. Define the goal. Finish with complete_step carrying:',
+    `- summary: the distilled background${cap}: what exists, constraints, priorities, file references.`,
+    '- charter: the goal definition: intent, observable success criteria, values and judgements, optional baseline and scope. When the input is a plan, its deliverables, acceptance criteria and stated priorities are the definition, restated in the charter. Otherwise derive it from the goal text and the project guidance (README, docs, conventions).',
+    "- next: the root frame's first breadcrumb.",
+    'When no observable criteria can be derived, escalate with a proposed definition as context and alternatives as options; otherwise proceed without asking.',
+  );
+  return lines.join('\n') + '\n';
+}
+
+export interface RootHeadArgs {
+  goal: string;
+  charter: string;
+  background: string;
+  runDir: string;
+  workdir: string;
+  frameId: string;
+  cap: number;
+}
+
+export function renderRootHead(a: RootHeadArgs): string {
+  return (
+    `# Goal\n${a.goal}\n\n# Goal definition (pinned)\n${a.charter}\n\n# Background (distilled)\n${a.background}\n\n` +
+    `# Harness\nRun directory: ${a.runDir}  Workdir: ${a.workdir}\n` +
+    `Frame: ${a.frameId} (root, depth 0). Context cap per frame: ${a.cap} tokens.\n`
+  );
+}
+
+export interface StepHeadArgs {
+  frameId: string;
+  depth: number;
+  parent: string;
+  brief: string;
+  criteria: string;
+  refs: string[];
+  task?: { id: string; title: string; path: string; summary: string; acceptance: string };
+}
+
+export function renderStepHead(a: StepHeadArgs): string {
+  let out =
+    `# Step ${a.frameId} (depth ${a.depth}), pushed by ${a.parent}\n${a.brief}\n\n` +
+    `## Success criteria (set by ${a.parent})\n${a.criteria}\n`;
+  if (a.refs.length > 0) out += `\n## References\n${a.refs.map((r) => `- ${r}`).join('\n')}\n`;
+  if (a.task) {
+    const t = a.task;
+    out += `\n## Task ${t.id}: ${t.title}\nFile: ${t.path}\nSummary: ${t.summary}\nAcceptance:\n${t.acceptance}\n`;
+  }
+  return out;
+}
+
+export function renderDelegateHead(brief: string, files: string[]): string {
+  let out = `# Delegate brief\n${brief}\n`;
+  if (files.length > 0) out += `\n## Files\n${files.map((f) => `- ${f}`).join('\n')}\n`;
+  return out;
+}
+
+/** The only text a delegate's caller receives (§6.3). */
+export function renderDelegateResult(c: FrameRecord, summary: string): string {
+  return (
+    `delegate ${c.id} (${c.tier}) outcome: ${c.outcome ?? 'failed'}; max context ${c.maxContextTokens}\n` +
+    `${summary}\n` +
+    `files: ${c.files && c.files.length > 0 ? c.files.join(', ') : 'none'}\n` +
+    `transcript events: events.jsonl frame=${c.id}`
+  );
+}
+
+/** `renderPrefix(F)`: heads (pins) and approaches (contracts) from the top ancestor down to F. */
+export async function renderPrefix(frames: FrameStore, frame: FrameRecord): Promise<string> {
+  const chain: FrameRecord[] = [];
+  for (let f: FrameRecord | undefined = frame; f; f = f.parent ? await frames.get(f.parent) : undefined) {
+    chain.unshift(f);
+  }
+  let out = '# Stack context\n';
+  for (const f of chain) {
+    const head = await frames.head(f.id);
+    if (f.id === frame.id) {
+      out += `## Frame ${f.id} (${f.kind}, depth ${f.depth}) — current\n${head}`;
+    } else {
+      const approach = (await frames.approach(f.id)) ?? '';
+      out += `## Frame ${f.id} (${f.kind}, depth ${f.depth})\n${head}\n### Approach recorded for ${f.id}\n${approach}\n`;
+    }
+  }
+  return out;
+}
+
+export interface AutoSummaryInput {
+  reason: DoneReason;
+  budget?: 'none' | 'soft' | 'hard';
+  maxContextTokens: number;
+  lastText: string;
+  filesTouched: string[];
+}
+
+/** `renderAutoSummary(F, result)`; `head` is the frame's head text. */
+export function renderAutoSummary(frame: FrameRecord, head: string, r: AutoSummaryInput): string {
+  let why: string;
+  if (r.reason === 'max_turns') why = 'max turns';
+  else if (r.reason === 'end_turn') why = 'no frame tool';
+  else if (r.reason === 'error') why = 'error';
+  else if (r.reason === 'interrupted' && r.budget === 'hard') why = `overflow at ${r.maxContextTokens} tokens`;
+  else why = r.reason;
+  return (
+    `Auto-summary (harness): frame ${frame.id} stopped: ${why}.\n` +
+    `Brief: ${firstLine(head)}\n` +
+    `Files written or edited: ${r.filesTouched.length > 0 ? r.filesTouched.join(', ') : 'none'}\n` +
+    `Last assistant text: ${r.lastText.slice(-800)}`
+  );
+}
+
+/** The first line of a step's brief: the line after the `# Step` heading of its head. */
+function briefFirstLine(head: string): string {
+  const lines = head.split('\n');
+  return lines[0]?.startsWith('# Step ') ? (lines[1] ?? '') : firstLine(head);
+}
+
+async function lastStepResult(d: RenderDeps, f: FrameRecord): Promise<string> {
+  const p = f.pending;
+  if (!p || p.kind === 'first') return 'None (first cycle).';
+  switch (p.kind) {
+    case 'pop': {
+      const c = await d.frames.get(p.child);
+      const summary = (await d.frames.summary(c.id)) ?? '';
+      const brief = briefFirstLine(await d.frames.head(c.id));
+      return (
+        `Step ${c.id} (task ${c.task ?? 'none'}) outcome: ${c.outcome ?? 'failed'}; max context ${c.maxContextTokens}.\n` +
+        `You pushed it to: ${brief}\n` +
+        `Criteria you set:\n${c.contract?.criteria ?? 'none'}\n` +
+        `Its report:\n${summary}\n` +
+        `Its assessment:\n${c.assessment ?? 'none (stopped by the harness)'}\n` +
+        `Files: ${c.files && c.files.length > 0 ? c.files.join(', ') : 'none'}`
+      );
+    }
+    case 'nudge':
+      return p.reason === 'tool_error'
+        ? 'Your last frame-ending tool call was rejected. End this cycle with push_step, complete_step, fail_step or escalate.'
+        : 'Your last cycle ended without push_step, complete_step, fail_step or escalate. End this cycle with one of them.';
+    case 'answer': {
+      const e = await d.escalations.get(p.escalation);
+      return `User answer to ${e.id} (${firstLine(e.question)}):\n${e.answer ?? ''}`;
+    }
+    case 'resumed':
+      return 'The run was resumed after an interruption. Check task status before continuing.';
+    case 'overflow_retry': {
+      const auto = (await d.frames.summary(f.id)) ?? '';
+      return `Your last cycle hit the context limit and was stopped. Auto-summary:\n${auto}\nDo less per cycle: delegate reading, push smaller steps.`;
+    }
+  }
+}
+
+function taskTable(tasks: Task[]): string {
+  const rows = tasks.slice(0, MAX_TASK_ROWS).map((t) => `| ${t.id} | ${t.status} | ${t.order} | ${t.title} |`);
+  const lines = ['| id | status | order | title |', '|---|---|---|---|', ...rows];
+  if (tasks.length > MAX_TASK_ROWS) lines.push(`+${tasks.length - MAX_TASK_ROWS} more (task_list)`);
+  const count = (s: Task['status']) => tasks.filter((t) => t.status === s).length;
+  lines.push(
+    `Counts: new ${count('new')}, in-progress ${count('in-progress')}, blocked ${count('blocked')}, ` +
+      `done ${count('done')}, discarded ${count('discarded')}`,
+  );
+  return lines.join('\n');
+}
+
+/**
+ * `renderCycle(F)`: the message appended at the anchor each cycle. `Cycle <n>` is `F.cycles + 1`
+ * (the engine increments `cycles` after the run). The auto-summary of an `overflow_retry` is read
+ * from F's `summary.md`.
+ */
+export async function renderCycle(d: RenderDeps, f: FrameRecord): Promise<string> {
+  const run = await d.run.load();
+  const all = await d.tasks.list();
+  const scoped =
+    f.kind === 'step' && f.task ? all.filter((t) => t.id === f.task || t.parent === f.task) : f.kind === 'step' ? [] : all;
+  const notes = await d.notes.index();
+  const limits = budgetLimits(run.config.budget);
+
+  const out: string[] = [`# Cycle ${f.cycles + 1} — frame ${f.id}`, '## Last step result', await lastStepResult(d, f)];
+  if (f.awaitingVerdict && f.pending?.kind !== 'pop') {
+    out.push(
+      '## Awaiting your judgement',
+      `Step ${f.awaitingVerdict} returned and is not judged. Call judge_step before push_step or complete_step.`,
+    );
+  }
+  out.push('## Plan', (await d.run.readText('plan.md')) || 'No plan yet.');
+  out.push('## Tasks', taskTable(scoped));
+  out.push('## Notes');
+  for (const n of notes.slice(0, MAX_NOTE_LINES)) out.push(`- ${n.path} — ${n.title}`);
+  if (notes.length > MAX_NOTE_LINES) out.push(`+${notes.length - MAX_NOTE_LINES} more`);
+  out.push(
+    '## Budget',
+    `Anchor context ${f.anchor?.contextTokens ?? 0} tokens; soft ${limits.soft}; hard ${limits.hard}; cap ${limits.cap}.`,
+  );
+  out.push('## Next');
+  if (f.next) out.push(`Your breadcrumb: ${f.next}`);
+  if (f.awaitingVerdict) out.push(`Judge ${f.awaitingVerdict} first (judge_step).`);
+  const firstCycle = !f.pending || f.pending.kind === 'first';
+  if (f.kind === 'root' && firstCycle && all.length === 0) {
+    out.push(
+      'No tasks exist. Push a planning step that creates tasks (task_create) and writes the plan (plan_write).',
+    );
+    if (run.input.kind === 'file') out.push(`The plan file is at ${d.runDir}/input.md.`);
+  }
+  out.push('End this cycle with push_step, complete_step, fail_step or escalate.');
+  return out.join('\n') + '\n';
+}
