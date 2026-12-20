@@ -376,7 +376,7 @@ test('head turn requests: no continuation -> prefix + suffix only; with continua
     const root = env.provider.calls.filter((c) => c.request.frameId === 'F-0002');
     const rootHead = root[0]!.request;
     assert.equal(rootHead.continuation, undefined);
-    assert.equal(rootHead.append, HEAD_TURN_SUFFIX);
+    assert.equal(rootHead.append, HEAD_TURN_SUFFIX.trimStart());
     assert.equal(rootHead.prefix.length, 1);
     assert.equal(rootHead.prefix[0]!.role, 'user');
     assert.match(rootHead.prefix[0]!.text, /F-0002/);
@@ -450,8 +450,8 @@ test('overflow: auto-summary is shown in the retry cycle, then the frame complet
     'F-0001': [
       approach('bg approach'),
       run(
-        { calls: [{ builtin: 'write', input: { file_path: 'x.ts' }, output: 'ok' }], usage: { contextTokens: 1000 } },
-        { text: 'working on it', usage: { contextTokens: 46000 } },
+        { text: 'working on it', usage: { contextTokens: 1000 } },
+        { calls: [{ builtin: 'write', input: { file_path: 'x.ts' }, output: 'ok' }], usage: { contextTokens: 46000 } },
       ),
       once('complete_step', {
         outcome: 'done',
