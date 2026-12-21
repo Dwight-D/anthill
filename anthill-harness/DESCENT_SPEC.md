@@ -1,6 +1,7 @@
-# Descent as a line of questions (draft for review)
+# Descent as a line of questions
 
-Status: **draft, not built.** Replaces `LEAD_SPEC.md` §13 and answers part of §12 once agreed.
+Status: **agreed with the user 2026-12-21, to be built.** Replaces `LEAD_SPEC.md` §13 and gives a
+first answer to §12.
 Sources: the user's direction (2026-12-21), the planning probe
 (`analysis/2026-12-21-planning-probe.md`), `DECISIONS.md` D4 and D11.
 
@@ -89,14 +90,27 @@ instead of stopping at the first acceptable answer.
 - **`inquire`** stays and becomes the *look* descent.
 - **`task_*`, `plan_write`** are not offered to frames working this way. The task board as a
   human-facing record of increments (phase 2) is a separate question.
-- **Judging** (`judge_step`) becomes part of restating: does the answer answer the question?
+- **Judging**: no independent check of a returned answer for now. The parent takes the returned
+  facts and asks a *look* question when in doubt. Evidence checks come back later, for correctness
+  and reliability, once runs show the approach works.
+- **The switch.** `lead.mode: "questions" | "plan"` (default `questions`); `plan` is the
+  behaviour of `LEAD_SPEC.md` §1–7, kept for comparison (`DECISIONS.md`).
 
-## 7. Open points for the user
+## 7. Decisions (user, 2026-12-21)
 
-1. Open questions in the frame: keep (as specified in §2) or leave them out and let the frame
-   hold only want and facts?
-2. Cap on facts per frame, and whether older facts may be merged by the frame itself.
-3. Whether a *make* descent's result needs an independent check before the parent accepts its
-   facts (today's judge evidence), or the parent asks a *look* question when in doubt.
-4. Validation: one probe on the Spark GUI goal comparing the first ten minutes with the planning
-   probe (what the root holds, how many steps it committed to in advance).
+1. **Open questions stay in the frame.** They set an exploratory tone, and keeping the parent's
+   context in play to guide the approach is the point of the stack (otherwise plain subagents
+   would do). If frames oversteer on them, hide them (`lead.openQuestions: false`).
+2. **No checks on returns for now** (§6).
+3. **Success definition is optional** and is a fact like any other (§2).
+4. **The concept map is parked** (§6).
+
+Tunable, not decided: the cap on facts per frame (`lead.maxFacts`, start at 7; the frame merges
+older facts itself when it is over).
+
+## 8. Validation (controller, live)
+
+One probe on the Spark GUI goal (Spark at 2e8388e, single-branch clone), stopped after about ten
+minutes or the third return to the root, compared with the planning probe
+(`analysis/2026-12-21-planning-probe.md`): what the root holds (want, facts, open questions), how
+far ahead it committed, what each descent asked, what it kept after each return.

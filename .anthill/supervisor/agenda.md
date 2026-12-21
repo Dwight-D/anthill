@@ -31,8 +31,20 @@ Updated: 2026-12-21 (harness MVP done; maturing it toward the Spark proof)
   main (7c2bd1c, not pushed: the user pushes). Harness items ANT-74..ANT-97 are closed; findings in
   `anthill-harness/DECISIONS.md` (D4 steer, D6 anchor fork). Open questions for later runs, not
   scheduled (each spends quota): tuning `descent.pushAtFraction`; whether a strong frame should hand
-  bulk reads to small under the threshold (D7). Rung 3 CLI patches (`E:\Dev\harness-runsung3\patches`,
+  bulk reads to small under the threshold (D7). Rung 3 CLI patches (`E:\Dev\harness-runs
+ung3\patches`,
   ANT-3/4/50) await the user's merge decision.
+- Machine (user, 2026-12-21): work now happens on macOS; the WSL and E: drive instructions below
+  no longer apply. Spark is checked out at `~/code/spark`; run logs go to `~/code/harness-runs/`.
+- Conceptual model (user, 2026-12-21), the thing to get right: the stack as a line of questions.
+  Agents form understanding gradually while descending and throw it away once the question that
+  unlocks the next step is answered; no waterfall plan run up and down the stack. A loose but
+  somewhat opinionated framework that relies on model intelligence, never prescribing a sequence
+  (a success definition is welcome, not mandatory); some wandering and going broad is wanted. Keep
+  the parent's context in play to guide the approach. Agreed contract:
+  `anthill-harness/DESCENT_SPEC.md` (open questions kept in the frame, hide them if agents
+  oversteer; concept map parked; checks on returns deferred until the concept is seen to work).
+  Must stay domain-neutral: 3D modelling, a communication plan, a branding strategy, not only code.
 - Objective (user, 2026-12-21): cost efficiency with output quality and
   preserved context. Delegation has no value in itself: a strong model
   doing work itself is right when the work needs that reasoning and its
