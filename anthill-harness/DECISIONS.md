@@ -186,7 +186,8 @@ waiting for data).
   budget (tool results), telling it to hand the remaining implementation and its build/test loop to
   a medium step with a spec-grade brief, and bulk reading to a fresh small handoff. (c) Large-tier
   frames get no file-writing tools, so implementation must be handed off.
-- **Planned: (b)** (ANT-101), thresholds in config so small goals that fit under them are
+- **In force: (b)** (ANT-101). Config `delegation`: `implementChars` 12000, `ingestChars` 80000
+  (each null = off), `steer` true; thresholds in config so small goals that fit under them are
   unaffected (D4 still holds for them). (c) is rejected for now: small integration fixes would each
   cost a handoff.
 - **Evidence.** Spark mission, run 20261221-120628: the opus root's tool inputs were ~154k chars

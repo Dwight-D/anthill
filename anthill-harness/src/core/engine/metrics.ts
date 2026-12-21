@@ -19,6 +19,12 @@ export interface MetricsTotals {
   delegates: Record<Tier, number>;
   /** `push_threshold` steers (lazy descent). */
   pushSteers: number;
+  /** Code produced: input chars of write/edit calls plus shell calls over 300 chars. */
+  producedChars: number;
+  /** Tool-result chars the frame read into its context. */
+  ingestedChars: number;
+  /** `delegation_steer` events (implement and ingest). */
+  delegationSteers: number;
   frames: number;
 }
 
@@ -108,6 +114,9 @@ const zeroTotals = (): MetricsTotals => ({
   toolCalls: {},
   delegates: { small: 0, medium: 0, large: 0 },
   pushSteers: 0,
+  producedChars: 0,
+  ingestedChars: 0,
+  delegationSteers: 0,
   frames: 0,
 });
 
@@ -122,6 +131,9 @@ function addInto(a: MetricsTotals, b: MetricsTotals): void {
   for (const [k, v] of Object.entries(b.toolCalls)) a.toolCalls[k] = (a.toolCalls[k] ?? 0) + v;
   for (const t of TIERS) a.delegates[t] += b.delegates[t];
   a.pushSteers += b.pushSteers;
+  a.producedChars += b.producedChars;
+  a.ingestedChars += b.ingestedChars;
+  a.delegationSteers += b.delegationSteers;
   a.frames += b.frames;
 }
 
@@ -164,8 +176,16 @@ function applyEvent(t: MetricsTotals, e: HarnessEvent): void {
     case 'tool_call': {
       const name = String(e.name ?? 'unknown');
       t.toolCalls[name] = (t.toolCalls[name] ?? 0) + 1;
+      const inputChars = n(e.inputChars);
+      if (e.builtin === 'write' || e.builtin === 'edit' || (e.builtin === 'shell' && inputChars > 300)) t.producedChars += inputChars;
       break;
     }
+    case 'tool_result':
+      t.ingestedChars += n(e.chars);
+      break;
+    case 'delegation_steer':
+      t.delegationSteers += 1;
+      break;
     case 'delegate':
       if (e.tier === 'small' || e.tier === 'medium' || e.tier === 'large') t.delegates[e.tier] += 1;
       break;
@@ -195,7 +215,7 @@ function countReReads(events: HarnessEvent[], parent: string, child: string): nu
 }
 
 const hasContent = (t: MetricsTotals): boolean =>
-  t.requests > 0 || Object.keys(t.toolCalls).length > 0 || TIERS.some((x) => t.delegates[x] > 0) || t.pushSteers > 0;
+  t.requests > 0 || Object.keys(t.toolCalls).length > 0 || TIERS.some((x) => t.delegates[x] > 0) || t.pushSteers > 0 || t.delegationSteers > 0;
 
 /** Read-only report of a run directory: every number derives from events.jsonl and the frame records. */
 export async function buildMetrics(runDir: string): Promise<MetricsReport> {
@@ -407,6 +427,8 @@ export function formatMetrics(r: MetricsReport): string {
     const dels = TIERS.filter((x) => f.own.delegates[x] > 0);
     if (dels.length > 0) parts.push(`delegates ${dels.map((x) => `${x} ${f.own.delegates[x]}`).join(', ')}`);
     if (f.own.pushSteers > 0) parts.push(`push steers ${f.own.pushSteers}`);
+    if (f.own.producedChars > 0 || f.own.ingestedChars > 0) parts.push(`produced ${fmt(f.own.producedChars)} chars, ingested ${fmt(f.own.ingestedChars)} chars`);
+    if (f.own.delegationSteers > 0) parts.push(`delegation steers ${f.own.delegationSteers}`);
     if (parts.length > 0) out.push(`${ind}    ${parts.join('; ')}`);
     const fork: string[] = [];
     const known = (v: number | null): string => (v === null ? '?' : fmt(v));
@@ -419,7 +441,10 @@ export function formatMetrics(r: MetricsReport): string {
   };
   for (const f of r.frames) walk(f, 0);
   out.push('by tier:');
-  for (const t of TIERS) out.push(`  ${t} ${tok(r.byTier[t])}`);
+  for (const t of TIERS) {
+    const b = r.byTier[t];
+    out.push(`  ${t} ${tok(b)}; produced ${fmt(b.producedChars)} chars, ingested ${fmt(b.ingestedChars)} chars, delegation steers ${b.delegationSteers}`);
+  }
   out.push(`total: ${tok(r.total)}`);
   const j = r.judging;
   out.push(
@@ -455,6 +480,9 @@ export function summaryLine(r: MetricsReport, extra: { commit?: string | null } 
     steps: r.frameKinds.step,
     delegates,
     pushSteers: r.total.pushSteers,
+    delegationSteers: r.total.delegationSteers,
+    producedChars: r.total.producedChars,
+    ingestedChars: r.total.ingestedChars,
     tasksDone: r.tasks.done,
     capViolations: r.capViolations,
     judging: r.judging,

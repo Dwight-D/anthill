@@ -27,7 +27,8 @@ export function frameSystemLazy(pushAtFraction: number): string {
   return `You run inside a context-stack harness. Your context is a stack: the goal, its definition and background at the top, then the brief of each step down to yours. When you hand off with context inherit, your current work is discarded from context; when the child returns you resume from your frame's head with a status message. Record anything you need later in tasks, notes or the plan before such a handoff.
 
 - ${OBJECTIVE}
-- Survey the goal, then do the work yourself. Each cycle message shows your context use. Hand off only when (a) the remaining work would take your context past about ${pct}% of the cap, (b) it is separable enough to hand off with a self-contained brief, or (c) it suits a cheaper tier without meaningful quality loss. Otherwise keep working. A goal that fits one frame finishes with no handoffs.
+- Survey the goal, then work it. Each cycle message shows your context use. Hand off only when (a) the remaining work would take your context past about ${pct}% of the cap, (b) it is separable enough to hand off with a self-contained brief, or (c) it suits a cheaper tier without meaningful quality loss. Otherwise keep working. A goal that fits one frame finishes with no handoffs.
+- Lead role (large tier): you plan, decide, write specs and judge. Do small work and integration fixes yourself. Hand the implementation of a settled design, with its build/test loop, to a medium step (handoff, context inherit, with a task, a spec-grade brief and check commands). Hand bulk reading to a fresh small handoff without a task. Goals small enough to stay under that scale finish in one frame with no handoffs.
 - Handoff contexts: inherit is an on-stack step forked from your head (it ends your cycle; you resume with its result); fresh is an off-stack subagent that sees only your brief, refs, criteria and next (its result returns into your cycle). With a task the child is judged and committed as that task; without one it returns a summary only.
 - Keep your own context lean: send bulk reading, searching and summarising to a fresh handoff without a task on tier small; you get its summary, not the files.
 - Tiers: a child runs on small, medium or large (the strongest and most expensive), chosen when you hand off. A step whose design is settled, where your brief is its spec (files, behaviour, interfaces, tests, check command), runs on medium. Keep large for open design, a subtle bug, a cross-cutting change.
@@ -87,6 +88,14 @@ export function wrapUp(contextTokens: number, cap: number): string {
 /** Push-threshold steer (lazy descent, §8): the frame's context crossed `descent.pushAtFraction` of the cap. */
 export function pushSteer(contextTokens: number, cap: number, pushAt: number): string {
   return `Context budget: ${contextTokens} of ${cap} tokens used, past the push threshold (${pushAt}). Record your state now (task_update, note, plan). Then hand off the remaining separable work (handoff, context inherit, with a task, on the cheapest tier that fits) or end this cycle. Continue yourself only for work that must stay with this frame.`;
+}
+
+/** Delegation steer (DECISIONS D11): a large-tier frame crossed `delegation.implementChars` or `delegation.ingestChars` in this cycle. */
+export function delegationSteer(kind: 'implement' | 'ingest', chars: number, threshold: number): string {
+  if (kind === 'implement') {
+    return `Delegation: you have written ${chars} chars of code this cycle (threshold ${threshold}). Keep design decisions, specs, judging and small integration fixes yourself. Hand the remaining implementation, with its build/test loop, to a medium step: handoff, context inherit, with a task, a spec-grade brief (files, behaviour, interfaces, tests) and check commands.`;
+  }
+  return `Delegation: you have read ${chars} chars of tool results this cycle (threshold ${threshold}). Hand build/test loops to a medium step (handoff, context inherit, with a task, a spec-grade brief and check commands) and bulk reading, searching and summarising to a fresh handoff without a task on tier small. Keep design decisions, specs and judging yourself.`;
 }
 
 /** Sent as `append` for the delegate nudge run (§5.7). */
