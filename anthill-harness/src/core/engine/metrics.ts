@@ -17,6 +17,8 @@ export interface MetricsTotals {
   peakContext: number;
   toolCalls: Record<string, number>;
   delegates: Record<Tier, number>;
+  /** `push_threshold` steers (lazy descent). */
+  pushSteers: number;
   frames: number;
 }
 
@@ -105,6 +107,7 @@ const zeroTotals = (): MetricsTotals => ({
   peakContext: 0,
   toolCalls: {},
   delegates: { small: 0, medium: 0, large: 0 },
+  pushSteers: 0,
   frames: 0,
 });
 
@@ -118,6 +121,7 @@ function addInto(a: MetricsTotals, b: MetricsTotals): void {
   a.peakContext = Math.max(a.peakContext, b.peakContext);
   for (const [k, v] of Object.entries(b.toolCalls)) a.toolCalls[k] = (a.toolCalls[k] ?? 0) + v;
   for (const t of TIERS) a.delegates[t] += b.delegates[t];
+  a.pushSteers += b.pushSteers;
   a.frames += b.frames;
 }
 
@@ -165,6 +169,9 @@ function applyEvent(t: MetricsTotals, e: HarnessEvent): void {
     case 'delegate':
       if (e.tier === 'small' || e.tier === 'medium' || e.tier === 'large') t.delegates[e.tier] += 1;
       break;
+    case 'push_threshold':
+      t.pushSteers += 1;
+      break;
   }
 }
 
@@ -188,7 +195,7 @@ function countReReads(events: HarnessEvent[], parent: string, child: string): nu
 }
 
 const hasContent = (t: MetricsTotals): boolean =>
-  t.requests > 0 || Object.keys(t.toolCalls).length > 0 || TIERS.some((x) => t.delegates[x] > 0);
+  t.requests > 0 || Object.keys(t.toolCalls).length > 0 || TIERS.some((x) => t.delegates[x] > 0) || t.pushSteers > 0;
 
 /** Read-only report of a run directory: every number derives from events.jsonl and the frame records. */
 export async function buildMetrics(runDir: string): Promise<MetricsReport> {
@@ -399,6 +406,7 @@ export function formatMetrics(r: MetricsReport): string {
     if (tools.length > 0) parts.push(`tools ${tools.map(([k, v]) => `${k} ${v}`).join(', ')}`);
     const dels = TIERS.filter((x) => f.own.delegates[x] > 0);
     if (dels.length > 0) parts.push(`delegates ${dels.map((x) => `${x} ${f.own.delegates[x]}`).join(', ')}`);
+    if (f.own.pushSteers > 0) parts.push(`push steers ${f.own.pushSteers}`);
     if (parts.length > 0) out.push(`${ind}    ${parts.join('; ')}`);
     const fork: string[] = [];
     const known = (v: number | null): string => (v === null ? '?' : fmt(v));
@@ -446,6 +454,7 @@ export function summaryLine(r: MetricsReport, extra: { commit?: string | null } 
     frames: r.frameKinds,
     steps: r.frameKinds.step,
     delegates,
+    pushSteers: r.total.pushSteers,
     tasksDone: r.tasks.done,
     capViolations: r.capViolations,
     judging: r.judging,

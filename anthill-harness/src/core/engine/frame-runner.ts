@@ -14,7 +14,7 @@ import {
 import type { EventLog } from '../store/event-log.ts';
 import type { FrameRecord } from '../store/frame-store.ts';
 import { BudgetGuard, type BudgetLimits } from './budget.ts';
-import { wrapUp } from './prompts.ts';
+import { pushSteer, wrapUp } from './prompts.ts';
 import { outputGuard } from './spill.ts';
 
 export interface RunResult {
@@ -51,6 +51,7 @@ export interface FrameRunnerDeps {
   events: EventLog;
   runDir: string;
   budget: HarnessConfig['budget'];
+  descent: HarnessConfig['descent'];
 }
 
 const WRITE_BUILTINS = new Set(['write', 'edit']);
@@ -77,6 +78,10 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
       const guard = new BudgetGuard(limits);
       const log = (e: Parameters<EventLog['append']>[0]) => deps.events.append({ frame: frame.id, ...e });
       let footer = false; // soft threshold without steer: harness-tool results end with the wrap-up text
+      let pushFooter = false; // push threshold without steer: harness-tool results end with the push text
+      let pushSeen = false; // the push threshold fires once per run (one cycle)
+      const pushAt = Math.floor(limits.cap * deps.descent.pushAtFraction);
+      const pushEligible = deps.descent.mode === 'lazy' && deps.descent.steer && pushAt < limits.soft;
       let lastContext = 0;
       let hardSeen = false; // once hard has fired, a later soft is ignored
       let awaitFirstUsage = false; // the next usage event belongs to the request that wrote the first text
@@ -85,7 +90,9 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
         ...t,
         handler: async (args, ctx) => {
           const r = await t.handler(args, ctx);
-          return footer ? { ...r, content: `${r.content}\n\n${wrapUp(lastContext, limits.cap)}` } : r;
+          if (footer) return { ...r, content: `${r.content}\n\n${wrapUp(lastContext, limits.cap)}` };
+          if (pushFooter) return { ...r, content: `${r.content}\n\n${pushSteer(lastContext, limits.cap, pushAt)}` };
+          return r;
         },
       });
 
@@ -164,6 +171,12 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
               });
               if (guard.overCap > overBefore) {
                 await log({ type: 'cap_exceeded', contextTokens: ev.contextTokens, cap: limits.cap });
+              }
+              if (pushEligible && !pushSeen && !hardSeen && action === 'none' && ev.contextTokens >= pushAt) {
+                pushSeen = true;
+                await log({ type: 'push_threshold', contextTokens: ev.contextTokens, threshold: pushAt });
+                if (deps.provider.capabilities.steer && run.steer) run.steer(pushSteer(ev.contextTokens, limits.cap, pushAt));
+                else pushFooter = true;
               }
               if (action === 'soft' && !hardSeen) {
                 await log({ type: 'budget_soft', contextTokens: ev.contextTokens, threshold: limits.soft });
