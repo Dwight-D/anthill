@@ -189,7 +189,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       },
       read: (f) => base.read(f),
     };
-    const toolDeps: ToolDeps = { config, run, frames, tasks, notes, escalations, events };
+    const toolDeps: ToolDeps = { config, run, frames, tasks, notes, escalations, events, runDir };
     toolDeps.stamp = stamp;
     if (deps.freshRunner) toolDeps.runFresh = deps.freshRunner(toolDeps);
     toolDeps.steps = {

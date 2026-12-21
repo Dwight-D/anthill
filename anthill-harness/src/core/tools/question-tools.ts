@@ -19,6 +19,8 @@ export function newestFacts(prev: string[], facts: string[]): string[] {
   return facts.length > 0 ? [facts[facts.length - 1] as string] : [];
 }
 
+const runDirOf = (deps: ToolDeps, ctx: { runDir: string }): string => deps.runDir || ctx.runDir;
+
 function renderState(want: string, facts: string[], open: string[], now?: string): string {
   return [`Want: ${want}`, ...facts.map((f) => `- ${f}`), ...open.map((q) => `? ${q}`), ...(now ? [`Now: ${now}`] : [])].join('\n');
 }
@@ -75,7 +77,7 @@ export function stateTool(deps: ToolDeps): ToolDef {
       };
       const restated = frame.restateDue !== undefined;
       await deps.frames.update(frame.id, { state, restateDue: undefined });
-      await createLineLog(ctx.runDir, () => isoStamp(deps)).state(frame.id, state, open, frame.restateDue);
+      await createLineLog(runDirOf(deps, ctx), () => isoStamp(deps)).state(frame.id, state, open, frame.restateDue);
       await deps.events.append({
         type: 'state',
         frame: frame.id,
@@ -138,7 +140,7 @@ export function descendTool(deps: ToolDeps): ToolDef {
       if (problem) return fail(problem);
       const refs = a.refs ?? [];
       const workdir = (await deps.run.load()).workdir;
-      const resolved = refs.map((r) => resolveRef(ctx.runDir, workdir, r));
+      const resolved = refs.map((r) => resolveRef(runDirOf(deps, ctx), workdir, r));
       const missing = refs.filter((_, i) => resolved[i] === undefined);
       if (missing.length > 0) return fail(`refs not found: ${missing.join(', ')}`);
       const goal = (await deps.run.readText('goal.md')) ?? '';
@@ -181,7 +183,7 @@ export function descendTool(deps: ToolDeps): ToolDef {
         ...(a.scope ? { scope: a.scope } : {}),
         refs: abs,
       });
-      const { child, r } = await runReadOnlyChild(deps, ctx as ToolContext, caller, {
+      const { child, r } = await runReadOnlyChild(deps, { ...(ctx as ToolContext), runDir: runDirOf(deps, ctx) }, caller, {
         head,
         tier,
         mode: 'look',
@@ -193,7 +195,7 @@ export function descendTool(deps: ToolDeps): ToolDef {
           ? { facts: ai.facts, pointers: ai.pointers, ...(ai.reframe ? { reframe: ai.reframe } : {}), ...(ai.way ? { way: ai.way } : {}) }
           : undefined;
       const updated = answer ? await deps.frames.update(child.id, { answer }) : child;
-      const log = createLineLog(ctx.runDir, () => isoStamp(deps));
+      const log = createLineLog(runDirOf(deps, ctx), () => isoStamp(deps));
       await deps.events.append({ type: 'descent', frame: caller.id, child: child.id, way: 'look', tier });
       await deps.events.append({
         type: 'answer',
