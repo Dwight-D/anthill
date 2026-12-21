@@ -16,6 +16,8 @@ Updated: 2026-12-21 (harness MVP done; maturing it toward the Spark proof)
 
 ## Now (2026-12-21): mature the context-stack harness toward the Spark proof
 
+- Resume here: `.anthill/supervisor/scratchpad/2026-12-21-harness-handover.md` (state, next steps,
+  how to run a live probe).
 - Roadmap (user, 2026-12-21): **Phase 1 (now)** a viable one-shot workflow, cost cut by a
   delegation strategy (ANT-101): the frame and judge stay opus (judgement is the point; a cheaper
   frame model is rejected, DECISIONS D1), opus hands implementation and bulk reading to cheaper
