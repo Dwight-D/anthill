@@ -543,8 +543,8 @@ test('delegation counters show in the text report, summaryLine and JSON', async 
   await withMetrics(
     (r) => {
       const text = formatMetrics(r);
-      assert.match(text, /produced 1s001 chars/);
-      assert.match(text, /ingested 5s000 chars/);
+      assert.match(text, /produced 1\s001 chars/);
+      assert.match(text, /ingested 5\s000 chars/);
       const s = summaryLine(r);
       assert.equal(s.producedChars, 1041);
       assert.equal(s.ingestedChars, 5060);
