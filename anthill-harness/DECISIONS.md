@@ -208,3 +208,21 @@ waiting for data).
 - **Options.** (a) An external watcher script per run. (b) In-process: the engine checks rules
   on every event, writes `watch.json` and `watchdog` events; `harness watch` follows the log.
 - **In force: (b).** ANT-87. Budget breach with `hardStop` interrupts the run (resumable).
+
+## D12. How a lead moves a goal forward
+
+- **Options.** (a) Plan (`LEAD_SPEC.md` §1-7): concept map, tasks, plan, judged steps. (b) A line of
+  questions (`DESCENT_SPEC.md`): each frame holds a want, facts and open questions, opens one child
+  per question (`descend`, way look, try or make), receives an answer of facts and pointers, and
+  restates its frame before it descends again.
+- **In force: (b)** as `lead.mode: "questions"` (default, ANT-107). (a) stays behind
+  `lead.mode: "plan"` for comparison; the baseline config is `{mode: "plan", map: true}`.
+- **Implications.**
+  - No tasks, plan, charter or background frame in a questions run.
+  - The concept map is parked behind `lead.map` (default false).
+  - No checks on returns (the user confirmed this; they may be added later).
+  - The harness commits each `make` answer.
+  - Restatement is enforced: `descend` is refused until `state` has been called after a return.
+  - The facts cap is `lead.maxFacts` (default 7); `lead.openQuestions` can hide open questions.
+- **Evidence.** `analysis/2026-12-21-planning-probe.md` findings 2-5. Pending: the live probe of
+  `DESCENT_SPEC.md` §8.
