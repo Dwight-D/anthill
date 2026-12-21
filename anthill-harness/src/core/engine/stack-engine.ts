@@ -296,6 +296,8 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     const goal = (await s.run.readText('goal.md')) ?? '';
     const charter = (await s.run.readText('charter.md')) ?? '';
     const background = (await s.run.readText('background.md')) ?? '';
+    const lead = config.lead.tiers.includes(config.models.frame);
+    const goalText = lead && run.input?.kind === 'file' ? ((await s.run.readText('input.md')) ?? '') : '';
     const f = await s.frames.create(
       { ...blankFrame('root', 0, config.models.frame), ...(run.rootNext ? { next: run.rootNext } : {}) },
       (id) =>
@@ -307,7 +309,8 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
           workdir,
           frameId: id,
           cap: config.budget.cap,
-          lead: config.lead.tiers.includes(config.models.frame),
+          lead,
+          ...(goalText ? { goalText } : {}),
           ...(run.charterSource === 'plan' ? { survey: `${s.runDir}/input.md` } : {}),
         }),
     );
