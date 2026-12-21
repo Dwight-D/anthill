@@ -393,6 +393,8 @@ export interface ClaudeProviderOptions {
   tiers: Record<Tier, string>;          // default {small:'haiku', medium:'sonnet', large:'opus'}
   cliPath?: string;                     // pathToClaudeCodeExecutable (R§1)
   serverName: 'harness';                // MCP server name → tool names mcp__harness__<name>
+  runDir?: () => string | undefined;    // ToolContext.runDir for tool handlers; may be bound later
+  debug?: (message: string) => void;    // diagnostics, e.g. a failed anchor capture
 }
 
 export class ClaudeProvider implements AgentProvider {
@@ -400,6 +402,8 @@ export class ClaudeProvider implements AgentProvider {
   readonly capabilities = { nativeContinuation: true, promptCache: true, steer: true };
   readonly claude: ClaudeExtensions;
   constructor(opts: ClaudeProviderOptions);
+  /** Supplies the run directory handed to tool handlers (ToolContext.runDir). */
+  bindRunDir(get: () => string | undefined): void;
   runFrame(req: FrameRequest): FrameRun;
   close(): Promise<void>;
 }
@@ -1298,7 +1302,7 @@ are in `allowedTools`).
   starts with `Resume rejected`, or a resume of a missing session →
   throw `ContinuationRejected` (R§2).
 - `interrupt()` → `Query.interrupt()` (R§3); drain the iterator; emit
-  `done{reason:'interrupted'}`. `close()` aborts via `abortController`.
+  `done{reason:'interrupted'}`. `interrupt()` and `close()` also abort the run's `abortController`, which fires `ToolContext.signal` so a running `delegate` stops.
 - The iterator throws after an `error_max_turns` result (R experiments,
   negative finding): catch it and emit `done{reason:'max_turns'}`.
 
