@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-21 ANT-94 — done: Delivered; controller live: demo 9/9 with handoff; explicit fresh untasked handoff on small worked ($0.02 child); unprompted bulk-read goal chose no handoff under the push threshold (recorded in DECISIONS D7)
 - 2026-12-21 ANT-93 — done: Delivered; controller live: demo plan 9/9 with no background frame, $0.45 / 1.9 min / 10 requests (logs-demo93)
 - 2026-12-21 ANT-92 — done: Delivered + controller fix (commit on task done). Live: small goal one frame no pushes $0.14/6 req; demo plan 9/9 lazy $0.59/2.4 min/16 req, 5 commits; metrics in E:\Dev\harness-runs\logs92 and logs-demo92
 - 2026-12-21 ANT-91 — done: Delivered; controller live check: parent attached commands to 3/4 criteria, harness ran them, evidence/F-0003/evidence.md (diff stat, outputs) shown to judge, accepted; evidence event logged
