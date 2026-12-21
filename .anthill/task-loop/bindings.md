@@ -43,7 +43,9 @@ blocked at plan.
   the whole suite.
 - `anthill-claude/`: `node --test tests/` then `claude plugin test .`
   Arguments: none; both run in full.
-- `anthill-harness/`: `npm test` (deterministic, fake provider; no model
+- `anthill-harness/`: `PATH="$HOME/.local/node/current/bin:$PATH" npm test`
+  (Node 24 is required; the prefix puts it first where the default `node` is
+  older, and is harmless where the directory does not exist; deterministic, fake provider; no model
   calls). Arguments: none; runs in full. Live tests (`HARNESS_LIVE=1
   npm run test:live`) run only when the item's acceptance names them.
 
