@@ -62,6 +62,13 @@ export const HarnessConfigSchema = z
         tickSeconds: posInt,
       })
       .strict(),
+    notify: z
+      .object({
+        outbox: z.string().min(1).nullable(),
+        command: z.array(z.string().min(1)).min(1).nullable(),
+        timeoutSeconds: z.number().positive(),
+      })
+      .strict(),
     claude: z.object({ cliPath: z.string().nullable() }).strict(),
   })
   .strict()
@@ -124,6 +131,7 @@ export const DEFAULT_CONFIG: HarnessConfig = {
     hardStop: false,
     tickSeconds: 15,
   },
+  notify: { outbox: null, command: null, timeoutSeconds: 10 },
   claude: { cliPath: null },
 };
 

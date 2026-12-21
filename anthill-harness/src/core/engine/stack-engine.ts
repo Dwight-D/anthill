@@ -33,7 +33,8 @@ import { frameToolset } from '../tools/toolsets.ts';
 import { budgetLimits } from './budget.ts';
 import { createFrameRunner, type FrameRunner, type RunResult } from './frame-runner.ts';
 import { FRAME_SYSTEM, HEAD_TURN_SUFFIX } from './prompts.ts';
-import { createWatchdog, type WatchAlert, type Watchdog } from './watchdog.ts';
+import { createNotifier, resumeCommand, watchNotice, type NoticeBody, type Notifier } from './notify.ts';
+import { createWatchdog, formatWatchValue, type WatchAlert, type Watchdog } from './watchdog.ts';
 import {
   renderAutoSummary,
   renderBackgroundHead,
@@ -91,6 +92,7 @@ interface Session {
   runner: FrameRunner;
   lock: RunLock;
   watchdog: Watchdog;
+  notifier: Notifier;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -116,6 +118,11 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     const notes = createNoteStore(runDir, clock);
     const escalations = createEscalationStore(runDir, clock);
     const base = createEventLog(runDir, clock);
+    const emitBase = async (e: Omit<HarnessEvent, 'ts'>): Promise<void> => {
+      await base.append(e);
+      deps.onEvent?.({ ts: stamp(), ...e } as HarnessEvent);
+    };
+    const notifier = createNotifier({ config: config.notify, workdir, runDir, clock, emit: emitBase });
     const watchdog = createWatchdog({
       config,
       runDir,
@@ -126,6 +133,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
         deps.onEvent?.({ ts: stamp(), ...e } as HarnessEvent);
       },
       onBudgetBreach: stopForWatchdog,
+      notify: (kind, a) => notifier.send(watchNotice(kind, a)),
     });
     const events: EventLog = {
       async append(e) {
@@ -151,6 +159,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       runner,
       lock,
       watchdog,
+      notifier,
     };
   }
 
@@ -633,6 +642,10 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     if (rel && !rel.startsWith('..') && !isAbsolute(rel) && rel !== '.harness' && !rel.startsWith('.harness/')) {
       exclude.push(rel);
     }
+    if (s.notifier.outbox) {
+      const orel = relative(workdir, s.notifier.outbox).replaceAll('\\', '/');
+      if (orel && !orel.startsWith('..') && !isAbsolute(orel)) exclude.push(orel);
+    }
     for (const t of pending) {
       try {
         const sha = await git.commitAll({ subject: `${t.id}: ${t.title}`, body: await commitBody(s, t) }, exclude);
@@ -736,15 +749,71 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     return RunLock.acquire(runDir, clock);
   }
 
+  /** The terminal supervisor notice: an escalation, or the run's end. Never throws. */
+  async function notifyEnd(s: Session, failure?: unknown): Promise<void> {
+    if (!s.notifier.enabled) return;
+    try {
+      const run = await s.run.load();
+      const runId = basename(s.runDir);
+      const ctx = { runId, workdir, runDir: s.runDir };
+      const frame = run.stack.at(-1);
+      let body: NoticeBody;
+      if (run.status === 'escalated') {
+        const ids = await s.render.escalations.open();
+        const id = ids.at(-1);
+        const esc = id ? await s.render.escalations.get(id) : undefined;
+        body = {
+          kind: 'escalation',
+          ...(esc?.frame || frame ? { frame: esc?.frame ?? frame } : {}),
+          summary: `escalated ${id ?? '?'} (${esc?.frame ?? frame ?? '-'}): ${firstLine(esc?.question ?? '').trim()}`,
+          ...(id ? { escalation: id, path: `${s.runDir}/escalations/${id}.md` } : {}),
+          ...(esc ? { question: esc.question, options: esc.options } : {}),
+          resume: resumeCommand(ctx, true),
+        };
+      } else {
+        const stop = watchdogStop;
+        let summary: string;
+        if (failure) summary = `run stopped by an error: ${firstLine((failure as Error).message ?? String(failure)).trim()}`;
+        else if (run.status === 'done' || run.status === 'failed') {
+          summary = `run ${run.status}: ${firstLine(run.outcome?.summary ?? '').trim()}`;
+        } else if (run.status === 'interrupted' && stop) {
+          summary = `run interrupted by the watchdog: ${stop.rule} value=${formatWatchValue(stop.rule, stop.value)} threshold=${formatWatchValue(stop.rule, stop.threshold)}; resumable`;
+        } else if (run.status === 'interrupted') summary = 'run interrupted; resumable';
+        else summary = `run ${run.status}`;
+        body = {
+          kind: 'run_end',
+          ...(frame ? { frame } : {}),
+          summary,
+          status: run.status,
+          ...(failure ? { error: (failure as Error).message ?? String(failure) } : {}),
+          ...(run.status === 'interrupted' || run.status === 'running' ? { resume: resumeCommand(ctx, false) } : {}),
+        };
+      }
+      s.notifier.send(body);
+    } catch (e) {
+      try {
+        await s.events.append({ type: 'error', message: (e as Error).message, where: 'notify' });
+      } catch {
+        /* never reaches the run */
+      }
+    }
+  }
+
   async function guarded(s: Session): Promise<RunRecord> {
+    let failure: unknown;
     try {
       s.watchdog.start();
       return await drive(s);
+    } catch (e) {
+      failure = e;
+      throw e;
     } finally {
       activeRunner = undefined;
       s.watchdog.stop();
       await s.watchdog.finish((await s.run.load().catch(() => undefined))?.status ?? 'failed');
       await s.lock.release();
+      await notifyEnd(s, failure);
+      await s.notifier.flush();
     }
   }
 

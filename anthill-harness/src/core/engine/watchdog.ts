@@ -59,6 +59,8 @@ export interface WatchdogDeps {
   emit(e: Omit<HarnessEvent, 'ts'>): Promise<void>;
   /** Budget rule newly raised with hardStop: must return without waiting on the run. */
   onBudgetBreach?(alert: WatchAlert): void;
+  /** Supervisor channel: called from raise() only; must return at once. */
+  notify?(kind: 'watchdog' | 'watchdog_stop', alert: WatchAlert): void;
 }
 
 export interface Watchdog {
@@ -122,6 +124,7 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
   let finalStatus: RunStatus | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let failed = false;
+  let stopNotified = false;
 
   const keyOf = (rule: WatchRule, frame?: string): string => `${rule}:${frame ?? 'run'}`;
   const capOf = (frame: string | undefined): number => {
@@ -162,8 +165,9 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
   const scopeOf = (rule: WatchRule): 'frame' | 'run' => (rule === 'context' || rule === 'retries' ? 'frame' : 'run');
 
   /**
-   * The only place an alert leaves the watchdog: appends the `watchdog` event and, for a budget
-   * rule with hardStop, calls the hard-stop hook. ANT-85 routes alerts to the supervisor channel from here.
+   * The only place an alert leaves the watchdog: appends the `watchdog` event, notifies the
+   * supervisor channel and, for a budget rule with hardStop, calls the hard-stop hook and notifies
+   * the stop once per run session.
    */
   async function raise(a: WatchAlert): Promise<void> {
     await deps.emit({
@@ -174,7 +178,22 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
       value: a.value,
       threshold: a.threshold,
     });
-    if (wd.hardStop && BUDGET_RULES.includes(a.rule)) deps.onBudgetBreach?.(a);
+    tellSupervisor('watchdog', a);
+    if (wd.hardStop && BUDGET_RULES.includes(a.rule)) {
+      deps.onBudgetBreach?.(a);
+      if (!stopNotified) {
+        stopNotified = true;
+        tellSupervisor('watchdog_stop', a);
+      }
+    }
+  }
+
+  function tellSupervisor(kind: 'watchdog' | 'watchdog_stop', a: WatchAlert): void {
+    try {
+      deps.notify?.(kind, a);
+    } catch {
+      /* a throwing notify never reaches the run */
+    }
   }
 
   async function clearAlert(a: WatchAlert, value: number, reason: 'below' | 'ended'): Promise<void> {
@@ -376,6 +395,7 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
       lastStep = { type: 'resume', at: nowIso() };
       stopInfo = undefined;
       finalStatus = undefined;
+      stopNotified = false;
     },
     async observe(e) {
       try {
