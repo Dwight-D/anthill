@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { DEFAULT_CONFIG, type HarnessConfig } from '../src/config.ts';
@@ -37,6 +37,7 @@ async function withEnv(fn: (e: Env) => Promise<void>): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'harness-notify-'));
   try {
     const workdir = join(dir, 'work');
+    mkdirSync(workdir, { recursive: true });
     const runDir = join(dir, 'runs', 'run-abc');
     const events: Omit<HarnessEvent, 'ts'>[] = [];
     const e: Env = {
