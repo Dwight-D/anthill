@@ -6,6 +6,9 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-21 ANT-50 — done: Merged from harness rung 3: anthill backlog search
+- 2026-12-21 ANT-4 — done: Merged from harness rung 3: hard-wrap past hyphens
+- 2026-12-21 ANT-3 — done: Merged from harness rung 3: enter submits, answer only open records
 - 2026-12-21 ANT-89 — done: Live suite passes (smoke on handoff flow, mid-turn steer, init probe); background frame refused work handoffs
 - 2026-12-21 ANT-96 — done: Delivered: run --goal-file, refusal of the harness's own directory as workdir, README + wsl.sh; 756 tests pass
 - 2026-12-21 ANT-95 — done: Decided (a) anchor fork from data: Spark mission pushes at 133k-228k past anchor, children re-read 0/1/1 files; DECISIONS.md D6
