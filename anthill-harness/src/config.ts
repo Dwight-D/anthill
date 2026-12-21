@@ -91,13 +91,20 @@ export const HarnessConfigSchema = z
       })
       .strict(),
     /** Lead frames (LEAD_SPEC §2, §8): frames on a tier in `tiers` start as leads (no built-in
-     *  tools, the map/inquire/decide tools); all others, and fresh children, are workers. */
+     *  tools); all others, and fresh children, are workers. `mode` picks how a lead moves the goal
+     *  (DESCENT_SPEC): questions = a line of questions (state, descend, answer), plan = the
+     *  LEAD_SPEC §1-7 architect (map/inquire/decide/tasks). `map` offers the map tools (plan mode
+     *  default off); `openQuestions` keeps open questions in the frame; `maxFacts` caps facts. */
     lead: z
       .object({
         tiers: z.array(tier),
         inquiryTiers: z.object({ glance: tier, survey: tier, study: tier }).strict(),
         reportMaxTokens: posInt,
         mapViewMaxTokens: posInt,
+        mode: z.enum(['questions', 'plan']),
+        map: z.boolean(),
+        openQuestions: z.boolean(),
+        maxFacts: posInt,
       })
       .strict(),
     /** Where the charter comes from (DECISIONS D8): auto pins a plan's acceptance items without a
@@ -215,6 +222,10 @@ export const DEFAULT_CONFIG: HarnessConfig = {
     inquiryTiers: { glance: 'small', survey: 'small', study: 'medium' },
     reportMaxTokens: 1500,
     mapViewMaxTokens: 4000,
+    mode: 'questions',
+    map: false,
+    openQuestions: true,
+    maxFacts: 7,
   },
   charter: { mode: 'auto' },
   stepHeadTurn: false,
@@ -292,5 +303,11 @@ export function runsDirFor(config: HarnessConfig, workdir: string): string {
 /** Parse a stored config snapshot, filling keys added after the snapshot was written. */
 export function withDefaults(snapshot: unknown): HarnessConfig {
   const base = structuredClone(DEFAULT_CONFIG) as unknown as Json;
-  return parseConfig(isObject(snapshot) ? mergeConfig(base, snapshot) : snapshot);
+  if (!isObject(snapshot)) return parseConfig(snapshot);
+  let snap: Json = snapshot;
+  // A run started before lead.mode existed resumes as the plan-mode architect with its map.
+  if (!isObject(snap.lead) || snap.lead.mode === undefined) {
+    snap = { ...snap, lead: { ...(isObject(snap.lead) ? snap.lead : {}), mode: 'plan', map: true } };
+  }
+  return parseConfig(mergeConfig(base, snap));
 }
