@@ -42,7 +42,9 @@ async function prepare(root: string, name: string, fixture: string, plan: string
 }
 
 function extras(workdir: string): Extras {
-  const tests = run('npm', ['test', '--silent'], workdir);
+  // npm is npm.cmd on Windows, which spawnSync cannot launch without a shell.
+  const r = spawnSync('npm test --silent', { cwd: workdir, encoding: 'utf8', shell: true, maxBuffer: 256 * 1024 * 1024 });
+  const tests = { stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
   const count = run('git', ['rev-list', '--count', 'HEAD'], workdir);
   return { testsPassing: parsePassingTests(tests.stdout + tests.stderr), commits: Math.max(0, Number(count.stdout.trim()) - 1) };
 }

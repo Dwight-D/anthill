@@ -25,3 +25,22 @@ Same plan and fixture; harness commit: see `git log` on 2026-12-21 (the lazy-des
 |---|---|---|---|---|
 | lazy descent with background frame | $0.59 | 2.4 min | 16 | n/a |
 | lazy descent with the plan charter | $0.45 | 1.9 min | 10 | 9/9 |
+
+## Run 2026-12-21
+
+Harness commit 48df688; models claude-opus-5-5, opus; plan demo/PLAN.md; fixture demo/fixture.
+
+|  | plain Claude Code | harness |
+|---|---|---|
+| cost | $0.76 | $0.47 |
+| cost by model | claude-opus-5-5 $0.76 | opus $0.47 |
+| wall time | 2.2 min | 1.9 min |
+| requests | 14 | 13 |
+| cache writes | 39.1k | 23.7k |
+| cache reads | 639.9k | 281.2k |
+| output | 16.1k | 14.7k |
+| peak context | 56.8k | 33.7k |
+| fixture tests after | 27 | 20 |
+| commits | 0 | 5 |
+
+Notes: test counts filled in by hand from the two workdirs (the bench run printed n/a: `npm` was spawned without a shell, fixed after this run). Plain Claude Code made no commits because the plan does not ask for them; the harness commits each task itself. Both sides passed all their tests (27 and 20).
