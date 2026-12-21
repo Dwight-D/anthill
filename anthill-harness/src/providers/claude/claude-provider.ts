@@ -10,7 +10,7 @@ import {
   type FrameRun,
   type ProviderCapabilities,
 } from '../../core/provider.ts';
-import { captureAnchor, parseContinuation } from './continuation.ts';
+import { captureAnchor, captureAnchorAt, parseContinuation } from './continuation.ts';
 import { EventMapper } from './events.ts';
 import type { ClaudeExtensions, ClaudeProviderOptions } from './extensions.ts';
 import { buildHooks, type RunState } from './hooks.ts';
@@ -244,7 +244,12 @@ class ClaudeRun implements FrameRun {
     const sessionId = r.sessionId ?? mapper.sessionId;
     if (clean && sessionId) {
       try {
-        continuation = await captureAnchor(sessionId, this.req.cwd);
+        const first = this.req.anchorAt === 'first_assistant';
+        continuation = first
+          ? mapper.firstAssistantUuid
+            ? await captureAnchorAt(sessionId, this.req.cwd, mapper.firstAssistantUuid)
+            : undefined
+          : await captureAnchor(sessionId, this.req.cwd);
       } catch (e) {
         continuation = undefined;
         this.opts.debug?.(`captureAnchor failed for session ${sessionId}: ${(e as Error).message}`);

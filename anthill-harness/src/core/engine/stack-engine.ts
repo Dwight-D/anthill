@@ -34,7 +34,7 @@ import { frameToolset } from '../tools/toolsets.ts';
 import { collectEvidence, decideAutoAccept, renderEvidence, type Evidence } from './evidence.ts';
 import { budgetLimits } from './budget.ts';
 import { createFrameRunner, type FrameRunner, type RunResult } from './frame-runner.ts';
-import { FRAME_SYSTEM, HEAD_TURN_SUFFIX } from './prompts.ts';
+import { frameSystem, headTurnSuffix } from './prompts.ts';
 import { createNotifier, resumeCommand, watchNotice, type NoticeBody, type Notifier } from './notify.ts';
 import { createWatchdog, formatWatchValue, type WatchAlert, type Watchdog } from './watchdog.ts';
 import {
@@ -96,6 +96,9 @@ interface Session {
   watchdog: Watchdog;
   notifier: Notifier;
 }
+
+/** Separates a step's head from its first cycle message when both ride in one request. */
+const HEAD_JOIN = '\n\n';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -258,11 +261,15 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
   function request(
     s: Session,
     f: FrameRecord,
-    p: Pick<FrameRequest, 'prefix' | 'append' | 'maxTurns'> & { continuation?: FrameRequest['continuation'] },
+    p: Pick<FrameRequest, 'prefix' | 'append' | 'maxTurns'> & {
+      continuation?: FrameRequest['continuation'];
+      anchorAt?: FrameRequest['anchorAt'];
+    },
   ): Omit<FrameRequest, 'outputGuard'> {
     return {
       frameId: f.id,
-      system: FRAME_SYSTEM,
+      system: frameSystem(config.descent),
+      ...(p.anchorAt ? { anchorAt: p.anchorAt } : {}),
       model: f.tier,
       cwd: workdir,
       tools: s.tools,
@@ -284,6 +291,10 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
 
   // ---- head turn (§5.4 A) ---------------------------------------------------------------------
 
+  /** The root, the background frame and (with `stepHeadTurn`) steps open with a head turn. A step
+   *  without one is anchored at its first assistant message of its first cycle (DECISIONS D5). */
+  const hasHeadTurn = (f: FrameRecord): boolean => f.kind !== 'step' || config.stepHeadTurn;
+
   /**
    * Run F's head turn and store the anchor. `reanchor` reruns it without continuation for a frame
    * that already has a cycle in flight (§5.6): approach and anchor are replaced, `pending` is kept.
@@ -304,7 +315,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
         prefix,
         // With a continuation the parent's conversation holds the ancestors; the head is appended.
         // Without one, the prefix already ends with F's head.
-        append: continuation ? head + HEAD_TURN_SUFFIX : HEAD_TURN_SUFFIX.trimStart(),
+        append: continuation ? head + headTurnSuffix(config.descent) : headTurnSuffix(config.descent).trimStart(),
         maxTurns: 1,
       });
       let result: RunResult;
@@ -358,18 +369,28 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     let result: RunResult;
     let errors = 0;
     let reanchored = false;
+    let forkRejected = false; // a step's first cycle: the parent anchor was refused
+    const noHead = !hasHeadTurn(f);
     for (;;) {
-      const native = deps.provider.capabilities.nativeContinuation && f.anchor?.continuation;
-      const prefix: Msg[] = native
+      const native = deps.provider.capabilities.nativeContinuation;
+      // A frame without an anchor (a step with no head turn, first cycle) forks from its parent's anchor.
+      const first = !f.anchor;
+      const parentCont =
+        first && native && !forkRejected && f.parent ? (await s.frames.get(f.parent)).anchor?.continuation : undefined;
+      const cont = first ? parentCont : native ? f.anchor?.continuation : undefined;
+      const approach = (await s.frames.approach(f.id)) ?? '';
+      const prefix: Msg[] = cont
         ? []
         : [
             { role: 'user', text: await renderPrefix(s.frames, f) },
-            { role: 'assistant', text: (await s.frames.approach(f.id)) ?? '' },
+            ...(noHead && approach === '' ? [] : [{ role: 'assistant' as const, text: approach }]),
           ];
       const req = request(s, f, {
-        ...(native ? { continuation: f.anchor!.continuation } : {}),
+        ...(cont ? { continuation: cont } : {}),
+        ...(first ? { anchorAt: 'first_assistant' as const } : {}),
         prefix,
-        append: message,
+        // The step's head rides with its first cycle message when it forks from the parent's anchor.
+        append: first && cont ? (await s.frames.head(f.id)) + HEAD_JOIN + message : message,
         maxTurns: config.limits.maxTurnsPerCycle,
       });
       try {
@@ -383,6 +404,12 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
           anchorVersion: (f.anchor?.version ?? 0) + 1,
           error: (e as Error).message,
         });
+        if (noHead) {
+          // No head turn to rerun: continue from the rendered prefix. The anchor loses its continuation.
+          if (first) forkRejected = true;
+          else f = await s.frames.update(f.id, { anchor: { version: f.anchor!.version + 1, contextTokens: f.anchor!.contextTokens } });
+          continue;
+        }
         if (!(await headTurn(s, f, true))) return;
         f = await s.frames.get(f.id);
         message = await renderCycle(s.render, f); // the Budget line reads the new anchor
@@ -396,6 +423,25 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       break;
     }
     if (interruptRequested && result.reason === 'interrupted') return;
+
+    if (!f.anchor) {
+      // First cycle of a frame without a head turn: its first assistant message is the anchor.
+      const anchor = {
+        ...(result.continuation ? { continuation: result.continuation } : {}),
+        version: 1,
+        contextTokens: result.firstTextContextTokens ?? result.maxContextTokens,
+      };
+      f = await s.frames.update(f.id, { anchor });
+      if (result.firstText !== undefined) await s.frames.setApproach(f.id, result.firstText);
+      await s.events.append({
+        type: 'anchor',
+        frame: f.id,
+        anchorVersion: anchor.version,
+        contextTokens: anchor.contextTokens,
+        at: 'first_assistant',
+        native: result.continuation !== undefined,
+      });
+    }
 
     await commitStep(s);
 
@@ -828,7 +874,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
         const f = await s.frames.get(bottom);
         if (f.endedAt) await finishPop(s, f);
         else if (f.status === 'waiting') await resumePush(s, f);
-        else if (!f.anchor) await headTurn(s, f);
+        else if (!f.anchor && hasHeadTurn(f)) await headTurn(s, f);
         else await cycle(s, f);
       }
     } catch (e) {

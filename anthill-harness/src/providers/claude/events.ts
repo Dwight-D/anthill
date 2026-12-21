@@ -30,6 +30,8 @@ export class EventMapper {
   private readonly toolNames = new Map<string, string>();
   /** The `session_id` carried by the most recent message. */
   sessionId: string | undefined;
+  /** The `uuid` of the first main-conversation assistant message that has text and no tool call. */
+  firstAssistantUuid: string | undefined;
 
   /**
    * @param isEndFrame whether a frame-ending tool call succeeded in this run (read at `result` time)
@@ -125,6 +127,14 @@ export class EventMapper {
     if (!isObj(m)) return;
     if (typeof m.id === 'string') this.flush(events, m.id);
     const content = Array.isArray(m.content) ? m.content : [];
+    if (
+      this.firstAssistantUuid === undefined &&
+      typeof msg.uuid === 'string' &&
+      content.some((b) => isObj(b) && b.type === 'text' && typeof b.text === 'string' && b.text !== '') &&
+      !content.some((b) => isObj(b) && b.type === 'tool_use')
+    ) {
+      this.firstAssistantUuid = msg.uuid;
+    }
     for (const b of content) {
       if (!isObj(b)) continue;
       if (b.type === 'text' && typeof b.text === 'string' && b.text !== '') {

@@ -64,9 +64,11 @@ waiting for data).
   frame surveys and does the work itself; it pushes only when the work would exceed a context
   threshold (around 40–50% of the cap), is separable enough to hand off, or suits a cheaper
   tier.
-- **In force: (a).** **Planned (ANT-92): (b).** The engine shows each frame its context use; `metrics`
-  reports the token share per tier so a frame that does everything on opus with a large context
-  shows up.
+- **In force: (b), switch `descent.mode`** (`lazy` default, `eager` = (a); threshold
+  `descent.pushAtFraction`, default 0.45) (ANT-92). Every cycle message shows the frame's context
+  use (tokens and percent of the cap) and the push threshold; `metrics` reports the token share per
+  tier so a frame that does everything on opus with a large context shows up. Work a frame does
+  itself lands as task commits at the cycle end.
 - **Evidence.** Per-frame overhead dominates small tasks: demo plan, harness $1.53 / 7.2 min /
   61 requests vs plain Claude Code $0.99 / 2.6 min / 24 requests (2026-12-21). Under (b) a small
   task is one frame with no pushes.
@@ -78,9 +80,11 @@ waiting for data).
 - **Options.** (a) Every frame opens with a no-tools turn stating Approach / Tiers / Success
   check / After. (b) Only the root does; a step's brief, criteria and `then` from the parent are
   its contract.
-- **In force: (a).** **Planned (ANT-92): (b).** Saves one request and one cache write per step. The
-  step's anchor (the fork point for its later cycles) becomes its first assistant message; the
-  SDK fork (`resumeSessionAt`) must accept that point.
+- **In force: (b), switch `stepHeadTurn`** (default false = (b); true = (a) for steps; the root
+  always has a head turn) (ANT-92). Saves one request and one cache write per step. The step's
+  anchor (the fork point for its later cycles) is its first assistant text message of its first
+  cycle, forked with `resumeSessionAt` + `forkSession`; a step with no such message falls back to
+  the rendered prefix.
 - **Evidence.** A step's approach written before it reads code is a guess; the root's Tiers
   line demonstrably changed behaviour (run 4).
 

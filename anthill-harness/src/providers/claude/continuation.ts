@@ -41,6 +41,20 @@ export async function captureAnchor(
   return uuid ? makeContinuation({ sessionId, uuid }) : undefined;
 }
 
+/**
+ * The continuation addressing message `uuid` of `sessionId`; undefined when the session chain does
+ * not contain it (the caller then continues from the rendered prefix).
+ */
+export async function captureAnchorAt(
+  sessionId: string,
+  cwd: string,
+  uuid: string,
+  getMessages: GetMessages = getSessionMessages,
+): Promise<Continuation | undefined> {
+  const chain = await getMessages(sessionId, { dir: cwd });
+  return chain.some((m) => m.uuid === uuid) ? makeContinuation({ sessionId, uuid }) : undefined;
+}
+
 /** True for a result that refuses a resume (§9.3): `Resume rejected ...` or a missing session. */
 export function isResumeRejected(result: { subtype?: string; errors?: readonly string[]; result?: string }): boolean {
   if (result.subtype !== 'error_during_execution') return false;

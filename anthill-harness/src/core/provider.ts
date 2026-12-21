@@ -45,6 +45,10 @@ export interface FrameRequest {
   builtins: Builtin[];
   /** Resume from this anchor and append `append`. */
   continuation?: Continuation;
+  /** Where the run's `done.continuation` points. `end` (default): the end of the run.
+   *  `first_assistant`: the run's first assistant text message (a message without tool calls), the
+   *  anchor of a step frame that has no head turn; absent when the run produced no such message. */
+  anchorAt?: 'end' | 'first_assistant';
   /** Used when `continuation` is absent: the full conversation to send, ending before `append`. */
   prefix: Msg[];
   /** The new user message of this run (head, cycle message, or nudge). */

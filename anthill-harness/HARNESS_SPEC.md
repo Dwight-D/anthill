@@ -80,10 +80,19 @@ targets and never walk into it).
 - **Head turn** — the frame's first model turn: the head as a user message,
   answered by the frame's checkpoint contract (approach, success check,
   after) in plain text with no tool calls. The approach is stored
-  (`approach.md`).
-- **Anchor** — the conversation position at the end of the head turn. Every
-  cycle of the frame starts from its anchor, and every child step frame forks
-  from it.
+  (`approach.md`). The root and background frames have a head turn; a step
+  frame has none unless `stepHeadTurn` is true (§5.4): the parent's brief,
+  criteria and `then` are the step's contract.
+- **Anchor** — the conversation position every later cycle of the frame
+  starts from, and every child step frame forks from. For a frame with a head
+  turn it is the end of the head turn. For a step frame without one it is the
+  step's first assistant message of its first cycle (a text message without
+  tool calls).
+- **Descent** — when a frame pushes a step. `lazy` (default): the first frame
+  below the charter surveys and works the goal itself, and pushes only when
+  the remaining work would exceed a context threshold, is separable enough to
+  hand off, or suits a cheaper tier. `eager`: the root plans and pushes one
+  step per task (`descent.mode`, §12).
 - **Cycle** — one model run of a frame from its anchor: the anchor plus one
   **cycle message** (rendered state: last step result, plan, tasks, notes,
   budget, breadcrumb). A cycle ends when the agent calls a frame-ending tool, or the
@@ -303,6 +312,10 @@ export interface FrameRequest {
   cwd: string;                    // the workdir the agent edits
   tools: ToolDef[];               // identical list for every frame of one kind-family
   builtins: Builtin[];
+  /** Where the run's `done.continuation` points: `end` (default) the end of the run;
+   *  `first_assistant` the run's first assistant text message (no tool call), absent when
+   *  the run produced none. Used for the first cycle of a step frame without a head turn. */
+  anchorAt?: 'end' | 'first_assistant';
   /** Resume from this anchor and append `append`. */
   continuation?: Continuation;
   /** Used when `continuation` is absent: the full conversation to send, ending before `append`. */
@@ -804,19 +817,38 @@ records, so a killed process resumes from the last transition (§10).
 
 Let F be the bottom frame of the stack.
 
-**A. Head turn** (when F has no anchor):
+**A. Head turn** (when F has no anchor and has a head turn: the root,
+the background frame, and step frames when `stepHeadTurn` is true):
 1. Request: `continuation` = the parent's anchor continuation (none for
    background/root); `prefix` = `[user: renderPrefix(F)]` (used when no
    continuation; it ends with F's head); `append` = `head(F) + HEAD_TURN_SUFFIX` with a
    continuation, `HEAD_TURN_SUFFIX` alone without one (the prefix already holds the head), where
-   `HEAD_TURN_SUFFIX` (§6.4) asks for the frame's checkpoint contract with
-   no tool calls; `maxTurns: 1`.
+   `HEAD_TURN_SUFFIX` (§6.4, the variant of `descent.mode`) asks for the
+   frame's checkpoint contract with no tool calls; `maxTurns: 1`.
 2. Result `end_turn` → store the last assistant text as `approach.md`; anchor
    = `{continuation: result.continuation, version: n+1, contextTokens:
    result.maxContextTokens}`; F `running`; F.pending = `{kind:'first'}`.
 3. Any other result → retry once without continuation (fallback, §5.6);
    a second failure → F pops with outcome `failed`, summary "head turn failed:
    <reason>".
+
+**A'. First cycle without a head turn** (a step frame, `stepHeadTurn` false;
+F has no anchor). There is no separate head request. The first cycle's request
+has `continuation` = the parent's anchor continuation (none for a provider
+without native continuation, or when the parent has none) and `anchorAt:
+'first_assistant'`; `append` = `head(F)` + a blank line + `renderCycle(F)` with
+a continuation, `renderCycle(F)` alone otherwise (the `prefix`,
+`[user: renderPrefix(F)]`, ends with F's head). When the run ends, the anchor
+is stored: `{continuation: result.continuation (the first assistant message,
+absent when none exists), version: 1, contextTokens: the context of the
+request that wrote that message}`, the message text is stored as `approach.md`,
+and the engine logs `anchor {frame, anchorVersion, contextTokens, at:
+'first_assistant', native}`. A step that never writes a text message before
+its tool calls has an anchor without continuation: its later cycles and its
+children send the rendered prefix. A `ContinuationRejected` on the first
+cycle reruns it from the rendered prefix; on a later cycle it drops the
+anchor's continuation (version + 1) and continues from the rendered prefix.
+Cycles 2 and later fork from the anchor as in B.
 
 **B. Cycle** (F has an anchor):
 1. Clear F's intent. Request: `continuation` = F.anchor.continuation;
@@ -850,7 +882,9 @@ the calling cycle, §5.7).
 After every cycle, whatever its result, the engine runs the commit step
 (§5.9) for any task that reached `done` during the cycle through
 `judge_step` (`accept`) or `task_update` (no agent is running while it
-commits).
+commits). Work a root or background frame does itself under lazy descent
+lands the same way: it sets the task done with evidence through `task_update`
+and the cycle-end commit step commits it.
 
 ### 5.5 Pop
 
@@ -880,7 +914,11 @@ which the cycle message renders.
 Triggered when a cycle or head turn throws `ContinuationRejected`, or the
 provider lacks `nativeContinuation`.
 - Head turn: rerun with no continuation; `prefix` = `renderPrefix(F)`.
-- Cycle (native provider): re-anchor — rerun F's head turn with no
+- Step frame without a head turn: no head turn is rerun. First cycle: rerun
+  it with `prefix` = `[user: renderPrefix(F)]` and no continuation. Later
+  cycle: the anchor keeps its version + 1 and loses its continuation, then the
+  cycle runs from the rendered prefix. Event `continuation_fallback`.
+- Cycle (native provider, frame with a head turn): re-anchor — rerun F's head turn with no
   continuation (prefix = `renderPrefix(F)`, which ends with F's head), store
   the new anchor (`version + 1`), then run the cycle from it. Event
   `continuation_fallback {frame, anchorVersion, error}`.
@@ -908,6 +946,8 @@ Delegate frames cannot delegate or push.
 
 ### 5.8 Lifecycle in one picture
 
+Eager descent (`descent.mode` eager):
+
 ```
 intake → [background frame: head turn → cycles (push/pop children) → complete(summary, charter, next)]
        → background.md, charter.md
@@ -918,6 +958,14 @@ intake → [background frame: head turn → cycles (push/pop children) → compl
           → cycle 3: judge_step(accept → T-0001 done; commit at cycle end) → push next step
           … → complete_step(done, assessment against the charter)] → report.md
 ```
+
+Lazy descent (default): the root's first cycle surveys and works the goal
+itself (task_create, edits, task_update done with evidence; the cycle-end
+commit step commits each), pushing a step only past the context threshold,
+for separable work, or for a cheaper tier; a goal that fits one frame
+completes with no pushes. A pushed step has no head turn: its first cycle
+forks from the parent's anchor with the step head and cycle message, and its
+first assistant message is its anchor.
 
 ### 5.9 Commit per completed task
 
@@ -1062,8 +1110,27 @@ transcript events: events.jsonl frame=<C.id>
 
 ### 6.4 System prompts (`core/engine/prompts.ts`)
 
-`FRAME_SYSTEM` (one string for all non-delegate frames; contains no run-
-specific text so it is byte-identical across runs) states:
+The frame system prompt is one string for all non-delegate frames of a run,
+chosen by `descent.mode`: `frameSystem(config.descent)` returns
+`FRAME_SYSTEM_EAGER` (eager) or `frameSystemLazy(pushAtFraction)` (lazy;
+`FRAME_SYSTEM` is the lazy text at the default fraction). It contains no
+frame-specific text. The lazy text states the shared rules below and,
+instead of the checkpoint and division-of-labour bullets of the eager text:
+- the objective: cost efficiency with output quality and preserved context;
+  delegation has no value in itself, a strong model doing work itself is right
+  when the work needs that reasoning and its context stays small;
+- survey the goal, then do the work yourself; each cycle message shows the
+  frame's context use; push a step only when the remaining work would take
+  the context past about `pushAtFraction` of the cap (default 45%), is
+  separable enough to hand off with a self-contained brief, or suits a cheaper
+  tier without meaningful quality loss; otherwise keep working; a goal that
+  fits one frame finishes with no pushes;
+- the tier guidance (settled-design steps on medium, large for open design,
+  subtle bugs, cross-cutting work; bulk reading to `delegate` on small);
+- work done in the frame itself lands as task commits (create the task, set it
+  done with evidence; the harness commits at the cycle end).
+
+The eager `FRAME_SYSTEM_EAGER` states:
 - You run inside a context-stack harness. Your context is a stack: the goal,
   its definition and background at the top, then the brief of each step down to yours.
   When you push a step, your current work is discarded from context; when the
@@ -1101,7 +1168,9 @@ tool: when it is blocked (the harness lacks a capability it needs, a harness bug
 restriction such as environment or tooling) it stops and reports outcome `blocked` naming the
 blocker, and does not work around it; its caller escalates.
 
-`HEAD_TURN_SUFFIX`: "State your checkpoint contract for this frame in at
+`HEAD_TURN_SUFFIX` (eager) and `HEAD_TURN_SUFFIX_LAZY` (lazy; its Tiers
+label is replaced by Delegation: work it yourself or push steps, on which tier
+and why), chosen by `headTurnSuffix(config.descent)`. Eager text: "State your checkpoint contract for this frame in at
 most 8 lines, under three labels. Approach: how you will proceed. Success
 check: how you will tell the work succeeded, against the criteria above.
 After: what you do once it is done or fails (push a further step, or
@@ -1205,6 +1274,7 @@ One JSON object per line, `{ts, type, frame?, ...}`. Types and fields:
 | `run_start` | `input`, `workdir`, `provider` |
 | `frame_start` | `kind`, `parent`, `depth`, `tier`, `cap` (the frame's context cap), `task` |
 | `head_turn` | `anchorVersion`, `contextTokens` |
+| `anchor` | `anchorVersion`, `contextTokens`, `at` (`first_assistant`), `native` (whether a continuation was captured); a step frame without a head turn, at the end of its first cycle |
 | `cycle_start` | `cycle`, `pending` |
 | `usage` | `requestId`, `input`, `cacheRead`, `cacheWrite`, `output`, `contextTokens` (the request's final counts, one event per request) |
 | `provider_report` | `resumed`, `input?`, `cacheRead?`, `cacheWrite?`, `output?`, `costUsd?`, `models?` (one per provider run that ended with a provider result; `costUsd` is the provider's cumulative session estimate, never summed; a forked session starts from its origin's total) |
@@ -1372,7 +1442,9 @@ Counts: new <a>, in-progress <b>, blocked <c>, done <d>, discarded <e>
 ## Notes
 - <path> — <title>        (≤ 30 entries, then "+N more")
 ## Budget
+Context use: <n> of <cap> tokens (<p>% of the cap).      (n: F.anchor.contextTokens; a step's first cycle: its parent's anchor context)
 Anchor context <anchor.contextTokens> tokens; soft <soft>; hard <hard>; cap <cap>.
+Push threshold: <floor(cap × descent.pushAtFraction)> tokens (<f>% of the cap).      (lazy descent only)
 ## Next
 <"Your breadcrumb: " + F.next, when set>
 <"Judge <C.id> first (judge_step).", while F.awaitingVerdict is set>
@@ -1591,6 +1663,14 @@ are in `allowedTools`).
   `uuid` (R§4, R-open-3), emit `done` with `continuation = {provider:
   'claude', opaque: {sessionId, uuid}}`. The session id is the `session_id`
   carried on SDK messages (EXP-3, `exp2.mjs`).
+- With `anchorAt: 'first_assistant'` the `done` continuation addresses the
+  run's first assistant message with text and no `tool_use` block, instead of
+  the last chain entry: `EventMapper.firstAssistantUuid` records the `uuid` of
+  that SDK `assistant` message; `captureAnchorAt(sessionId, cwd, uuid)` returns
+  `{sessionId, uuid}` only when `getSessionMessages` lists that uuid (else no
+  continuation, and the engine falls back to the rendered prefix). Later
+  cycles and child steps fork from it with `resume` + `resumeSessionAt` +
+  `forkSession` as above.
 - Refusal: a `result` of subtype `error_during_execution` whose error text
   starts with `Resume rejected`, or a resume of a missing session →
   throw `ContinuationRejected` (R§2).
@@ -1798,6 +1878,8 @@ snapshot.
     "frameRetries": 3, "budgetUsd": null, "budgetTokens": null, "hardStop": false, "tickSeconds": 15
   },
   "notify": { "outbox": null, "command": null, "timeoutSeconds": 10 },
+  "descent": { "mode": "lazy", "pushAtFraction": 0.45 },
+  "stepHeadTurn": false,
   "judge": {
     "autoAccept": false, "checkTimeoutSeconds": 300, "outputTailChars": 1500,
     "diffStatMaxLines": 30, "maxChecks": 8, "shell": null,
@@ -1814,6 +1896,15 @@ snapshot.
 frame; `budgetUsd` and `budgetTokens` the run budget (churn tokens); `hardStop` makes a budget
 breach interrupt the run; `tickSeconds` the timer period. Every threshold except `windowSeconds`
 accepts `null` (rule off).
+
+`descent` (DECISIONS D4): `mode` `lazy` (default) or `eager` selects the frame system prompt and
+head-turn suffix (§6.4) and the root's first-cycle instruction; `pushAtFraction` (0 to 1,
+exclusive; default 0.45) is the share of the frame cap past which a lazy frame pushes a step, shown
+in the system prompt and as `Push threshold` in the cycle message (§7.9). Each cycle message also
+shows the frame's context use in tokens and percent of the cap. `stepHeadTurn` (DECISIONS D5;
+boolean, default false): when true, step frames open with a head turn like the root; when false a
+step has none and is anchored at its first assistant message (§5.4 A'). Flip either to compare runs
+with `harness metrics`.
 
 `notify` (§8.2): `outbox` is a file path (relative: against the workdir) or null; `command` is an
 argv array (at least one element, no shell) or null; `timeoutSeconds` (positive, fractions
@@ -1867,8 +1958,9 @@ runs the same with a lower cap to exercise soft/hard handling.
 
 **Checks (all must pass):**
 1. Exit code 0; `run.json.status == done`.
-2. Every task in `tasks/` is `done` or `discarded`, at least 4 `done`, each
-   `done` task has non-empty Evidence.
+2. Every task in `tasks/` is `done` or `discarded`, at least 4 `done` (at
+   least 1 when the run made no pushes), each `done` task has non-empty
+   Evidence.
 3. One commit per `done` task: every `done` task has a `commit` sha; `git
    log` in the workdir has, after the initial commit, exactly one commit per
    `done` task with subject `<T-id>: <title>`, and no other commits; no
@@ -1877,13 +1969,15 @@ runs the same with a lower cap to exercise soft/hard handling.
    commands (the test files mention `budget`, `report`, `import`).
 5. `events.jsonl`: every `pop` has `maxContextTokens ≤ cap`; `run_end.capViolations == 0`;
    max context per frame is printed.
-6. Stack use: the root frame popped at least 3 step frames; at least one
-   `delegate` event on a tier other than the frame tier.
+6. Stack use: a run with no `push` events passes (lazy descent: the goal fit
+   one frame); otherwise the root frame popped at least 3 step frames and at
+   least one step or `delegate` ran on a tier other than the root's.
 7. `anthill-harness status <run-id>` exits 0 and reports `status done`.
 8. Goal definition: `charter.md` exists with at least one success
    criterion; `report.md` contains the root's assessment.
 9. Judgement: every popped step frame has a verdict (`judge` events equal
-   step pops), and every `done` task's working step was accepted.
+   step pops), and every `done` task a step worked was accepted by its parent
+   (a task a frame did itself needs no verdict; vacuous with no pushes).
 
 A task reaches `done` once, on its accepting verdict, so check 3 holds
 through rework: reworked changes land in that one commit.

@@ -66,10 +66,10 @@ export class FakeProvider implements AgentProvider {
   async close(): Promise<void> {}
 
   /** @internal */
-  _store(conv: Msg[]): Continuation {
+  _store(conv: Msg[], length = conv.length): Continuation {
     const id = `fake-${this.conversations.size + 1}`;
     this.conversations.set(id, conv);
-    return { provider: 'fake', opaque: { conv: id, length: conv.length } satisfies Opaque };
+    return { provider: 'fake', opaque: { conv: id, length } satisfies Opaque };
   }
 
   /** @internal */
@@ -129,9 +129,17 @@ class FakeRun implements FrameRun {
     conv.push({ role: 'user', text: req.append });
     this.provider._record({ request: req, conversation: [...conv] });
 
+    let firstAssistantLen: number | undefined; // conversation length just after the first assistant text
     const done = (reason: DoneReason, error?: string): AgentEvent => {
       const clean = reason === 'end_frame' || reason === 'end_turn';
-      const continuation = clean && this.provider.capabilities.nativeContinuation ? this.provider._store(conv) : undefined;
+      const native = clean && this.provider.capabilities.nativeContinuation;
+      const continuation = !native
+        ? undefined
+        : req.anchorAt === 'first_assistant'
+          ? firstAssistantLen !== undefined
+            ? this.provider._store(conv, firstAssistantLen)
+            : undefined
+          : this.provider._store(conv);
       return { type: 'done', reason, ...(continuation ? { continuation } : {}), ...(error ? { error } : {}) };
     };
 
@@ -173,6 +181,7 @@ class FakeRun implements FrameRun {
 
       if (turn.text) {
         conv.push({ role: 'assistant', text: turn.text });
+        if (firstAssistantLen === undefined) firstAssistantLen = conv.length;
         yield { type: 'text', text: turn.text };
       }
       yield this.usageEvent(requests, conv, turn);
