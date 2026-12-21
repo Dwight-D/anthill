@@ -51,7 +51,7 @@ interface Cli {
   provider: FakeProvider;
   runsDir: string;
   /** Runs the CLI with injected provider, git, clock and streams. */
-  go(argv: string[], extra?: { provider?: AgentProvider; git?: Git }): Promise<number>;
+  go(argv: string[], extra?: { provider?: AgentProvider; git?: Git; harnessDir?: string }): Promise<number>;
   stdout(): string;
   stderr(): string;
   runDirs(): string[];
@@ -98,6 +98,7 @@ async function withCli(scripts: Scripts, fn: (c: Cli) => Promise<void>): Promise
           git: extra?.git ?? okGit,
           clock: fixedClock('2026-12-20T22:40:00.000Z', 1000),
           cwd: workdir,
+          ...(extra?.harnessDir ? { harnessDir: extra.harnessDir } : {}),
           stdout: (t) => void out.push(t),
           stderr: (t) => void err.push(t),
           retryDelayMs: 0,
@@ -744,5 +745,72 @@ test('answer --log-dir finds the run', async () => {
     assert.equal(await c.go(['answer', id, 'sqlite', '--log-dir', logDir]), 0);
     const rec = await createRunStore(join(logDir, id), fixedClock()).load();
     assert.equal(rec.status, 'done');
+  });
+});
+
+// ---------------------------------------------------------------- --goal-file and own-directory refusal
+
+test('run --goal-file gives the same goal.md and charter as the same text as an argument', async () => {
+  const goal = ['Build the widget now', '', 'Second paragraph of the goal.', ''].join('\n');
+  let argGoal = '';
+  let argCharter = '';
+  await withCli(happy(), async (c) => {
+    assert.equal(await c.go(['run', goal]), 0);
+    const d = c.runDirs()[0]!;
+    argGoal = readFileSync(join(d, 'goal.md'), 'utf8');
+    argCharter = readFileSync(join(d, 'charter.md'), 'utf8');
+  });
+  await withCli(happy(), async (c) => {
+    const f = join(c.dir, 'goal.txt');
+    writeFileSync(f, goal);
+    assert.equal(await c.go(['run', '--goal-file', f]), 0);
+    const d = c.runDirs()[0]!;
+    assert.equal(readFileSync(join(d, 'goal.md'), 'utf8'), argGoal);
+    assert.equal(readFileSync(join(d, 'charter.md'), 'utf8'), argCharter);
+    assert.equal(existsSync(join(d, 'input.md')), false, 'the file text is a goal, not a plan file');
+  });
+});
+
+test('run --goal-file resolves a relative path against the cwd', async () => {
+  await withCli(happy(), async (c) => {
+    writeFileSync(join(c.workdir, 'g.txt'), 'Build the widget now');
+    assert.equal(await c.go(['run', '--goal-file', 'g.txt']), 0);
+    assert.equal(c.runDirs().length, 1);
+  });
+});
+
+test('run with both a goal argument and --goal-file exits 2 and creates no run', async () => {
+  await withCli(happy(), async (c) => {
+    const f = join(c.dir, 'goal.txt');
+    writeFileSync(f, 'Build the widget now');
+    assert.equal(await c.go(['run', 'Build the widget now', '--goal-file', f]), 2);
+    assert.deepEqual(c.runDirs(), []);
+  });
+});
+
+test('run --goal-file with a missing file exits 2 and creates no run', async () => {
+  await withCli(happy(), async (c) => {
+    assert.equal(await c.go(['run', '--goal-file', join(c.dir, 'nope.txt')]), 2);
+    assert.deepEqual(c.runDirs(), []);
+  });
+});
+
+test('run refuses the harness own directory as workdir: exit 2 naming it and --workdir, no run', async () => {
+  await withCli(happy(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now'], { harnessDir: c.workdir }), 2);
+    assert.ok(c.stderr().includes(c.workdir), 'names the directory');
+    assert.match(c.stderr(), /--workdir/);
+    assert.deepEqual(c.runDirs(), []);
+    c.err.length = 0;
+    assert.equal(await c.go(['run', 'Build the widget now', '--workdir', c.workdir], { harnessDir: c.workdir }), 2);
+    assert.deepEqual(c.runDirs(), []);
+  });
+});
+
+test('run in another directory is allowed when the harness own directory differs', async () => {
+  await withCli(happy(), async (c) => {
+    const own = join(c.dir, 'own');
+    mkdirSync(own);
+    assert.equal(await c.go(['run', 'Build the widget now'], { harnessDir: own }), 0);
   });
 });
