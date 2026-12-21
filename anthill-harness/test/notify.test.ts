@@ -57,7 +57,11 @@ async function withEnv(fn: (e: Env) => Promise<void>): Promise<void> {
     };
     await fn(e);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    } catch {
+      // temp dir is disposable
+    }
   }
 }
 
@@ -376,6 +380,10 @@ test('runHook: passes stdin through and runs in the given cwd', async () => {
     assert.equal(readFileSync(join(dir, 'got.txt'), 'utf8'), 'hello\n');
     assert.equal(basename(dir).startsWith('harness-hook-'), true);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    } catch {
+      // temp dir is disposable
+    }
   }
 });
