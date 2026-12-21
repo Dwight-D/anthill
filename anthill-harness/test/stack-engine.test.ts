@@ -759,6 +759,27 @@ test('verdict gate: complete_step is refused before judge_step', async () => {
   });
 });
 
+test('push_step tier: the child runs on the pushed tier; without a tier it runs on models.frame', async () => {
+  const scripts: Scripts = {
+    'F-0001': bgScripts(),
+    'F-0002': [
+      approach('root approach'),
+      run({ calls: [push({ tier: 'medium' })] }),
+      run({ calls: [judge('F-0003'), push()] }),
+      run({ calls: [judge('F-0004'), completeStep({ summary: 'root done' })] }),
+    ],
+    'F-0003': stepDone(),
+    'F-0004': stepDone(),
+  };
+  await withEnv({ scripts }, async (env) => {
+    const rec = await env.start();
+    assert.equal(rec.status, 'done');
+    const model = (id: string) => env.provider.calls.find((c) => c.request.frameId === id)!.request.model;
+    assert.equal(model('F-0003'), 'medium');
+    assert.equal(model('F-0004'), 'large');
+  });
+});
+
 test('maxDepth: a step at the depth limit cannot push', async () => {
   const seen: { content: string; isError: boolean }[] = [];
   const scripts: Scripts = {

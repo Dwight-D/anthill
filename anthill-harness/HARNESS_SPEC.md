@@ -563,7 +563,7 @@ export interface Charter {
 
 /** FrameIntent with the contract fields: the push and complete members carry these fields. */
 export type FrameIntent =
-  | { kind: 'push'; brief: string; task?: string; criteria: string; next: string; then: string; refs: string[] }
+  | { kind: 'push'; brief: string; task?: string; criteria: string; next: string; then: string; refs: string[]; tier?: Tier }
   | { kind: 'complete'; outcome: 'done' | 'partial' | 'blocked'; summary: string; files: string[];
       assessment?: string; charter?: Charter; next?: string }
   | { kind: 'fail'; reason: string }
@@ -732,7 +732,7 @@ Let F be the bottom frame of the stack.
 
 | Result / intent | Transition |
 |---|---|
-| `end_frame` + intent `push` | Create child C: kind `step`, depth F.depth+1, tier `config.models.frame`, task = intent.task, `contract = {criteria, then}`, `next = intent.next`, head = `renderStepHead({frameId, depth, parent, brief, criteria, refs, task?})` with `refs` as absolute paths. F.next = intent.then. Linked task → `in-progress`, `frame: C`. F → `waiting`; push C on the stack. Event `push`. |
+| `end_frame` + intent `push` | Create child C: kind `step`, depth F.depth+1, tier `intent.tier ?? config.models.frame`, task = intent.task, `contract = {criteria, then}`, `next = intent.next`, head = `renderStepHead({frameId, depth, parent, brief, criteria, refs, task?})` with `refs` as absolute paths. F.next = intent.then. Linked task → `in-progress`, `frame: C`. F → `waiting`; push C on the stack. Event `push`. |
 | `end_frame` + intent `complete` | F's summary = intent.summary; outcome = intent.outcome; files = intent.files; assessment = intent.assessment. Linked task: `done` → stays `in-progress`, Evidence += summary, Log += "completed by <F.id>; awaiting verdict"; `partial` → stays `in-progress`, Log += "partial: <first line>"; `blocked` → status `blocked`, Log += summary first line. Pop F (§5.5). |
 | `end_frame` + intent `fail` | summary = "failed: " + reason; outcome `failed`; linked task → `blocked`, Log += reason. Pop F. |
 | `end_frame` + intent `escalate` | F → `escalated`; run → `escalated`; event `escalation`; release lock; exit 3. |
@@ -865,7 +865,7 @@ semantics differ.
 
 | Tool | Args | Ends frame | Effect |
 |---|---|---|---|
-| `push_step` | `brief: string` (≤ `distill.briefMaxTokens`), `criteria: string` (≤ `briefMaxTokens`; how you will judge the step's outcome), `next: string` (≤ `BREADCRUMB_MAX_TOKENS`; the child's first moves), `then: string` (≤ `BREADCRUMB_MAX_TOKENS`; what you do after it returns: push a further step, or complete), `task?: string`, `refs?: string[]` (paths of notes, tasks, reports the child should read) | yes | Records intent `push`. Errors: verdict gate (§5.4 B); depth would exceed `limits.maxDepth`; task unknown or `done`; a text over its cap; a ref that does not exist; caller is a delegate. A ref is an absolute path, a path relative to the run directory, or a path relative to the workdir (first that exists); the child's head lists it as an absolute path. |
+| `push_step` | `brief: string` (≤ `distill.briefMaxTokens`), `criteria: string` (≤ `briefMaxTokens`; how you will judge the step's outcome), `next: string` (≤ `BREADCRUMB_MAX_TOKENS`; the child's first moves), `then: string` (≤ `BREADCRUMB_MAX_TOKENS`; what you do after it returns: push a further step, or complete), `task?: string`, `refs?: string[]` (paths of notes, tasks, reports the child should read), `tier?: 'small' \| 'medium' \| 'large'` (the child's model tier; default `config.models.frame`) | yes | Records intent `push`. Errors: verdict gate (§5.4 B); depth would exceed `limits.maxDepth`; task unknown or `done`; a text over its cap; a ref that does not exist; caller is a delegate. A ref is an absolute path, a path relative to the run directory, or a path relative to the workdir (first that exists); the child's head lists it as an absolute path. |
 | `complete_step` | `outcome: 'done'\|'partial'\|'blocked'`, `summary: string` (≤ `summaryMaxTokens`; background frame: ≤ `backgroundMaxTokens`), `files?: string[]`, `assessment?: string` (≤ `summaryMaxTokens`; each success criterion met / not met, with evidence), `charter?: {intent: string, criteria: string[], values: string[], baseline?: string, scope?: string}` (rendered ≤ `planMaxTokens`), `next?: string` (≤ `BREADCRUMB_MAX_TOKENS`) | yes | Records intent `complete`. Errors: verdict gate; root or step frame without `assessment`; background frame without `charter` (with at least one criterion) or without `next`; `charter` or `next` from a non-background frame. Root frame: only `outcome: 'done'` accepted (others error: "use fail_step"). |
 | `fail_step` | `reason: string` (≤ `summaryMaxTokens`) | yes | Records intent `fail`. |
 | `escalate` | `question: string`, `context: string`, `options?: string[]` | yes | Creates `E-NNNN`, records intent `escalate`. |

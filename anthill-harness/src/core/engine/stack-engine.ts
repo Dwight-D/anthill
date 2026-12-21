@@ -454,7 +454,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       }
       child = await s.frames.create(
         {
-          ...blankFrame('step', f.depth + 1, config.models.frame),
+          ...blankFrame('step', f.depth + 1, intent.tier ?? config.models.frame),
           parent: f.id,
           ...(intent.task ? { task: intent.task } : {}),
           contract: { criteria: intent.criteria, then: intent.then },
