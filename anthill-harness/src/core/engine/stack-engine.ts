@@ -301,7 +301,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
   async function cycle(s: Session, f0: FrameRecord): Promise<void> {
     let f = f0;
     await s.frames.setIntent(f.id, undefined);
-    const message = await renderCycle(s.render, f);
+    let message = await renderCycle(s.render, f);
     await s.events.append({ type: 'cycle_start', frame: f.id, cycle: f.cycles + 1, pending: f.pending?.kind ?? 'first' });
     await s.frames.update(f.id, { status: 'running' });
 
@@ -335,6 +335,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
         });
         if (!(await headTurn(s, f, true))) return;
         f = await s.frames.get(f.id);
+        message = await renderCycle(s.render, f); // the Budget line reads the new anchor
         continue;
       }
       await account(s, f, result);
@@ -422,39 +423,59 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     return pop(s, f, outcome, auto);
   }
 
+  /**
+   * Push order (a kill leaves nothing orphaned): the parent is marked `waiting` first, then the
+   * child is created and attached. A `waiting` frame at the bottom of the stack is a push in flight;
+   * `resumePush` completes it from the stored intent, reusing an already created child.
+   */
   async function pushChild(s: Session, f: FrameRecord, intent: Extract<FrameIntent, { kind: 'push' }>): Promise<void> {
     if ((await s.frames.list()).length >= config.limits.maxFrames) throw new RunFailure('frame limit');
+    await s.frames.update(f.id, { next: intent.then, status: 'waiting' });
+    return attachChild(s, f, intent);
+  }
+
+  async function resumePush(s: Session, f: FrameRecord): Promise<void> {
+    const intent = await s.frames.intent(f.id);
+    if (intent?.kind === 'push') return attachChild(s, f, intent);
+    await s.frames.update(f.id, { status: 'running', pending: { kind: 'resumed' } });
+  }
+
+  async function attachChild(s: Session, f: FrameRecord, intent: Extract<FrameIntent, { kind: 'push' }>): Promise<void> {
     const run = await s.run.load();
     const refs = intent.refs.map((r) => resolveRef(s.runDir, run.workdir, r) ?? r);
-    let task: { id: string; title: string; path: string; summary: string; acceptance: string } | undefined;
-    if (intent.task) {
-      const t = await s.tasks.get(intent.task);
-      task = { id: t.id, title: t.title, path: await s.tasks.path(t.id), summary: t.summary, acceptance: t.acceptance };
-    }
-    const child = await s.frames.create(
-      {
-        ...blankFrame('step', f.depth + 1, config.models.frame),
-        parent: f.id,
-        ...(intent.task ? { task: intent.task } : {}),
-        contract: { criteria: intent.criteria, then: intent.then },
-        next: intent.next,
-      },
-      (id) =>
-        renderStepHead({
-          frameId: id,
-          depth: f.depth + 1,
-          parent: f.id,
-          brief: intent.brief,
-          criteria: intent.criteria,
-          refs,
-          ...(task ? { task } : {}),
-        }),
+    let child = (await s.frames.list()).find(
+      (c) => c.parent === f.id && c.kind === 'step' && c.status === 'pending' && !c.endedAt && !c.anchor && !run.stack.includes(c.id),
     );
+    if (!child) {
+      let task: { id: string; title: string; path: string; summary: string; acceptance: string } | undefined;
+      if (intent.task) {
+        const t = await s.tasks.get(intent.task);
+        task = { id: t.id, title: t.title, path: await s.tasks.path(t.id), summary: t.summary, acceptance: t.acceptance };
+      }
+      child = await s.frames.create(
+        {
+          ...blankFrame('step', f.depth + 1, config.models.frame),
+          parent: f.id,
+          ...(intent.task ? { task: intent.task } : {}),
+          contract: { criteria: intent.criteria, then: intent.then },
+          next: intent.next,
+        },
+        (id) =>
+          renderStepHead({
+            frameId: id,
+            depth: f.depth + 1,
+            parent: f.id,
+            brief: intent.brief,
+            criteria: intent.criteria,
+            refs,
+            ...(task ? { task } : {}),
+          }),
+      );
+    }
     if (intent.task) {
       const t = await s.tasks.update(intent.task, { status: 'in-progress', frame: child.id }, f.id);
       await s.events.append({ type: 'task', frame: f.id, id: t.id, status: t.status, by: f.id });
     }
-    await s.frames.update(f.id, { next: intent.then, status: 'waiting' });
     await s.run.update({ stack: [...run.stack, child.id] });
     await frameStart(s, child);
     await s.events.append({ type: 'push', frame: f.id, child: child.id, task: intent.task, refs });
@@ -597,7 +618,10 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
         if (sum) return firstLine(sum);
       }
     }
-    if (t.evidence.trim()) return firstLine(t.evidence.trim());
+    // task_update path: the evidence given in the call that set the task done
+    const done = (await s.events.read({ types: ['task'] })).filter((e) => e.id === t.id && e.status === 'done');
+    const given = done.at(-1)?.evidence;
+    if (typeof given === 'string' && given.trim()) return firstLine(given.trim());
     return t.summary;
   }
 
@@ -642,6 +666,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
         }
         const f = await s.frames.get(bottom);
         if (f.endedAt) await finishPop(s, f);
+        else if (f.status === 'waiting') await resumePush(s, f);
         else if (!f.anchor) await headTurn(s, f);
         else await cycle(s, f);
       }

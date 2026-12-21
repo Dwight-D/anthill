@@ -1,0 +1,429 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildHarness } from '../src/app.ts';
+import { DEFAULT_CONFIG } from '../src/config.ts';
+import { EXIT, USAGE, main, parseArgs, progressLine } from '../src/cli.ts';
+import { fixedClock } from '../src/core/clock.ts';
+import { NotAGitRepo, type Git } from '../src/core/git.ts';
+import { ProviderIntegrityError, type AgentProvider, type FrameRun } from '../src/core/provider.ts';
+import { createRunStore } from '../src/core/store/run-store.ts';
+import { createProvider, ProviderUnavailable } from '../src/providers/index.ts';
+import { FakeProvider } from '../src/providers/fake/fake-provider.ts';
+import { run, text, type FakeCall, type FakeRunScript } from '../src/providers/fake/script.ts';
+
+const okGit: Git = {
+  async assertRepo() {},
+  async commitAll() {
+    return 'abc1234';
+  },
+};
+
+type Scripts = Record<string, FakeRunScript[]>;
+const call = (tool: string, input: unknown): FakeCall => ({ tool, input });
+const approach = (t = 'approach'): FakeRunScript => run(text(t));
+const once = (tool: string, input: unknown): FakeRunScript => run({ calls: [call(tool, input)] });
+const bgDone = (): FakeRunScript =>
+  once('complete_step', {
+    outcome: 'done',
+    summary: 'bg summary',
+    charter: { intent: 'Build X', criteria: ['X works'], values: ['simple'] },
+    next: 'Plan first',
+  });
+const rootDone = (): FakeRunScript[] => [
+  approach('root approach'),
+  once('complete_step', { outcome: 'done', summary: 'root done', assessment: 'all met' }),
+];
+const happy = (): Scripts => ({ 'F-0001': [approach('bg approach'), bgDone()], 'F-0002': rootDone() });
+const escalating = (): Scripts => ({
+  'F-0001': [approach(), once('escalate', { question: 'Which database?', context: 'two options', options: ['pg', 'sqlite'] }), bgDone()],
+  'F-0002': rootDone(),
+});
+
+interface Cli {
+  dir: string;
+  workdir: string;
+  out: string[];
+  err: string[];
+  provider: FakeProvider;
+  runsDir: string;
+  /** Runs the CLI with injected provider, git, clock and streams. */
+  go(argv: string[], extra?: { provider?: AgentProvider; git?: Git }): Promise<number>;
+  stdout(): string;
+  stderr(): string;
+  runDirs(): string[];
+}
+
+async function withCli(scripts: Scripts, fn: (c: Cli) => Promise<void>): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-cli-'));
+  try {
+    const workdir = join(dir, 'work');
+    mkdirSync(workdir);
+    const runsDir = join(workdir, '.harness', 'runs');
+    const used: Record<string, number> = {};
+    const popts = {
+      runDir: '',
+      scripts: (req: { frameId: string }) => {
+        const names = existsSync(runsDir) ? readdirSync(runsDir).sort() : [];
+        popts.runDir = names.length ? join(runsDir, names.at(-1)!) : '';
+        const n = used[req.frameId] ?? 0;
+        used[req.frameId] = n + 1;
+        return scripts[req.frameId]?.[n] as FakeRunScript;
+      },
+    };
+    const provider = new FakeProvider(popts);
+    const out: string[] = [];
+    const err: string[] = [];
+    const c: Cli = {
+      dir,
+      workdir,
+      out,
+      err,
+      provider,
+      runsDir,
+      go: (argv, extra) =>
+        main(argv, {
+          provider: extra?.provider ?? provider,
+          git: extra?.git ?? okGit,
+          clock: fixedClock('2026-12-20T22:40:00.000Z', 1000),
+          cwd: workdir,
+          stdout: (t) => void out.push(t),
+          stderr: (t) => void err.push(t),
+          retryDelayMs: 0,
+          signals: false,
+        }),
+      stdout: () => out.join(''),
+      stderr: () => err.join(''),
+      runDirs: () => (existsSync(runsDir) ? readdirSync(runsDir).sort().map((n) => join(runsDir, n)) : []),
+    };
+    await fn(c);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ---------------------------------------------------------------- arg parsing
+
+test('parseArgs separates positionals from value and boolean flags', () => {
+  const p = parseArgs('status', ['run-1', '--json', '--events', '7', '--workdir=/w']);
+  assert.deepEqual(p.positionals, ['run-1']);
+  assert.equal(p.flags.get('json'), true);
+  assert.equal(p.flags.get('events'), '7');
+  assert.equal(p.flags.get('workdir'), '/w');
+});
+
+test('parseArgs accepts the run options', () => {
+  const p = parseArgs('run', ['do the thing', '--cap', '60000', '--frame-tier', 'small', '--config', 'c.json']);
+  assert.deepEqual(p.positionals, ['do the thing']);
+  assert.equal(p.flags.get('cap'), '60000');
+  assert.equal(p.flags.get('frame-tier'), 'small');
+  assert.equal(p.flags.get('config'), 'c.json');
+});
+
+test('parseArgs rejects an option the command does not take and a missing value', () => {
+  assert.throws(() => parseArgs('status', ['--answer', 'x']), /answer/);
+  assert.throws(() => parseArgs('run', ['goal', '--bogus']), /bogus/);
+  assert.throws(() => parseArgs('run', ['goal', '--cap']), /cap/);
+});
+
+test('exit codes follow the spec', () => {
+  assert.deepEqual(EXIT, { done: 0, failed: 1, usage: 2, escalated: 3, interrupted: 4, integrity: 5 });
+});
+
+test('usage text names the three commands', () => {
+  for (const w of ['run', 'status', 'resume']) assert.match(USAGE, new RegExp(w));
+});
+
+test('progressLine formats push, pop and delegate events and ignores the rest', () => {
+  const pop = progressLine({ ts: 't', type: 'pop', frame: 'F-0007', outcome: 'done', maxContextTokens: 84213 });
+  assert.match(pop ?? '', /^F-0007 pop done max=84.213$/);
+  const push = progressLine({ ts: 't', type: 'push', frame: 'F-0002', child: 'F-0003', task: 'T-0001' });
+  assert.match(push ?? '', /F-0002/);
+  assert.match(push ?? '', /F-0003/);
+  const del = progressLine({ ts: 't', type: 'delegate', frame: 'F-0003', child: 'F-0004', tier: 'small', outcome: 'done' });
+  assert.match(del ?? '', /F-0004/);
+  assert.match(del ?? '', /small/);
+  assert.match(del ?? '', /done/);
+  assert.equal(progressLine({ ts: 't', type: 'usage', frame: 'F-0001' }), undefined);
+  assert.equal(progressLine({ ts: 't', type: 'cycle_start', frame: 'F-0001' }), undefined);
+});
+
+// ---------------------------------------------------------------- usage errors
+
+test('no command and an unknown command print usage and exit 2', async () => {
+  await withCli({}, async (c) => {
+    assert.equal(await c.go([]), 2);
+    assert.match(c.stdout() + c.stderr(), /anthill-harness/);
+    assert.equal(await c.go(['frobnicate']), 2);
+  });
+});
+
+test('run without a goal, with a bad --cap or a bad --frame-tier exits 2 and creates no run', async () => {
+  await withCli({}, async (c) => {
+    assert.equal(await c.go(['run']), 2);
+    assert.equal(await c.go(['run', 'goal text here', '--cap', 'abc']), 2);
+    assert.equal(await c.go(['run', 'goal text here', '--frame-tier', 'huge']), 2);
+    assert.equal(await c.go(['run', 'goal text here', '--nope']), 2);
+    assert.deepEqual(c.runDirs(), []);
+  });
+});
+
+test('run in a workdir that is not a git repository exits 2 with a clear message and creates no run', async () => {
+  const notRepo: Git = {
+    async assertRepo() {
+      throw new NotAGitRepo('/work is not a git repository');
+    },
+    async commitAll() {
+      return undefined;
+    },
+  };
+  await withCli({}, async (c) => {
+    assert.equal(await c.go(['run', 'goal text here'], { git: notRepo }), 2);
+    assert.match(c.stderr() + c.stdout(), /is not a git repository/);
+    assert.deepEqual(c.runDirs(), []);
+  });
+});
+
+test('an invalid config file exits 2 naming the field', async () => {
+  await withCli({}, async (c) => {
+    const cfg = join(c.dir, 'bad.json');
+    writeFileSync(cfg, JSON.stringify({ budget: { cap: 'lots' } }));
+    assert.equal(await c.go(['run', 'goal text here', '--config', cfg]), 2);
+    assert.match(c.stderr() + c.stdout(), /cap|budget/);
+  });
+});
+
+test('status with no runs and resume of an unknown run exit 2', async () => {
+  await withCli({}, async (c) => {
+    assert.equal(await c.go(['status']), 2);
+    assert.equal(await c.go(['status', 'no-such-run']), 2);
+    assert.equal(await c.go(['resume', 'no-such-run']), 2);
+  });
+});
+
+// ---------------------------------------------------------------- run end to end
+
+test('run drives a goal to done with the fake provider: run id first, progress, final status, exit 0', async () => {
+  await withCli(happy(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 0);
+    const dirs = c.runDirs();
+    assert.equal(dirs.length, 1);
+    const id = dirs[0]!.replaceAll('\\', '/').split('/').at(-1)!;
+    assert.match(id, /^\d{8}-\d{6}-build-the-widget-now$/);
+    const o = c.stdout();
+    assert.ok(o.includes(id), 'prints the run id');
+    assert.ok(o.indexOf(id) < o.indexOf('done'), 'run id comes before the final status');
+    assert.match(o, /status done/);
+    assert.ok(existsSync(join(dirs[0]!, 'report.md')));
+    assert.equal(readFileSync(join(dirs[0]!, 'goal.md'), 'utf8').trim(), 'Build the widget now');
+    const rec = await createRunStore(dirs[0]!, fixedClock()).load();
+    assert.equal(rec.status, 'done');
+    assert.equal(rec.workdir, c.workdir);
+  });
+});
+
+test('run prints one progress line per push, pop and delegate event', async () => {
+  const scripts: Scripts = {
+    'F-0001': [approach(), bgDone()],
+    'F-0002': [
+      approach('root approach'),
+      run({ calls: [call('push_step', { brief: 'Do the thing', criteria: 'it is done', next: 'start', then: 'complete' })] }),
+      run({
+        calls: [
+          call('judge_step', { child: 'F-0003', verdict: 'accept', reason: 'ok' }),
+          call('complete_step', { outcome: 'done', summary: 'root done', assessment: 'met' }),
+        ],
+      }),
+    ],
+    'F-0003': [
+      approach('step approach'),
+      run({ calls: [call('delegate', { tier: 'small', brief: 'look around' })] }, { calls: [call('complete_step', { outcome: 'done', summary: 's', assessment: 'a' })] }),
+    ],
+    'F-0004': [run({ calls: [call('report', { outcome: 'done', summary: 'looked' })] })],
+  };
+  await withCli(scripts, async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 0);
+    const lines = c.stdout().split('\n');
+    assert.ok(lines.some((l) => /F-0002/.test(l) && /push/.test(l) && /F-0003/.test(l)), c.stdout());
+    assert.ok(lines.some((l) => /F-0003/.test(l) && /delegate/.test(l) && /F-0004/.test(l)), c.stdout());
+    assert.ok(lines.some((l) => /pop/.test(l) && /done/.test(l)), c.stdout());
+  });
+});
+
+test('run treats an existing file argument as the plan: input.md copied, slug from its first heading', async () => {
+  await withCli(happy(), async (c) => {
+    const plan = join(c.dir, 'plan.md');
+    writeFileSync(plan, '# Ship Widget Plan\n\n1. do it\n');
+    assert.equal(await c.go(['run', plan]), 0);
+    const d = c.runDirs()[0]!;
+    assert.match(d.replaceAll('\\', '/'), /\d{8}-\d{6}-ship-widget-plan$/);
+    assert.equal(readFileSync(join(d, 'input.md'), 'utf8'), '# Ship Widget Plan\n\n1. do it\n');
+    assert.match(readFileSync(join(d, 'goal.md'), 'utf8'), /input\.md/);
+  });
+});
+
+test('run --cap sets the context cap recorded in the run', async () => {
+  await withCli(happy(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now', '--cap', '400000']), 0);
+    const rec = await createRunStore(c.runDirs()[0]!, fixedClock()).load();
+    assert.equal(rec.config.budget.cap, 400000);
+  });
+});
+
+test('run --workdir overrides the current directory', async () => {
+  await withCli(happy(), async (c) => {
+    const other = join(c.dir, 'other');
+    mkdirSync(other);
+    assert.equal(await c.go(['run', 'Build the widget now', '--workdir', other]), 0);
+    assert.deepEqual(c.runDirs(), []);
+    const rec = await createRunStore(join(other, '.harness', 'runs', readdirSync(join(other, '.harness', 'runs'))[0]!), fixedClock()).load();
+    assert.equal(rec.workdir, other);
+  });
+});
+
+test('run exits 3 when the run escalates and prints the escalation and the resume command', async () => {
+  await withCli(escalating(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 3);
+    const o = c.stdout();
+    assert.match(o, /E-0001/);
+    assert.match(o, /resume/);
+    assert.match(o, /--answer/);
+  });
+});
+
+test('run exits 1 when the run fails', async () => {
+  const scripts: Scripts = { 'F-0001': [approach(), once('fail_step', { reason: 'cannot do it' })] };
+  await withCli(scripts, async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 1);
+    assert.match(c.stdout() + c.stderr(), /failed/);
+    assert.ok(existsSync(join(c.runDirs()[0]!, 'report.md')));
+  });
+});
+
+test('run exits 5 on a provider integrity error', async () => {
+  const bad: AgentProvider = {
+    id: 'fake',
+    capabilities: { nativeContinuation: false, promptCache: false, steer: false },
+    runFrame(): FrameRun {
+      return {
+        interrupt: async () => {},
+        [Symbol.asyncIterator]() {
+          return {
+            next: async () => {
+              throw new ProviderIntegrityError('auth check failed: api key present');
+            },
+          };
+        },
+      };
+    },
+    close: async () => {},
+  };
+  await withCli({}, async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now'], { provider: bad }), 5);
+    assert.match(c.stderr() + c.stdout(), /auth check failed/);
+    const rec = await createRunStore(c.runDirs()[0]!, fixedClock()).load();
+    assert.equal(rec.status, 'failed');
+  });
+});
+
+// ---------------------------------------------------------------- status
+
+test('status prints the text report for the latest run; --json prints the report object', async () => {
+  await withCli(happy(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 0);
+    c.out.length = 0;
+    assert.equal(await c.go(['status']), 0);
+    assert.match(c.stdout(), /^run \S+  status done  phase finished/m);
+    assert.match(c.stdout(), /^goal: Build the widget now$/m);
+
+    c.out.length = 0;
+    assert.equal(await c.go(['status', '--json']), 0);
+    const j = JSON.parse(c.stdout());
+    assert.equal(j.run.status, 'done');
+    assert.equal(j.frames.total, 2);
+    assert.equal(j.context.cap, DEFAULT_CONFIG.budget.cap);
+
+    const id = c.runDirs()[0]!.replaceAll('\\', '/').split('/').at(-1)!;
+    c.out.length = 0;
+    assert.equal(await c.go(['status', id, '--events', '2', '--json']), 0);
+    assert.equal(JSON.parse(c.stdout()).recentEvents.length, 2);
+  });
+});
+
+test('status of an escalated run exits 0 and shows the open escalation', async () => {
+  await withCli(escalating(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 3);
+    c.out.length = 0;
+    assert.equal(await c.go(['status']), 0);
+    assert.match(c.stdout(), /open escalation: E-0001 Which database\?/);
+  });
+});
+
+// ---------------------------------------------------------------- resume
+
+test('resume of an escalated run needs --answer (exit 2), then with it continues to done (exit 0)', async () => {
+  await withCli(escalating(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 3);
+    assert.equal(await c.go(['resume']), 2);
+    assert.equal(await c.go(['resume', '--answer', 'sqlite']), 0);
+    const rec = await createRunStore(c.runDirs()[0]!, fixedClock()).load();
+    assert.equal(rec.status, 'done');
+    assert.match(c.stdout(), /status done/);
+  });
+});
+
+test('resume refuses a done run (exit 2)', async () => {
+  await withCli(happy(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 0);
+    assert.equal(await c.go(['resume']), 2);
+  });
+});
+
+// ---------------------------------------------------------------- app and provider index
+
+test('buildHarness wires the engine with an injected provider and runs a goal to done', async () => {
+  await withCli(happy(), async (c) => {
+    const h = await buildHarness(
+      { ...DEFAULT_CONFIG, provider: 'fake' },
+      {
+        workdir: c.workdir,
+        provider: c.provider,
+        git: okGit,
+        clock: fixedClock('2026-12-20T22:40:00.000Z', 1000),
+        retryDelayMs: 0,
+      },
+    );
+    assert.equal(h.provider, c.provider);
+    const rec = await h.engine.start({ kind: 'text', source: 'Build the widget now' });
+    assert.equal(rec.status, 'done');
+    await h.close();
+  });
+});
+
+test('buildHarness exposes the delegate tool to the frames', async () => {
+  const scripts: Scripts = {
+    'F-0001': [approach(), bgDone()],
+    'F-0002': [
+      approach('root approach'),
+      run({ calls: [call('delegate', { tier: 'small', brief: 'look' })] }),
+      run({ calls: [call('complete_step', { outcome: 'done', summary: 'root done', assessment: 'met' })] }),
+    ],
+    'F-0003': [run({ calls: [call('report', { outcome: 'done', summary: 'looked' })] })],
+  };
+  await withCli(scripts, async (c) => {
+    const h = await buildHarness(
+      { ...DEFAULT_CONFIG, provider: 'fake' },
+      { workdir: c.workdir, provider: c.provider, git: okGit, clock: fixedClock('2026-12-20T22:40:00.000Z', 1000), retryDelayMs: 0 },
+    );
+    const rec = await h.engine.start({ kind: 'text', source: 'Build the widget now' });
+    assert.equal(rec.status, 'done');
+    assert.ok(c.provider.calls.some((x) => x.request.frameId === 'F-0003'), 'the delegate frame ran');
+    await h.close();
+  });
+});
+
+test('createProvider: fake is not creatable from config (ProviderUnavailable)', async () => {
+  await assert.rejects(createProvider({ ...DEFAULT_CONFIG, provider: 'fake' }), ProviderUnavailable);
+});

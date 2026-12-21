@@ -1004,3 +1004,165 @@ test('commit step passes the run dir / .harness as exclusions', async () => {
     assert.match(git.calls[0]!.body ?? '', /A done/);
   });
 });
+
+// ---------------------------------------------------------------- kill + resume, budget re-render, commit body
+
+test('kill + resume: a run left running mid-cycle resumes at its frame with the "resumed" notice', async () => {
+  let reached!: () => void;
+  const hanging = new Promise<void>((r) => (reached = r));
+  const scripts: Scripts = {
+    'F-0001': bgScripts(),
+    'F-0002': [
+      approach('root approach'),
+      run(() => {
+        reached();
+        return { hang: true };
+      }),
+      run({ calls: [completeStep({ summary: 'root done' })] }),
+    ],
+  };
+  await withEnv({ scripts }, async (env) => {
+    const started = env.start();
+    await hanging;
+    await new Promise((r) => setTimeout(r, 20));
+    await env.engine.interrupt();
+    await started;
+    const dir = env.engine.runDir!;
+    // leave the files as a killed process would: run and frame still `running`, no pending input
+    const s = env.open();
+    await s.run.update({ status: 'running' });
+    await s.frames.update('F-0002', { status: 'running', pending: undefined });
+
+    const final = await env.makeEngine(dir).resume({});
+    assert.equal(final.status, 'done');
+    assert.deepEqual(final.stack, []);
+    const frame = await env.open().frames.get('F-0002');
+    assert.equal(frame.status, 'done');
+    const resumed = env.provider.calls.filter((c) => c.request.frameId === 'F-0002')[2]!.request.append;
+    assert.match(resumed, /resumed after an interruption/);
+    assert.equal((await env.open().frames.list()).length, 2, 'no extra frame was created');
+  });
+});
+
+test('kill + resume: a push in flight (parent waiting, child created, stack not yet updated) is completed without a second child', async () => {
+  let reached!: () => void;
+  const hanging = new Promise<void>((r) => (reached = r));
+  const scripts: Scripts = {
+    'F-0001': bgScripts(),
+    'F-0002': [
+      approach('root approach'),
+      run({ calls: [push()] }),
+      run(grab([], [judge('F-0003'), completeStep({ summary: 'root done' })])),
+    ],
+    'F-0003': [
+      approach('step approach'),
+      run(() => {
+        reached();
+        return { hang: true };
+      }),
+      run({ calls: [completeStep({ summary: 'child finished' })] }),
+    ],
+  };
+  await withEnv({ scripts }, async (env) => {
+    const started = env.start();
+    await hanging;
+    await new Promise((r) => setTimeout(r, 20));
+    await env.engine.interrupt();
+    await started;
+    const dir = env.engine.runDir!;
+    // state after a kill between "parent waiting + child created" and "stack updated"
+    const s = env.open();
+    await s.run.update({ status: 'running', stack: ['F-0002'] });
+    await s.frames.update('F-0002', { status: 'waiting' });
+    await s.frames.update('F-0003', { status: 'pending', pending: undefined, anchor: undefined });
+    await s.frames.setIntent('F-0002', {
+      kind: 'push',
+      brief: 'Do the thing',
+      criteria: 'it is done',
+      next: 'start',
+      then: 'complete',
+      refs: [],
+    });
+
+    const final = await env.makeEngine(dir).resume({});
+    assert.equal(final.status, 'done');
+    const frames = await env.open().frames.list();
+    assert.equal(frames.filter((f) => f.parent === 'F-0002').length, 1, 'the child created before the kill is reused');
+    assert.equal(frames.length, 3);
+  });
+});
+
+test('re-anchor re-renders the cycle message: the Budget line shows the new anchor context', async () => {
+  const scripts: Scripts = {
+    'F-0001': bgScripts(),
+    'F-0002': [
+      run(text('root approach', { contextTokens: 1000 })),
+      run({ calls: [push()] }),
+      { rejectContinuation: true, turns: [] },
+      run(text('root approach again', { contextTokens: 3000 })),
+      run({ calls: [judge('F-0003'), completeStep({ summary: 'root done' })] }),
+    ],
+    'F-0003': stepDone(),
+  };
+  await withEnv({ scripts }, async (env) => {
+    const rec = await env.start();
+    assert.equal(rec.status, 'done');
+    const calls = env.provider.calls.filter((c) => c.request.frameId === 'F-0002');
+    assert.match(calls[1]!.request.append, /Anchor context 1000 tokens/);
+    const retried = calls[4]!.request.append;
+    assert.match(retried, /Anchor context 3000 tokens/);
+    assert.doesNotMatch(retried, /Anchor context 1000 tokens/);
+  });
+});
+
+test('commit body uses the evidence given in the task_update call that closed the task, not earlier evidence', async () => {
+  const holder: Scripts = {};
+  await withEnv({ scripts: holder, git: 'real' }, async (env) => {
+    Object.assign(holder, {
+      'F-0001': bgScripts(),
+      'F-0002': [
+        approach('root approach'),
+        run(
+          writes('b.txt', env.workdir, {
+            calls: [
+              taskCreate('Task B'),
+              call('task_update', { id: 'T-0001', status: 'in-progress', evidence: 'EARLIER-EVIDENCE' }),
+              call('task_update', { id: 'T-0001', status: 'done', evidence: 'FINAL-EVIDENCE' }),
+              completeStep({ summary: 'root done' }),
+            ],
+          }),
+        ),
+      ],
+    } satisfies Scripts);
+    assert.equal((await env.start()).status, 'done');
+    const body = sh(env.workdir, 'log', '-1', '--format=%B');
+    assert.match(body, /FINAL-EVIDENCE/);
+    assert.doesNotMatch(body, /EARLIER-EVIDENCE/);
+  });
+});
+
+test('commit body falls back to the task summary when the closing task_update gives no evidence', async () => {
+  const holder: Scripts = {};
+  await withEnv({ scripts: holder, git: 'real' }, async (env) => {
+    Object.assign(holder, {
+      'F-0001': bgScripts(),
+      'F-0002': [
+        approach('root approach'),
+        run(
+          writes('b.txt', env.workdir, {
+            calls: [
+              taskCreate('Task B'),
+              call('task_update', { id: 'T-0001', status: 'in-progress', evidence: 'EARLIER-EVIDENCE' }),
+              call('task_update', { id: 'T-0001', status: 'done' }),
+              completeStep({ summary: 'root done' }),
+            ],
+          }),
+        ),
+      ],
+    } satisfies Scripts);
+    assert.equal((await env.start()).status, 'done');
+    const body = sh(env.workdir, 'log', '-1', '--format=%B');
+    assert.match(body, /Task B summary/);
+    assert.doesNotMatch(body, /EARLIER-EVIDENCE/);
+  });
+});

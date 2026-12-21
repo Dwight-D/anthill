@@ -98,7 +98,14 @@ export function taskUpdateTool(deps: ToolDeps): ToolDef {
           ctx.frameId,
         );
         if (a.status) {
-          await deps.events.append({ type: 'task', frame: ctx.frameId, id: t.id, status: t.status, by: ctx.frameId });
+          await deps.events.append({
+            type: 'task',
+            frame: ctx.frameId,
+            id: t.id,
+            status: t.status,
+            by: ctx.frameId,
+            ...(a.evidence ? { evidence: a.evidence.split('\n', 1)[0] } : {}),
+          });
         }
         return ok(oneLine(t));
       },
