@@ -78,13 +78,19 @@ export interface RootHeadArgs {
   cap: number;
   /** Plan file path when the charter came from the plan (no background survey ran). */
   survey?: string;
+  /** The root is a lead frame: it surveys by inquiry, not by reading. */
+  lead?: boolean;
 }
 
 export function renderRootHead(a: RootHeadArgs): string {
   return (
     `# Goal\n${a.goal}\n\n# Goal definition (pinned)\n${a.charter}\n\n# Background (distilled)\n${a.background}\n\n` +
     (a.survey
-      ? `# Survey\nRoot frame: no background survey ran; the goal definition above was taken from the plan file ${a.survey}. Survey the project yourself before working: read the plan file and the code it names, narrowly, and record what later work needs as notes.\n\n`
+      ? `# Survey\nRoot frame: no background survey ran; the goal definition above was taken from the plan file ${a.survey}. ${
+          a.lead
+            ? 'Survey the project through inquiries (the plan file and the material it names) and record what later work needs in the concept map.'
+            : 'Survey the project yourself before working: read the plan file and the code it names, narrowly, and record what later work needs as notes.'
+        }\n\n`
       : '') +
     `# Harness\nRun directory: ${a.runDir}  Workdir: ${a.workdir}\n` +
     `Frame: ${a.frameId} (root, depth 0). Context cap per frame: ${a.cap} tokens.\n`
@@ -98,6 +104,8 @@ export interface StepHeadArgs {
   brief: string;
   criteria: string;
   refs: string[];
+  /** Concept-map entries (summaries and pointers) the brief carries, already rendered. */
+  concepts?: string;
   task?: { id: string; title: string; path: string; summary: string; acceptance: string };
 }
 
@@ -105,11 +113,28 @@ export function renderStepHead(a: StepHeadArgs): string {
   let out =
     `# Step ${a.frameId} (depth ${a.depth}), pushed by ${a.parent}\n${a.brief}\n\n` +
     `## Success criteria (set by ${a.parent})\n${a.criteria}\n`;
+  if (a.concepts) out += `\n## Concepts\n${a.concepts}\n`;
   if (a.refs.length > 0) out += `\n## References\n${a.refs.map((r) => `- ${r}`).join('\n')}\n`;
   if (a.task) {
     const t = a.task;
     out += `\n## Task ${t.id}: ${t.title}\nFile: ${t.path}\nSummary: ${t.summary}\nAcceptance:\n${t.acceptance}\n`;
   }
+  return out;
+}
+
+export interface InquiryHeadArgs {
+  question: string;
+  depth: 'glance' | 'survey' | 'study';
+  scope?: string;
+  /** Rendered concept entries given as context. */
+  concepts?: string;
+}
+
+/** The head of an inquiry child (LEAD_SPEC §4). */
+export function renderInquiryHead(a: InquiryHeadArgs): string {
+  let out = `# Inquiry (${a.depth})\n${a.question}\n`;
+  if (a.scope) out += `\n## Scope\n${a.scope}\n`;
+  if (a.concepts) out += `\n## Concepts you were given\n${a.concepts}\n`;
   return out;
 }
 
@@ -119,6 +144,7 @@ export interface FreshHeadArgs {
   refs: string[];
   next?: string;
   criteria?: string;
+  concepts?: string;
   task?: { id: string; title: string; path: string; summary: string; acceptance: string };
 }
 
@@ -127,6 +153,7 @@ export function renderFreshHead(a: FreshHeadArgs): string {
   let out = `# Fresh handoff brief\n${a.brief}\n`;
   if (a.criteria) out += `\n## Success criteria\n${a.criteria}\n`;
   if (a.next) out += `\n## First moves\n${a.next}\n`;
+  if (a.concepts) out += `\n## Concepts\n${a.concepts}\n`;
   if (a.refs.length > 0) out += `\n## References\n${a.refs.map((r) => `- ${r}`).join('\n')}\n`;
   if (a.task) {
     const t = a.task;

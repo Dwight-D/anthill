@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { ToolDef } from '../provider.ts';
+import { createMapStore } from '../store/map-store.ts';
 import type { Task, TaskStatus } from '../store/task-store.ts';
 import { defineTool, fail, guardFor, ok, wrap, type ToolDeps } from './deps.ts';
 
@@ -13,7 +14,8 @@ const oneLine = (t: Task): string => `${t.id} ${t.status} (${t.priority}, order 
 export function taskCreateTool(deps: ToolDeps): ToolDef {
   return defineTool({
     name: 'task_create',
-    description: 'Create a task (T-NNNN). Returns its id and file path.',
+    description:
+      'Create a task (T-NNNN). Returns its id and file path. concepts names entries of your concept map: when the task is handed off, their summaries and pointers go into the child\'s brief.',
     schema: {
       title: z.string().min(1),
       summary: z.string(),
@@ -22,6 +24,7 @@ export function taskCreateTool(deps: ToolDeps): ToolDef {
       priority: PRIORITY.optional(),
       order: z.number().int().optional(),
       parent: z.string().optional(),
+      concepts: z.array(z.string()).optional(),
     },
     endsFrame: false,
     handler: wrap(
@@ -36,10 +39,15 @@ export function taskCreateTool(deps: ToolDeps): ToolDef {
           priority?: Task['priority'];
           order?: number;
           parent?: string;
+          concepts?: string[];
         },
         ctx,
       ) => {
         if (a.parent) await deps.tasks.get(a.parent);
+        if (a.concepts && a.concepts.length > 0) {
+          const unknown = await createMapStore(ctx.runDir).unknown(a.concepts);
+          if (unknown.length > 0) return fail(`unknown concepts: ${unknown.join(', ')}`);
+        }
         const t = await deps.tasks.create(a, ctx.frameId);
         await deps.events.append({ type: 'task', frame: ctx.frameId, id: t.id, status: t.status, by: ctx.frameId });
         return ok(`${t.id} ${await deps.tasks.path(t.id)}`);

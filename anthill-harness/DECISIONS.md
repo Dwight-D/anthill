@@ -185,11 +185,17 @@ waiting for data).
   more than a code budget (write/edit inputs, long shell inputs) or ingests more than a result
   budget (tool results), telling it to hand the remaining implementation and its build/test loop to
   a medium step with a spec-grade brief, and bulk reading to a fresh small handoff. (c) Large-tier
-  frames get no file-writing tools, so implementation must be handed off.
-- **In force: (b)** (ANT-101). Config `delegation`: `implementChars` 12000, `ingestChars` 80000
-  (each null = off), `steer` true; thresholds in config so small goals that fit under them are
-  unaffected (D4 still holds for them). (c) is rejected for now: small integration fixes would each
-  cost a handoff.
+  frames get no file-writing tools, so implementation must be handed off. (c') Large-tier
+  frames lead: no built-in tools, a toolset of logical building blocks (concept map, inquiry, decision, tasks, judging) with cheap workers doing the reading and the changing.
+- **Built and rejected: (b)** (ANT-101). The reactive steer fires after the frame has already spent
+  (the code it wrote, the results it read) and interrupts it halfway. The user rejected it. Config
+  `delegation` (`implementChars`, `ingestChars`, `steer`) remains, with `steer` false. (c) is
+  rejected as a plain tool restriction: small integration fixes would each cost a handoff.
+- **In force: (c').** ANT-104, `LEAD_SPEC.md`: the large tier leads. A lead frame has no file or
+  shell tools; its toolset is made of logical building blocks (concept map, `inquire`, `decide`,
+  tasks, `handoff`, judging), so the problem looks to it like understanding and deciding, and cheap
+  workers do the reading and the changing. Domain-neutral. Which depth of a problem a lead descends
+  to before work turns hands-on is open (LEAD_SPEC §12).
 - **Evidence.** Spark mission, run 20261221-120628: the opus root's tool inputs were ~154k chars
   of code (shell heredocs and `write`) against ~26k chars of briefs, notes and plan, and it ingested
   ~320k chars of build/test output and reads; opus output plus cache writes were $5.63 of $7.21.

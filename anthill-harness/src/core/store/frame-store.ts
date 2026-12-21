@@ -24,6 +24,10 @@ export interface FrameRecord {
   depth: number;
   task?: string;
   tier: Tier;
+  /** Set when the frame starts (LEAD_SPEC §2); absent on frames of runs written without roles (worker). */
+  role?: 'lead' | 'worker';
+  /** Inquiry children: the depth they were commissioned at (LEAD_SPEC §4). */
+  inquiry?: 'glance' | 'survey' | 'study';
   status: FrameStatus;
   anchor?: { continuation?: Continuation; version: number; contextTokens: number };
   cycles: number;
@@ -92,8 +96,14 @@ export interface Charter {
   scope?: string;
 }
 
+/** Map entries an inquiry child proposes in its report (LEAD_SPEC §4). */
+export interface InquiryProposal {
+  concepts: { name: string; kind: string; summary: string; pointers?: string[]; confidence?: 'known' | 'assumed' | 'unknown' }[];
+  relations: { from: string; verb: string; to: string; note?: string }[];
+}
+
 export type FrameIntent =
-  | { kind: 'push'; brief: string; task?: string; criteria: string; items?: Criterion[]; next: string; then: string; refs: string[]; tier?: Tier }
+  | { kind: 'push'; brief: string; task?: string; criteria: string; items?: Criterion[]; next: string; then: string; refs: string[]; tier?: Tier; concepts?: string[] }
   | {
       kind: 'complete';
       outcome: 'done' | 'partial' | 'blocked';
@@ -106,7 +116,7 @@ export type FrameIntent =
   | { kind: 'fail'; reason: string }
   | { kind: 'escalate'; escalation: string }
   /** Fresh handoff children: the result recorded by the `report` tool. */
-  | { kind: 'report'; outcome: 'done' | 'partial' | 'blocked' | 'failed'; summary: string; files: string[] };
+  | { kind: 'report'; outcome: 'done' | 'partial' | 'blocked' | 'failed'; summary: string; files: string[]; proposal?: InquiryProposal };
 
 export interface FrameStore {
   /** `head` may be a function of the new frame id, for heads that name their own frame. */
