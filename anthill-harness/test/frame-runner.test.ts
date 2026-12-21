@@ -332,3 +332,27 @@ test('interrupt() with no run in progress is a no-op', async () => {
 test('budgetLimits helper agrees with the limits the runner uses (cap 1000 -> soft 750, hard 900)', () => {
   assert.deepEqual(budgetLimits({ ...DEFAULT_CONFIG.budget, softRatio: 0.75, hardRatio: 0.9 }, 1000), limits);
 });
+
+test('soft observed after hard in one run: no steer, no footer, no budget_soft event', async () => {
+  let steers: readonly string[] = [];
+  const probe = (ctx: TurnContext) => {
+    steers = ctx.steers;
+    return { text: 'done' };
+  };
+  await withRunner(
+    [
+      run(
+        { calls: [{ builtin: 'read', input: {}, output: 'x' }], usage: { contextTokens: 950 } },
+        { calls: [{ builtin: 'read', input: {}, output: 'y' }], usage: { contextTokens: 800 } },
+        probe,
+      ),
+    ],
+    async ({ go, events }) => {
+      const r = await go();
+      assert.equal(r.budget, 'hard');
+      assert.equal(steers.length, 0);
+      assert.equal((await events.read({ types: ['budget_soft'] })).length, 0);
+      assert.equal((await events.read({ types: ['budget_hard'] })).length, 1);
+    },
+  );
+});
