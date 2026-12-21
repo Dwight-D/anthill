@@ -78,6 +78,9 @@ export const HarnessConfigSchema = z
         pushAtFraction: z.number().gt(0).lt(1),
       })
       .strict(),
+    /** Where the charter comes from (DECISIONS D8): auto pins a plan's acceptance items without a
+     *  background frame; survey always runs the background frame. */
+    charter: z.object({ mode: z.enum(['auto', 'survey']) }).strict(),
     /** Step frames open with a no-tools head turn (DECISIONS D5). Default false: the step's anchor is
      *  its first assistant message. The root always has a head turn. */
     stepHeadTurn: z.boolean(),
@@ -176,6 +179,7 @@ export const DEFAULT_CONFIG: HarnessConfig = {
     ],
   },
   descent: { mode: 'lazy', pushAtFraction: 0.45 },
+  charter: { mode: 'auto' },
   stepHeadTurn: false,
   claude: { cliPath: null },
 };

@@ -76,11 +76,16 @@ export interface RootHeadArgs {
   workdir: string;
   frameId: string;
   cap: number;
+  /** Plan file path when the charter came from the plan (no background survey ran). */
+  survey?: string;
 }
 
 export function renderRootHead(a: RootHeadArgs): string {
   return (
     `# Goal\n${a.goal}\n\n# Goal definition (pinned)\n${a.charter}\n\n# Background (distilled)\n${a.background}\n\n` +
+    (a.survey
+      ? `# Survey\nRoot frame: no background survey ran; the goal definition above was taken from the plan file ${a.survey}. Survey the project yourself before working: read the plan file and the code it names, narrowly, and record what later work needs as notes.\n\n`
+      : '') +
     `# Harness\nRun directory: ${a.runDir}  Workdir: ${a.workdir}\n` +
     `Frame: ${a.frameId} (root, depth 0). Context cap per frame: ${a.cap} tokens.\n`
   );

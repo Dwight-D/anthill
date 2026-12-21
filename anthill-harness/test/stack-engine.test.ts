@@ -1705,3 +1705,71 @@ test('the root keeps its head turn when stepHeadTurn is false', async () => {
     assert.equal(root[0]!.request.append, HEAD_TURN_SUFFIX_LAZY.trimStart());
   });
 });
+
+// ---------------------------------------------------------------- charter from the plan (ANT-93)
+
+const PLAN_WITH_ACCEPTANCE =
+  '# Plan: Widgets\n\nBuild the widget.\n\n## 1. Parser\n\nAcceptance:\n- parses empty input\n- rejects junk\n\n## 2. Docs\n\nAcceptance:\n- README mentions it\n';
+
+async function startPlan(env: Env, text: string): Promise<RunRecord> {
+  const file = join(env.dir, 'plan.md');
+  writeFileSync(file, text);
+  return env.engine.start({ kind: 'file', source: file });
+}
+
+test('charter from plan: auto + plan with acceptance runs no background frame; F-0001 is the root', async () => {
+  await withEnv({ scripts: { 'F-0001': rootDone() }, config: LAZY }, async (env) => {
+    const rec = await startPlan(env, PLAN_WITH_ACCEPTANCE);
+    assert.equal(rec.status, 'done');
+    const s = env.open();
+    const frames = await s.frames.list();
+    assert.deepEqual(frames.map((f) => f.kind), ['root']);
+    assert.equal(frames[0]!.id, 'F-0001');
+
+    const charter = (await s.run.readText('charter.md')) ?? '';
+    for (const item of ['parses empty input', 'rejects junk', 'README mentions it']) assert.ok(charter.includes(item), item);
+    assert.match(charter, /\[1\. Parser\] parses empty input/);
+    const bg = (await s.run.readText('background.md')) ?? '';
+    assert.match(bg, /root frame surveys the project itself/i);
+
+    const ev = (await s.events.read({ types: ['charter'] }))[0] as unknown as { source: string; criteria: number };
+    assert.equal(ev.source, 'plan');
+    assert.equal(ev.criteria, 3);
+    assert.equal((await s.run.load()).charterSource, 'plan');
+
+    const head = await s.frames.head('F-0001');
+    assert.ok(head.includes('# Survey'));
+    assert.ok(head.includes('rejects junk'));
+  });
+});
+
+test('charter from plan: charter.mode survey runs the background frame for the same plan', async () => {
+  const config: HarnessConfig = { ...LAZY, charter: { mode: 'survey' } };
+  await withEnv({ scripts: { 'F-0001': bgScripts(), 'F-0002': rootDone() }, config }, async (env) => {
+    const rec = await startPlan(env, PLAN_WITH_ACCEPTANCE);
+    assert.equal(rec.status, 'done');
+    const s = env.open();
+    assert.deepEqual((await s.frames.list()).map((f) => f.kind), ['background', 'root']);
+    const ev = (await s.events.read({ types: ['charter'] }))[0] as unknown as { source: string };
+    assert.equal(ev.source, 'survey');
+    assert.equal((await s.run.load()).charterSource, 'survey');
+    assert.ok(!(await s.frames.head('F-0002')).includes('# Survey'));
+  });
+});
+
+test('charter from plan: a text goal under auto runs the background frame', async () => {
+  await withEnv({ scripts: { 'F-0001': bgScripts(), 'F-0002': rootDone() }, config: LAZY }, async (env) => {
+    await env.start('Add a retry to the fetch helper');
+    const s = env.open();
+    assert.deepEqual((await s.frames.list()).map((f) => f.kind), ['background', 'root']);
+    const ev = (await s.events.read({ types: ['charter'] }))[0] as unknown as { source: string };
+    assert.equal(ev.source, 'survey');
+  });
+});
+
+test('charter from plan: a plan file without acceptance items under auto runs the background frame', async () => {
+  await withEnv({ scripts: { 'F-0001': bgScripts(), 'F-0002': rootDone() }, config: LAZY }, async (env) => {
+    await startPlan(env, '# My Plan\n\nbody text\n\n## One\n\n- a bullet\n');
+    assert.deepEqual((await env.open().frames.list()).map((f) => f.kind), ['background', 'root']);
+  });
+});

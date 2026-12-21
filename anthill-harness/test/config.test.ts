@@ -427,3 +427,29 @@ test('withDefaults completes a snapshot that lacks descent and stepHeadTurn', ()
   assert.deepEqual(c.descent, { mode: 'lazy', pushAtFraction: 0.45 });
   assert.equal(c.stepHeadTurn, false);
 });
+
+// ---------------------------------------------------------------- charter mode (ANT-93)
+
+test('charter default is auto', () => {
+  withDir((dir) => {
+    assert.deepEqual(loadConfig({ workdir: dir }).charter, { mode: 'auto' });
+  });
+});
+
+test('charter.mode survey merges from flags', () => {
+  withDir((dir) => {
+    assert.deepEqual(loadConfig({ workdir: dir, flags: { charter: { mode: 'survey' } } }).charter, { mode: 'survey' });
+  });
+});
+
+test('charter rejects a bad mode and unknown keys', () => {
+  withDir((dir) => {
+    assert.throws(() => loadConfig({ workdir: dir, flags: { charter: { mode: 'plan' } } }), ConfigError);
+    assert.throws(() => loadConfig({ workdir: dir, flags: { charter: { nope: 1 } } }), ConfigError);
+  });
+});
+
+test('withDefaults completes a snapshot that lacks charter', () => {
+  const { charter: _c, ...old } = DEFAULT_CONFIG;
+  assert.deepEqual(withDefaults(old).charter, { mode: 'auto' });
+});

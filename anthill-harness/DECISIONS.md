@@ -121,7 +121,11 @@ waiting for data).
 - **Options.** (a) Always run a background frame that surveys and distils a charter. (b) Scale
   to the input: a plan file with explicit acceptance criteria is pinned as the charter
   directly; a free-text goal still gets the survey.
-- **In force: (a).** **Planned (ANT-93): (b).** Background frame cost about $0.05 and 28 s per run.
+- **In force: (b), switch `charter.mode`** (`auto` default = (b), `survey` = (a)) (ANT-93).
+  Background frame cost $0.05-0.11 and 25-30 s per run. Measured 2026-12-21 (lazy descent): demo
+  plan $0.45 / 1.9 min / 10 requests, 9/9, charter with 21 items, vs $0.59 / 2.4 min with (a).
+- **Implications.** The plan charter keeps every acceptance item verbatim, tagged with its section;
+  the root surveys the project itself (a `# Survey` section in its head).
 
 ## D9. Escape hatch
 

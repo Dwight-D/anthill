@@ -25,6 +25,8 @@ export interface RunRecord {
   outcome?: { status: 'done' | 'failed'; summary: string };
   /** Breadcrumb from the background frame's complete_step; becomes the root frame's `next`. */
   rootNext?: string;
+  /** Where charter.md came from; set when it is written. */
+  charterSource?: 'plan' | 'survey';
 }
 
 export type RunTextName =
