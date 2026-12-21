@@ -466,3 +466,29 @@ test('withDefaults gives a snapshot whose descent lacks steer the default true',
   const c = withDefaults({ ...DEFAULT_CONFIG, descent: { mode: 'eager', pushAtFraction: 0.3 } });
   assert.deepEqual(c.descent, { mode: 'eager', pushAtFraction: 0.3, steer: true });
 });
+
+test('delegation defaults: implementChars 12000, ingestChars 80000, steer true', () => {
+  withDir((dir) => {
+    assert.deepEqual(loadConfig({ workdir: dir }).delegation, { implementChars: 12000, ingestChars: 80000, steer: true });
+    assert.deepEqual(DEFAULT_CONFIG.delegation, { implementChars: 12000, ingestChars: 80000, steer: true });
+  });
+});
+
+test('delegation: thresholds accept positive integers and null; anything else is a ConfigError', () => {
+  const d = DEFAULT_CONFIG.delegation;
+  const ok = HarnessConfigSchema.safeParse({ ...DEFAULT_CONFIG, delegation: { implementChars: null, ingestChars: 5, steer: false } });
+  assert.equal(ok.success, true);
+  for (const bad of [0, -1, 1.5, '10', true]) {
+    assert.equal(HarnessConfigSchema.safeParse({ ...DEFAULT_CONFIG, delegation: { ...d, implementChars: bad } }).success, false, `implementChars ${String(bad)}`);
+    assert.equal(HarnessConfigSchema.safeParse({ ...DEFAULT_CONFIG, delegation: { ...d, ingestChars: bad } }).success, false, `ingestChars ${String(bad)}`);
+  }
+  assert.equal(HarnessConfigSchema.safeParse({ ...DEFAULT_CONFIG, delegation: { ...d, steer: 'yes' } }).success, false);
+  assert.equal(HarnessConfigSchema.safeParse({ ...DEFAULT_CONFIG, delegation: { ...d, bogus: 1 } }).success, false);
+  assert.throws(() => parseConfig({ ...DEFAULT_CONFIG, delegation: { ...d, implementChars: 0 } }), ConfigError);
+});
+
+test('delegation: a config without the block gets the defaults; a partial block fills the rest', () => {
+  const { delegation: _d, ...old } = DEFAULT_CONFIG;
+  assert.deepEqual(withDefaults(old).delegation, DEFAULT_CONFIG.delegation);
+  assert.deepEqual(withDefaults({ ...old, delegation: { ingestChars: null } }).delegation, { implementChars: 12000, ingestChars: null, steer: true });
+});

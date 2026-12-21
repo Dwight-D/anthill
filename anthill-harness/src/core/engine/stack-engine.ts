@@ -181,7 +181,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       evidence: (c, p) => gatherEvidence(session, c, p),
     };
     const tools = frameToolset(toolDeps);
-    const runner = createFrameRunner({ provider: deps.provider, events, runDir, budget: config.budget, descent: config.descent });
+    const runner = createFrameRunner({ provider: deps.provider, events, runDir, budget: config.budget, descent: config.descent, delegation: config.delegation });
     activeRunner = runner;
     const session: Session = {
       runDir,

@@ -1161,12 +1161,17 @@ instead of the checkpoint and division-of-labour bullets of the eager text:
 - the objective: cost efficiency with output quality and preserved context;
   delegation has no value in itself, a strong model doing work itself is right
   when the work needs that reasoning and its context stays small;
-- survey the goal, then do the work yourself; each cycle message shows the
+- survey the goal, then work it; each cycle message shows the
   frame's context use; hand off only when the remaining work would take
   the context past about `pushAtFraction` of the cap (default 45%), is
   separable enough to hand off with a self-contained brief, or suits a cheaper
   tier without meaningful quality loss; otherwise keep working; a goal that
   fits one frame finishes with no handoffs;
+- the lead role of a large-tier frame: plan, decide, write specs and judge; do small work and
+  integration fixes itself; hand the implementation of a settled design and its build/test loop to
+  medium steps (handoff, context inherit, task, spec-grade brief, check commands) and bulk
+  reading to fresh small handoffs; goals that stay under the delegation thresholds (§8) finish in
+  one frame with no handoffs;
 - the tier guidance (settled-design steps on medium, large for open design,
   subtle bugs, cross-cutting work; a fresh handoff without a task on small for bulk reading, searching and summarising, which keeps the frame's own context lean (the model gets the summary, not the files); a tasked handoff is one task, judged and committed as that task; untasked children need no judgement);
 - work done in the frame itself lands as task commits (one task at a time; set it
@@ -1329,6 +1334,7 @@ One JSON object per line, `{ts, type, frame?, ...}`. Types and fields:
 | `spill` | `tool`, `chars`, `path` |
 | `harness_tool` | `tool`, `ok` (one per harness-tool handler call) |
 | `budget_soft` / `budget_hard` | `contextTokens`, `threshold` |
+| `delegation_steer` | `kind` (`implement` or `ingest`), `chars` (the cycle's running total when it crossed), `threshold` (`delegation.implementChars` or `delegation.ingestChars`; §8; counted in `metrics` as delegation steers) |
 | `push_threshold` | `contextTokens`, `threshold` (`floor(cap × descent.pushAtFraction)`; the lazy-descent push steer, §8; counted in `metrics` as push steers) |
 | `cap_exceeded` | `contextTokens`, `cap` |
 | `cycle_end` | `reason`, `intent`, `maxContextTokens`, `requests` |
@@ -1401,6 +1407,11 @@ Fork-point fields (DECISIONS.md D6), on each child frame:
 
 A value the log cannot give is `null`, shown as `?` in the text: runs written before `push` had the
 context fields or `tool_call` had `path` still render.
+
+Per frame and per tier, `own` also carries `producedChars` (`tool_call` `inputChars` of `write`,
+`edit` and `shell` calls over 300 chars), `ingestedChars` (`tool_result` `chars`) and
+`delegationSteers` (`delegation_steer` events). The text report prints them per frame and per
+tier; `--json` and `metrics.json` carry them in `own`, `total` and `byTier`.
 
 `judging` (from events): `autoAccept` (the run's config), `steps` (`evidence` events), `checks`,
 `passed`, `timedOut` (summed from `evidence`), `checkSeconds` (sum of `check.ms`), `autoAccepted`
@@ -1570,6 +1581,18 @@ return 'none'
   result ends with the `PUSH_STEER` text (the soft footer takes precedence). It fires once per
   cycle. No push steer in eager mode, with `descent.steer` false, or when `pushAt >= soft` (the
   soft wrap-up covers it).
+- Delegation steer (DECISIONS D11): per cycle a frame on tier `large`, not a fresh (delegate) child,
+  with `delegation.steer` true, tracks two counters. Produced code: the `tool_call` `inputChars` of
+  `write` and `edit` built-ins plus `shell` calls whose input exceeds 300 chars. Ingested:
+  `tool_result` `chars`. The first time a counter exceeds its threshold (`delegation.implementChars`,
+  `delegation.ingestChars`; null = off) the harness logs `delegation_steer` and sends
+  `delegationSteer(kind, chars, threshold)`: `run.steer(text)` if `capabilities.steer`, else every
+  later harness-tool result ends with the text. The text states the amount and tells the frame to
+  keep design, specs, judging and small integration fixes, and to hand the remaining implementation
+  with its build/test loop to a medium step (handoff, context inherit, task, spec-grade brief, check
+  commands); for `ingest` also bulk reading to a fresh untasked small handoff. Each kind fires once
+  per cycle; both may fire in one cycle. No steer on small or medium frames, for fresh children,
+  with `delegation.steer` false, or for a null threshold.
 - `hard` → `run.interrupt()`; the run ends `interrupted`; the engine treats
   it as `overflow` (§5.4 B).
 - A frame whose anchor `contextTokens ≥ soft` cannot push: an `inherit` handoff errors
@@ -1956,6 +1979,7 @@ snapshot.
   },
   "notify": { "outbox": null, "command": null, "timeoutSeconds": 10 },
   "descent": { "mode": "lazy", "pushAtFraction": 0.45, "steer": true },
+  "delegation": { "implementChars": 12000, "ingestChars": 80000, "steer": true },
   "charter": { "mode": "auto" },
   "stepHeadTurn": false,
   "judge": {
@@ -1988,6 +2012,12 @@ shows the frame's context use in tokens and percent of the cap. `stepHeadTurn` (
 boolean, default false): when true, step frames open with a head turn like the root; when false a
 step has none and is anchored at its first assistant message (§5.4 A'). Flip either to compare runs
 with `harness metrics`.
+
+`delegation` (DECISIONS D11): `implementChars` (positive integer or null, default 12000) and
+`ingestChars` (positive integer or null, default 80000) are the per-cycle thresholds of produced
+code and ingested tool-result chars past which the harness steers a large-tier frame once per kind
+to hand work to a cheaper tier (§8); null turns that threshold off. `steer` (boolean, default
+true) false turns both off.
 
 `notify` (§8.2): `outbox` is a file path (relative: against the workdir) or null; `command` is an
 argv array (at least one element, no shell) or null; `timeoutSeconds` (positive, fractions

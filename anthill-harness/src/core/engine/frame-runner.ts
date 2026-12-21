@@ -14,7 +14,7 @@ import {
 import type { EventLog } from '../store/event-log.ts';
 import type { FrameRecord } from '../store/frame-store.ts';
 import { BudgetGuard, type BudgetLimits } from './budget.ts';
-import { pushSteer, wrapUp } from './prompts.ts';
+import { delegationSteer, pushSteer, wrapUp } from './prompts.ts';
 import { outputGuard } from './spill.ts';
 
 export interface RunResult {
@@ -52,9 +52,13 @@ export interface FrameRunnerDeps {
   runDir: string;
   budget: HarnessConfig['budget'];
   descent: HarnessConfig['descent'];
+  /** Delegation steer thresholds (D11); absent turns the steer off. */
+  delegation?: HarnessConfig['delegation'];
 }
 
 const WRITE_BUILTINS = new Set(['write', 'edit']);
+/** Shell calls with an input longer than this count as produced code (scripts, heredocs). */
+const SHELL_CODE_MIN_CHARS = 300;
 const READ_BUILTINS = new Set(['read', 'grep', 'glob']);
 
 function touchedPath(input: unknown): string | undefined {
@@ -82,6 +86,28 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
       let pushSeen = false; // the push threshold fires once per run (one cycle)
       const pushAt = Math.floor(limits.cap * deps.descent.pushAtFraction);
       const pushEligible = deps.descent.mode === 'lazy' && deps.descent.steer && pushAt < limits.soft;
+      const deleg = deps.delegation;
+      const delegEligible = !!deleg && deleg.steer && frame.tier === 'large';
+      const dKinds = ['implement', 'ingest'] as const;
+      type DKind = (typeof dKinds)[number];
+      const dThreshold: Record<DKind, number | null> = {
+        implement: delegEligible ? deleg.implementChars : null,
+        ingest: delegEligible ? deleg.ingestChars : null,
+      };
+      const dChars: Record<DKind, number> = { implement: 0, ingest: 0 };
+      const dSeen: Record<DKind, boolean> = { implement: false, ingest: false }; // each kind fires once per cycle
+      const dFooter: Record<DKind, string | undefined> = { implement: undefined, ingest: undefined };
+      const delegationCheck = async (kind: DKind, add: number) => {
+        dChars[kind] += add;
+        const threshold = dThreshold[kind];
+        if (threshold === null || dSeen[kind] || dChars[kind] <= threshold) return;
+        dSeen[kind] = true;
+        const chars = dChars[kind];
+        await log({ type: 'delegation_steer', kind, chars, threshold });
+        const text = delegationSteer(kind, chars, threshold);
+        if (deps.provider.capabilities.steer && active?.steer) active.steer(text);
+        else dFooter[kind] = text;
+      };
       let lastContext = 0;
       let hardSeen = false; // once hard has fired, a later soft is ignored
       let awaitFirstUsage = false; // the next usage event belongs to the request that wrote the first text
@@ -91,8 +117,10 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
         handler: async (args, ctx) => {
           const r = await t.handler(args, ctx);
           if (footer) return { ...r, content: `${r.content}\n\n${wrapUp(lastContext, limits.cap)}` };
-          if (pushFooter) return { ...r, content: `${r.content}\n\n${pushSteer(lastContext, limits.cap, pushAt)}` };
-          return r;
+          const parts: string[] = [];
+          if (pushFooter) parts.push(pushSteer(lastContext, limits.cap, pushAt));
+          for (const k of dKinds) if (dFooter[k]) parts.push(dFooter[k]);
+          return parts.length ? { ...r, content: `${r.content}\n\n${parts.join('\n\n')}` } : r;
         },
       });
 
@@ -132,6 +160,7 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
               }
               break;
             case 'tool_call': {
+              const inputChars = JSON.stringify(ev.input ?? {}).length;
               if (ev.builtin && WRITE_BUILTINS.has(ev.builtin)) {
                 const p = touchedPath(ev.input);
                 if (p && !result.filesTouched.includes(p)) result.filesTouched.push(p);
@@ -144,12 +173,16 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
                 ...(ev.builtin && READ_BUILTINS.has(ev.builtin)
                   ? { path: resolve(req.cwd, touchedPath(ev.input) ?? '').replaceAll('\\', '/') }
                   : {}),
-                inputChars: JSON.stringify(ev.input ?? {}).length,
+                inputChars,
               });
+              if (ev.builtin === 'write' || ev.builtin === 'edit' || (ev.builtin === 'shell' && inputChars > SHELL_CODE_MIN_CHARS)) {
+                await delegationCheck('implement', inputChars);
+              }
               break;
             }
             case 'tool_result':
               await log({ type: 'tool_result', name: ev.name, chars: ev.chars, isError: ev.isError });
+              await delegationCheck('ingest', ev.chars);
               break;
             case 'usage': {
               result.requests += 1;

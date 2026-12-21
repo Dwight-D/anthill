@@ -80,6 +80,16 @@ export const HarnessConfigSchema = z
         steer: z.boolean(),
       })
       .strict(),
+    /** Delegation steer (DECISIONS D11): a large-tier frame that writes more than `implementChars`
+     *  of code, or ingests more than `ingestChars` of tool results, in one cycle is steered once per
+     *  kind to hand the work to a cheaper tier. null turns a threshold off. */
+    delegation: z
+      .object({
+        implementChars: posInt.nullable(),
+        ingestChars: posInt.nullable(),
+        steer: z.boolean(),
+      })
+      .strict(),
     /** Where the charter comes from (DECISIONS D8): auto pins a plan's acceptance items without a
      *  background frame; survey always runs the background frame. */
     charter: z.object({ mode: z.enum(['auto', 'survey']) }).strict(),
@@ -189,6 +199,7 @@ export const DEFAULT_CONFIG: HarnessConfig = {
     ],
   },
   descent: { mode: 'lazy', pushAtFraction: 0.45, steer: true },
+  delegation: { implementChars: 12000, ingestChars: 80000, steer: true },
   charter: { mode: 'auto' },
   stepHeadTurn: false,
   throttle: { retrySeconds: 300, maxWaitSeconds: null },

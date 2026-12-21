@@ -351,7 +351,7 @@ test('formatMetrics: header, indented tree, tools/delegates lines, by tier and t
     assert.match(out, /^ {4}tools push_step 1, shell 2$/m);
     assert.match(out, /^ {6}tools read 1, shell 1; delegates small 1$/m);
     assert.match(out, /^by tier:$/m);
-    assert.match(out, /^ {2}small req 1 in 1 cr 0 cw 0 out 20 peak 21 \$0\.00$/m);
+    assert.match(out, /^ {2}small req 1 in 1 cr 0 cw 0 out 20 peak 21 \$0\.00/m);
     assert.match(out, /^ {2}medium req 2 /m);
     assert.match(out, /^ {2}large req 4 /m);
     assert.match(out, /^total: req 7 in 193 cr 7.?200 cw 150 out 455 peak 3.?220 \$0\.01$/m);
@@ -477,5 +477,83 @@ test('push steers show in the text report, summaryLine and JSON', async () => {
     },
     {},
     addPushEvents,
+  );
+});
+
+// ---- delegation counters (ANT-101)
+
+const wcall = (frame: string, name: string, inputChars: number) => ({ type: 'tool_call', frame, name, builtin: name, inputChars });
+const tres = (frame: string, name: string, chars: number) => ({ type: 'tool_result', frame, name, chars, isError: false });
+
+async function addDelegationEvents(dir: string): Promise<void> {
+  const events = createEventLog(dir, movableClock());
+  await events.append(wcall('F-0002', 'write', 500));
+  await events.append(wcall('F-0002', 'edit', 200));
+  await events.append(wcall('F-0002', 'shell', 301));
+  await events.append(wcall('F-0002', 'shell', 300));
+  await events.append(wcall('F-0002', 'read', 9999));
+  await events.append(tres('F-0002', 'read', 4000));
+  await events.append(tres('F-0002', 'shell', 1000));
+  await events.append(wcall('F-0003', 'write', 40));
+  await events.append(tres('F-0003', 'read', 60));
+  await events.append({ type: 'delegation_steer', frame: 'F-0002', kind: 'implement', chars: 1001, threshold: 1000 });
+  await events.append({ type: 'delegation_steer', frame: 'F-0002', kind: 'ingest', chars: 5001, threshold: 5000 });
+  await events.append({ type: 'delegation_steer', frame: 'F-0003', kind: 'implement', chars: 41, threshold: 40 });
+}
+
+test('delegation counters: zero when the run has no such events', async () => {
+  await withMetrics((r) => {
+    assert.equal(r.total.producedChars, 0);
+    assert.equal(r.total.ingestedChars, 0);
+    assert.equal(r.total.delegationSteers, 0);
+    assert.equal(find(r, 'F-0002').own.delegationSteers, 0);
+  });
+});
+
+test('delegation counters: produced, ingested and steers per frame (own), rolled into total and byTier', async () => {
+  await withMetrics(
+    (r) => {
+      const root = find(r, 'F-0002');
+      assert.equal(root.own.producedChars, 500 + 200 + 301);
+      assert.equal(root.own.ingestedChars, 5000);
+      assert.equal(root.own.delegationSteers, 2);
+      const step = find(r, 'F-0003');
+      assert.equal(step.own.producedChars, 40);
+      assert.equal(step.own.ingestedChars, 60);
+      assert.equal(step.own.delegationSteers, 1);
+      assert.equal(find(r, 'F-0004').own.producedChars, 0);
+      assert.equal(root.total.producedChars, 1041);
+      assert.equal(root.total.ingestedChars, 5060);
+      assert.equal(root.total.delegationSteers, 3);
+      assert.equal(r.byTier.large.producedChars, 1001);
+      assert.equal(r.byTier.large.delegationSteers, 2);
+      assert.equal(r.byTier.medium.producedChars, 40);
+      assert.equal(r.byTier.medium.ingestedChars, 60);
+      assert.equal(r.byTier.small.producedChars, 0);
+      assert.equal(r.total.producedChars, 1041);
+      assert.equal(r.total.ingestedChars, 5060);
+      assert.equal(r.total.delegationSteers, 3);
+    },
+    {},
+    addDelegationEvents,
+  );
+});
+
+test('delegation counters show in the text report, summaryLine and JSON', async () => {
+  await withMetrics(
+    (r) => {
+      const text = formatMetrics(r);
+      assert.match(text, /produced 1\s001 chars/);
+      assert.match(text, /ingested 5\s000 chars/);
+      const s = summaryLine(r);
+      assert.equal(s.producedChars, 1041);
+      assert.equal(s.ingestedChars, 5060);
+      assert.equal(s.delegationSteers, 3);
+      const j = JSON.parse(JSON.stringify(r));
+      assert.equal(j.total.producedChars, 1041);
+      assert.equal(j.byTier.large.delegationSteers, 2);
+    },
+    {},
+    addDelegationEvents,
   );
 });
