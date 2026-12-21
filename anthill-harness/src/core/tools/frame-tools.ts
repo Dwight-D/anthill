@@ -8,12 +8,12 @@ import { defineTool, fail, firstLine, limitsOf, ok, resolveRef, wrap, type ToolD
 /** Max tokens of a breadcrumb (`next`, `then`). */
 export const BREADCRUMB_MAX_TOKENS = 400;
 
-function overCap(label: string, text: string, max: number): string | undefined {
+export function overCap(label: string, text: string, max: number): string | undefined {
   const tokens = estimateTokens(text);
   return tokens > max ? `${label} too long: ${tokens} tokens, max ${max}` : undefined;
 }
 
-const criterionSchema = z
+export const criterionSchema = z
   .object({
     text: z.string().min(1),
     check: z.string().min(1).optional(),
@@ -33,81 +33,8 @@ export function renderCriteria(items: Criterion[]): string {
     .join('\n');
 }
 
-function gate(frame: FrameRecord): ToolResult | undefined {
+export function gate(frame: FrameRecord): ToolResult | undefined {
   return frame.awaitingVerdict ? fail(`judge step ${frame.awaitingVerdict} first (judge_step)`) : undefined;
-}
-
-export function pushStepTool(deps: ToolDeps): ToolDef {
-  return defineTool({
-    name: 'push_step',
-    description:
-      'Push a child step. Your current work is discarded from context; you resume at your head with the step result. ' +
-      'Give a self-contained brief, the criteria you will judge it by, the child\'s first moves (next), and what you do after it returns (then). ' +
-      'criteria may be a list; give a criterion a check command when a command can verify it — the harness runs it when the step returns and shows you the result.',
-    schema: {
-      brief: z.string().min(1),
-      criteria: z.union([z.string().min(1), z.array(criterionSchema).min(1)]),
-      next: z.string().min(1),
-      then: z.string().min(1),
-      task: z.string().optional(),
-      refs: z.array(z.string()).optional(),
-      tier: z.enum(['small', 'medium', 'large']).optional(),
-    },
-    endsFrame: true,
-    handler: wrap(
-      deps,
-      'push_step',
-      async (
-        a: { brief: string; criteria: string | Criterion[]; next: string; then: string; task?: string; refs?: string[]; tier?: Tier },
-        ctx,
-      ) => {
-        const frame = await deps.frames.get(ctx.frameId);
-        if (frame.kind === 'delegate') return fail('delegate frames cannot push steps');
-        const g = gate(frame);
-        if (g) return g;
-        const d = deps.config.distill;
-        const items = typeof a.criteria === 'string' ? undefined : a.criteria;
-        const criteriaText = typeof a.criteria === 'string' ? a.criteria : renderCriteria(a.criteria);
-        const checkCount = items ? items.filter((i) => i.check).length : 0;
-        if (checkCount > deps.config.judge.maxChecks) {
-          return fail(`too many checks: ${checkCount}, max ${deps.config.judge.maxChecks}`);
-        }
-        const problem =
-          overCap('brief', a.brief, d.briefMaxTokens) ??
-          overCap('criteria', criteriaText, d.briefMaxTokens) ??
-          overCap('next', a.next, BREADCRUMB_MAX_TOKENS) ??
-          overCap('then', a.then, BREADCRUMB_MAX_TOKENS);
-        if (problem) return fail(problem);
-        if (frame.depth + 1 > deps.config.limits.maxDepth) {
-          return fail(`maximum depth ${deps.config.limits.maxDepth} reached; complete_step or fail_step`);
-        }
-        if (frame.anchor && frame.anchor.contextTokens >= limitsOf(deps).soft) {
-          return fail('frame anchor too large; complete_step or fail_step');
-        }
-        if (a.task) {
-          const t = await deps.tasks.get(a.task).catch(() => undefined);
-          if (!t) return fail(`unknown task: ${a.task}`);
-          if (t.status === 'done') return fail(`task ${a.task} is already done`);
-        }
-        const refs = a.refs ?? [];
-        const workdir = (await deps.run.load()).workdir;
-        const missing = refs.filter((r) => resolveRef(ctx.runDir, workdir, r) === undefined);
-        if (missing.length > 0) return fail(`refs not found: ${missing.join(', ')}`);
-        await deps.frames.setIntent(ctx.frameId, {
-          kind: 'push',
-          brief: a.brief,
-          task: a.task,
-          criteria: criteriaText,
-          ...(items ? { items } : {}),
-          next: a.next,
-          then: a.then,
-          refs,
-          ...(a.tier ? { tier: a.tier } : {}),
-        });
-        return ok('recorded');
-      },
-    ),
-  });
 }
 
 const charterSchema = z.object({
@@ -226,7 +153,7 @@ export function judgeStepTool(deps: ToolDeps): ToolDef {
   return defineTool({
     name: 'judge_step',
     description:
-      'Judge the step that just returned against the criteria you set: accept, rework or reject. Required before push_step or complete_step.',
+      'Judge the tasked child that just returned against the criteria you set: accept, rework or reject. Required before complete_step or a further handoff (a fresh handoff without a task is allowed).',
     schema: {
       child: z.string(),
       verdict: z.enum(['accept', 'rework', 'reject']),
@@ -242,7 +169,12 @@ export function judgeStepTool(deps: ToolDeps): ToolDef {
       const problem = overCap('reason', a.reason, deps.config.distill.summaryMaxTokens);
       if (problem) return fail(problem);
       const child = await deps.frames.get(a.child);
-      return ok(await applyVerdict(deps, { caller: caller.id, child, verdict: a.verdict, reason: a.reason }));
+      const content = await applyVerdict(deps, { caller: caller.id, child, verdict: a.verdict, reason: a.reason });
+      if (child.task && deps.onTaskDone) {
+        const t = await deps.tasks.get(child.task).catch(() => undefined);
+        if (t?.status === 'done') await deps.onTaskDone();
+      }
+      return ok(content);
     }),
   });
 }

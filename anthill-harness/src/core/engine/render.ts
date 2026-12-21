@@ -113,20 +113,54 @@ export function renderStepHead(a: StepHeadArgs): string {
   return out;
 }
 
-export function renderDelegateHead(brief: string, files: string[]): string {
-  let out = `# Delegate brief\n${brief}\n`;
-  if (files.length > 0) out += `\n## Files\n${files.map((f) => `- ${f}`).join('\n')}\n`;
+export interface FreshHeadArgs {
+  brief: string;
+  /** Absolute paths. */
+  refs: string[];
+  next?: string;
+  criteria?: string;
+  task?: { id: string; title: string; path: string; summary: string; acceptance: string };
+}
+
+/** The head of a fresh handoff child: what it sees besides its system prompt. */
+export function renderFreshHead(a: FreshHeadArgs): string {
+  let out = `# Fresh handoff brief\n${a.brief}\n`;
+  if (a.criteria) out += `\n## Success criteria\n${a.criteria}\n`;
+  if (a.next) out += `\n## First moves\n${a.next}\n`;
+  if (a.refs.length > 0) out += `\n## References\n${a.refs.map((r) => `- ${r}`).join('\n')}\n`;
+  if (a.task) {
+    const t = a.task;
+    out += `\n## Task ${t.id}: ${t.title}\nFile: ${t.path}\nSummary: ${t.summary}\nAcceptance:\n${t.acceptance}\n`;
+  }
   return out;
 }
 
-/** The only text a delegate's caller receives (§6.3). */
-export function renderDelegateResult(c: FrameRecord, summary: string): string {
-  return (
-    `delegate ${c.id} (${c.tier}) outcome: ${c.outcome ?? 'failed'}; max context ${c.maxContextTokens}\n` +
+/** The only text the caller of a fresh handoff receives (§6.3). A tasked child adds its criteria and evidence. */
+export async function renderFreshResult(
+  frames: FrameStore,
+  runDir: string,
+  c: FrameRecord,
+  summary: string,
+): Promise<string> {
+  let out =
+    `handoff ${c.id} fresh (${c.tier}) task ${c.task ?? 'none'} outcome: ${c.outcome ?? 'failed'}; max context ${c.maxContextTokens}\n` +
     `${summary}\n` +
     `files: ${c.files && c.files.length > 0 ? c.files.join(', ') : 'none'}\n` +
-    `transcript events: events.jsonl frame=${c.id}`
-  );
+    `transcript events: events.jsonl frame=${c.id}`;
+  if (!c.task) return out;
+  const fresh = await frames.get(c.id);
+  out += `\nCriteria you set:\n${fresh.contract?.criteria ?? 'none'}`;
+  if (fresh.evidence) {
+    const text = await readFile(join(runDir, fresh.evidence.path), 'utf8').catch(() => undefined);
+    out += '\n' + (text?.trimEnd() ?? `Evidence: missing (${fresh.evidence.path})`);
+  }
+  if (fresh.verdict?.by === 'harness') {
+    const why = fresh.verdict.reason.replace(/^auto-accept \(harness\): /, '');
+    out += `\nAccepted by the harness (auto-accept): ${why}. No judge_step needed.`;
+  } else if (!fresh.verdict) {
+    out += `\nJudge it now: judge_step child=${c.id}.`;
+  }
+  return out;
 }
 
 /** `renderPrefix(F)`: heads (pins) and approaches (contracts) from the top ancestor down to F. */
@@ -202,13 +236,14 @@ async function lastStepResult(d: RenderDeps, f: FrameRecord): Promise<string> {
         `Its report:\n${summary}\n` +
         `Its assessment:\n${c.assessment ?? 'none (stopped by the harness)'}\n` +
         `Files: ${c.files && c.files.length > 0 ? c.files.join(', ') : 'none'}` +
-        evidence
+        evidence +
+        (c.task ? '' : '\nUntasked handoff: no judge_step needed.')
       );
     }
     case 'nudge':
       return p.reason === 'tool_error'
-        ? 'Your last frame-ending tool call was rejected. End this cycle with push_step, complete_step, fail_step or escalate.'
-        : 'Your last cycle ended without push_step, complete_step, fail_step or escalate. End this cycle with one of them.';
+        ? 'Your last frame-ending tool call was rejected. End this cycle with handoff (context inherit), complete_step, fail_step or escalate.'
+        : 'Your last cycle ended without handoff (context inherit), complete_step, fail_step or escalate. End this cycle with one of them.';
     case 'answer': {
       const e = await d.escalations.get(p.escalation);
       return `User answer to ${e.id} (${firstLine(e.question)}):\n${e.answer ?? ''}`;
@@ -217,7 +252,7 @@ async function lastStepResult(d: RenderDeps, f: FrameRecord): Promise<string> {
       return 'The run was resumed after an interruption. Check task status before continuing.';
     case 'overflow_retry': {
       const auto = (await d.frames.summary(f.id)) ?? '';
-      return `Your last cycle hit the context limit and was stopped. Auto-summary:\n${auto}\nDo less per cycle: delegate reading, push smaller steps.`;
+      return `Your last cycle hit the context limit and was stopped. Auto-summary:\n${auto}\nDo less per cycle: hand off reading (fresh, small), hand off smaller steps.`;
     }
   }
 }
@@ -261,7 +296,7 @@ export async function renderCycle(d: RenderDeps, f: FrameRecord): Promise<string
   if (f.awaitingVerdict && f.pending?.kind !== 'pop') {
     out.push(
       '## Awaiting your judgement',
-      `Step ${f.awaitingVerdict} returned and is not judged. Call judge_step before push_step or complete_step.`,
+      `Step ${f.awaitingVerdict} returned and is not judged. Call judge_step before complete_step or a further handoff.`,
     );
   }
   out.push('## Plan', (await d.run.readText('plan.md')) || 'No plan yet.');
@@ -292,6 +327,6 @@ export async function renderCycle(d: RenderDeps, f: FrameRecord): Promise<string
     );
     if (run.input.kind === 'file') out.push(`The plan file is at ${d.runDir}/input.md.`);
   }
-  out.push('End this cycle with push_step, complete_step, fail_step or escalate.');
+  out.push('End this cycle with handoff (context inherit), complete_step, fail_step or escalate.');
   return out.join('\n') + '\n';
 }

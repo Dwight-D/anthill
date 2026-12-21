@@ -7,10 +7,22 @@ import { outputGuard, type OutputGuard } from '../engine/spill.ts';
 import type { ToolContext, ToolDef, ToolResult } from '../provider.ts';
 import type { EscalationStore } from '../store/escalation-store.ts';
 import type { EventLog } from '../store/event-log.ts';
-import type { FrameStore } from '../store/frame-store.ts';
+import type { FrameRecord, FrameStore, Outcome } from '../store/frame-store.ts';
 import type { NoteStore } from '../store/note-store.ts';
 import type { RunStore } from '../store/run-store.ts';
 import type { TaskStore } from '../store/task-store.ts';
+
+/** What a fresh child's provider loop resolved to. */
+export interface FreshOutcome {
+  outcome: Outcome;
+  summary: string;
+  files: string[];
+  requests: number;
+  maxContextTokens: number;
+}
+
+/** Runs a fresh child's provider loop (the child frame exists; `head` is its head text). */
+export type FreshRunner = (child: FrameRecord, head: string, ctx: ToolContext) => Promise<FreshOutcome>;
 
 /** Stores and settings every harness tool handler works against. */
 export interface ToolDeps {
@@ -23,6 +35,17 @@ export interface ToolDeps {
   events: EventLog;
   /** Called after a non-step frame sets a task done: the harness commits it at once (D2, §5.9). */
   onTaskDone?: () => Promise<void>;
+  /** ISO timestamp for records the tools write (the engine's clock). Default: system time. */
+  stamp?: () => string;
+  /** Runs a fresh child's provider loop; injected via StackEngineDeps.freshRunner. */
+  runFresh?: FreshRunner;
+  /** Engine services for tasked children (§5.10). */
+  steps?: {
+    /** undefined: no snapshot or it failed (error event logged). */
+    baseline(): Promise<{ tree: string; at: string } | undefined>;
+    /** Gathers evidence for a returned child; may auto-accept and commit; never throws. */
+    evidence(child: FrameRecord, caller: string): Promise<FrameRecord>;
+  };
 }
 
 /** Typed definition helper: keeps handler arguments inferred from the schema. */

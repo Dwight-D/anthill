@@ -1,6 +1,7 @@
 import type { ToolDef } from '../provider.ts';
 import type { ToolDeps } from './deps.ts';
-import { completeStepTool, escalateTool, failStepTool, judgeStepTool, pushStepTool } from './frame-tools.ts';
+import { completeStepTool, escalateTool, failStepTool, judgeStepTool } from './frame-tools.ts';
+import { handoffTool } from './handoff-tool.ts';
 import { noteTool } from './note-tools.ts';
 import { planWriteTool } from './plan-tools.ts';
 import { reportTool } from './report-tool.ts';
@@ -8,11 +9,11 @@ import { taskCreateTool, taskListTool, taskShowTool, taskUpdateTool } from './ta
 
 /**
  * The toolset of background, root and step frames: one identical list for every frame.
- * `delegate` (built with the delegate runner) is appended last when given.
+ * `handoff` comes first.
  */
-export function frameToolset(deps: ToolDeps, delegate?: ToolDef): ToolDef[] {
-  const tools = [
-    pushStepTool(deps),
+export function frameToolset(deps: ToolDeps): ToolDef[] {
+  return [
+    handoffTool(deps),
     completeStepTool(deps),
     failStepTool(deps),
     escalateTool(deps),
@@ -24,11 +25,9 @@ export function frameToolset(deps: ToolDeps, delegate?: ToolDef): ToolDef[] {
     noteTool(deps),
     planWriteTool(deps),
   ];
-  if (delegate) tools.push(delegate);
-  return tools;
 }
 
-/** The toolset of delegate frames: report, note, task_show. */
+/** The toolset of fresh handoff children: report, note, task_show. */
 export function delegateToolset(deps: ToolDeps): ToolDef[] {
   return [reportTool(deps), noteTool(deps), taskShowTool(deps)];
 }

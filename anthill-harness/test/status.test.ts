@@ -8,8 +8,11 @@ import { fixedClock } from '../src/core/clock.ts';
 import type { Git } from '../src/core/git.ts';
 import { buildStatus, fmt, formatStatus, latestRunDir, renderReport } from '../src/core/engine/status.ts';
 import { createEventLog } from '../src/core/store/event-log.ts';
+import { createFrameStore, type FrameRecord } from '../src/core/store/frame-store.ts';
+import { createRunStore } from '../src/core/store/run-store.ts';
 import { createStackEngine } from '../src/core/engine/stack-engine.ts';
-import { delegateTool } from '../src/core/tools/delegate-tool.ts';
+import { createFreshRunner } from '../src/core/tools/fresh-runner.ts';
+import type { ToolDeps } from '../src/core/tools/deps.ts';
 import { FakeProvider } from '../src/providers/fake/fake-provider.ts';
 import { run, text, type FakeCall, type FakeRunScript } from '../src/providers/fake/script.ts';
 
@@ -49,7 +52,7 @@ const bgScripts = (): FakeRunScript[] => [
 const taskCreate = (title: string): FakeCall =>
   call('task_create', { title, summary: `${title} summary`, description: `${title} description`, acceptance: `${title} accepted` });
 const push = (extra: Record<string, unknown> = {}): FakeCall =>
-  call('push_step', { brief: 'Do the thing', criteria: 'it is done', next: 'start', then: 'complete', ...extra });
+  call('handoff', { context: 'inherit', brief: 'Do the thing', criteria: 'it is done', next: 'start', then: 'complete', ...extra });
 
 /** background -> root (task T-0001, one step, accept) -> done. */
 const taskRun = (): Scripts => ({
@@ -101,7 +104,7 @@ async function withRun(
       runsDir,
       retryDelayMs: 0,
       renderReport: async (d) => renderReport(d),
-      ...(o.withDelegate ? { delegateTool: (deps) => delegateTool(deps, { provider, workdir, clock }) } : {}),
+      ...(o.withDelegate ? { freshRunner: (deps: ToolDeps) => createFreshRunner(deps, { provider, workdir, clock }) } : {}),
     });
     await engine.start({ kind: 'text', source: o.goal ?? 'Build the widget now' });
     assert.ok(engine.runDir);
@@ -205,7 +208,7 @@ test('delegate frames are counted separately from the other frames', async () =>
     'F-0001': bgScripts(),
     'F-0002': [
       approach('root approach'),
-      run({ calls: [call('delegate', { tier: 'small', brief: 'look' })] }),
+      run({ calls: [call('handoff', { context: 'fresh', tier: 'small', brief: 'look' })] }),
       run({ calls: [call('complete_step', { outcome: 'done', summary: 'root done', assessment: 'met' })] }),
     ],
     'F-0003': [run({ calls: [call('report', { outcome: 'done', summary: 'looked' })] })],
@@ -388,4 +391,51 @@ test('a harness auto-accepted step shows "accept (harness)" in status and in the
     },
     { git: snapshotGit, config: autoConfig },
   );
+});
+
+test('old logs: a run whose events hold push, delegate, push_step and delegate tool calls still renders in status', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-status-old-'));
+  try {
+    const clock = fixedClock('2026-12-20T22:40:00.000Z', 1000);
+    await createRunStore(dir, clock).create({
+      schema: 1,
+      id: '20261220-224000-goal',
+      status: 'done',
+      phase: 'finished',
+      workdir: '/w',
+      provider: 'fake',
+      input: { kind: 'text', source: 'old goal' },
+      stack: [],
+      config: BASE,
+    });
+    const base: Omit<FrameRecord, 'id' | 'createdAt'> = {
+      kind: 'root',
+      depth: 0,
+      tier: 'large',
+      status: 'done',
+      cycles: 1,
+      nudges: 0,
+      consecutiveOverflows: 0,
+      maxContextTokens: 0,
+      requests: 0,
+      pending: { kind: 'first' },
+    };
+    const frames = createFrameStore(dir, clock);
+    await frames.create({ ...base, kind: 'background' }, 'h');
+    await frames.create(base, 'h');
+    await frames.create({ ...base, kind: 'step', depth: 1, parent: 'F-0002' }, 'h');
+    await frames.create({ ...base, kind: 'delegate', depth: 1, parent: 'F-0002', tier: 'small' }, 'h');
+    const events = createEventLog(dir, clock);
+    await events.append({ type: 'tool_call', frame: 'F-0002', tool: 'push_step' });
+    await events.append({ type: 'push', frame: 'F-0002', child: 'F-0003', task: 'T-0001' });
+    await events.append({ type: 'tool_call', frame: 'F-0002', tool: 'delegate' });
+    await events.append({ type: 'delegate', frame: 'F-0002', child: 'F-0004', tier: 'small', outcome: 'done' });
+    const r = await buildStatus(dir);
+    assert.equal(r.frames.delegates, 1);
+    assert.ok(r.frames.rows.some((f) => f.id === 'F-0003' && f.kind === 'step'));
+    assert.ok(r.frames.rows.some((f) => f.id === 'F-0004' && f.kind === 'delegate'));
+    assert.match(formatStatus(r), /delegates 1$/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -10,7 +10,7 @@ import { createStackEngine, type StackEngine } from './core/engine/stack-engine.
 import type { Git } from './core/git.ts';
 import type { AgentProvider } from './core/provider.ts';
 import type { HarnessEvent } from './core/store/event-log.ts';
-import { delegateTool } from './core/tools/delegate-tool.ts';
+import { createFreshRunner } from './core/tools/fresh-runner.ts';
 import type { ClaudeProvider } from './providers/claude/claude-provider.ts';
 import { createProvider } from './providers/index.ts';
 
@@ -44,7 +44,7 @@ export interface Harness {
   close(): Promise<void>;
 }
 
-/** Composition root: provider, delegate tool, report renderer and stack engine. */
+/** Composition root: provider, fresh runner, report renderer and stack engine. */
 export async function buildHarness(config: HarnessConfig, opts: HarnessOptions): Promise<Harness> {
   const provider = opts.provider ?? (await createProvider(config));
   const engine = createStackEngine({
@@ -57,8 +57,8 @@ export async function buildHarness(config: HarnessConfig, opts: HarnessOptions):
     ...(opts.runDir ? { runDir: opts.runDir } : {}),
     ...(opts.retryDelayMs !== undefined ? { retryDelayMs: opts.retryDelayMs } : {}),
     ...(opts.onEvent ? { onEvent: opts.onEvent } : {}),
-    delegateTool: (deps) =>
-      delegateTool(deps, { provider, workdir: opts.workdir, ...(opts.clock ? { clock: opts.clock } : {}) }),
+    freshRunner: (deps) =>
+      createFreshRunner(deps, { provider, workdir: opts.workdir, ...(opts.clock ? { clock: opts.clock } : {}) }),
     renderReport,
     recordMetrics: async (runDir) => {
       const report = await buildMetrics(runDir);

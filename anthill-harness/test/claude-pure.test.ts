@@ -101,7 +101,7 @@ test('buildQueryOptions applies the isolation options', () => {
   assert.deepEqual(Object.keys(o.mcpServers ?? {}), ['harness']);
   assert.deepEqual(o.toolAliases, {
     TodoWrite: 'mcp__harness__task_create',
-    Agent: 'mcp__harness__delegate',
+    Agent: 'mcp__harness__handoff',
   });
   assert.equal('resume' in o, false);
 });
@@ -499,6 +499,23 @@ test('runToolDef marks a frame-ending success once and rejects a second ending c
   const second = await runToolDef(ender, { msg: 'a' }, ctx, state, noGuard);
   assert.equal(second.isError, true);
   assert.match(second.content[0]!.text, /frame already ending/);
+});
+
+test('runToolDef: a second frame-ending call is refused without running its handler (a fresh handoff would spawn a subagent)', async () => {
+  const state = { endFrame: true };
+  let ran = 0;
+  const ender = tool({
+    name: 'handoff',
+    endsFrame: true,
+    handler: async () => {
+      ran++;
+      return { content: 'child result', endFrame: false };
+    },
+  });
+  const r = await runToolDef(ender, { msg: 'a' }, ctx, state, noGuard);
+  assert.equal(r.isError, true);
+  assert.match(r.content[0]!.text, /frame already ending/);
+  assert.equal(ran, 0);
 });
 
 test('runToolDef: an erroring ending tool does not end the frame; endFrame override applies', async () => {

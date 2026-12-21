@@ -49,7 +49,11 @@ interface Env {
   frame(over?: Partial<FrameRecord>): Promise<FrameRecord>;
 }
 
-async function withEnv(fn: (e: Env) => Promise<void>, config: HarnessConfig = DEFAULT_CONFIG): Promise<void> {
+async function withEnv(
+  fn: (e: Env) => Promise<void>,
+  config: HarnessConfig = DEFAULT_CONFIG,
+  extra: Partial<ToolDeps> = {},
+): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'harness-tools-'));
   try {
     const clock = fixedClock('2026-12-20T22:40:00.000Z', 1000);
@@ -63,6 +67,7 @@ async function withEnv(fn: (e: Env) => Promise<void>, config: HarnessConfig = DE
       notes: createNoteStore(dir, clock),
       escalations: createEscalationStore(dir, clock),
       events: createEventLog(dir, clock),
+      ...extra,
     };
     const tools = new Map(frameToolset(deps).map((t) => [t.name, t]));
     const delegateTools = new Map(delegateToolset(deps).map((t) => [t.name, t]));
@@ -87,6 +92,7 @@ const words = (n: number) => 'x'.repeat(n * 4);
 const taskArgs = { title: 'Parser', summary: 'sum', description: 'desc', acceptance: 'acc' };
 
 const pushArgs = (over: Record<string, unknown> = {}) => ({
+  context: 'inherit',
   brief: 'do the thing',
   criteria: 'it works',
   next: 'read the spec',
@@ -102,7 +108,7 @@ test('frameToolset: tools in the documented order with the right endsFrame flags
     assert.deepEqual(
       list.map((t) => t.name),
       [
-        'push_step',
+        'handoff',
         'complete_step',
         'fail_step',
         'escalate',
@@ -117,29 +123,25 @@ test('frameToolset: tools in the documented order with the right endsFrame flags
     );
     assert.deepEqual(
       list.filter((t) => t.endsFrame).map((t) => t.name),
-      ['push_step', 'complete_step', 'fail_step', 'escalate'],
+      ['handoff', 'complete_step', 'fail_step', 'escalate'],
     );
   });
 });
 
-test('frameToolset: a delegate tool is appended last; delegateToolset is report, note, task_show', async () => {
+test('frameToolset: handoff first with endsFrame true and no second tool; delegateToolset is report, note, task_show', async () => {
   await withEnv(async (e) => {
-    const d: ToolDef = {
-      name: 'delegate',
-      description: 'd',
-      schema: {},
-      endsFrame: false,
-      handler: async () => ({ content: '' }),
-    };
-    const list = frameToolset(e.deps, d);
-    assert.equal(list[list.length - 1], d);
-    assert.equal(list.length, 12);
+    const list = frameToolset(e.deps);
+    assert.equal(list.length, 11);
+    assert.equal(list[0]!.name, 'handoff');
+    assert.equal(list[0]!.endsFrame, true);
+    assert.ok(!list.some((t) => t.name === 'push_step' || t.name === 'delegate'));
     const del = delegateToolset(e.deps);
     assert.deepEqual(
       del.map((t) => t.name),
       ['report', 'note', 'task_show'],
     );
     assert.equal(del[0]!.endsFrame, true);
+    assert.ok(!del.some((t) => t.name === 'handoff'), 'no nested handoff');
   });
 });
 
@@ -147,12 +149,12 @@ test('BREADCRUMB_MAX_TOKENS is 400', () => {
   assert.equal(BREADCRUMB_MAX_TOKENS, 400);
 });
 
-// ---- push_step
+// ---- handoff (context inherit)
 
-test('push_step: records a push intent and returns recorded', async () => {
+test('handoff inherit: records a push intent and returns recorded', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
-    const r = await e.call('push_step', pushArgs(), f.id);
+    const r = await e.call('handoff', pushArgs(), f.id);
     assert.equal(r.isError, undefined);
     assert.equal(r.content, 'recorded');
     assert.deepEqual(await e.deps.frames.intent(f.id), {
@@ -166,14 +168,14 @@ test('push_step: records a push intent and returns recorded', async () => {
   });
 });
 
-test('push_step: task and existing refs (relative to the run dir, or absolute) are recorded', async () => {
+test('handoff inherit: task and existing refs (relative to the run dir, or absolute) are recorded', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
     const t = await e.deps.tasks.create(taskArgs, f.id);
     writeFileSync(join(e.dir, 'ref.md'), 'x');
     const abs = join(e.dir, 'abs.md');
     writeFileSync(abs, 'x');
-    const r = await e.call('push_step', pushArgs({ task: t.id, refs: ['ref.md', abs] }), f.id);
+    const r = await e.call('handoff', pushArgs({ task: t.id, refs: ['ref.md', abs] }), f.id);
     assert.equal(r.content, 'recorded');
     const i = await e.deps.frames.intent(f.id);
     assert.ok(i && i.kind === 'push');
@@ -182,87 +184,87 @@ test('push_step: task and existing refs (relative to the run dir, or absolute) a
   });
 });
 
-test('push_step: a ref that does not exist is an error and records no intent', async () => {
+test('handoff inherit: a ref that does not exist is an error and records no intent', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
-    const r = await e.call('push_step', pushArgs({ refs: ['missing/nope.md'] }), f.id);
+    const r = await e.call('handoff', pushArgs({ refs: ['missing/nope.md'] }), f.id);
     assert.equal(r.isError, true);
     assert.match(r.content, /refs not found: .*nope\.md/);
     assert.equal(await e.deps.frames.intent(f.id), undefined);
   });
 });
 
-test('push_step: unknown task and done task are errors', async () => {
+test('handoff inherit: unknown task and done task are errors', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
-    const unknown = await e.call('push_step', pushArgs({ task: 'T-0099' }), f.id);
+    const unknown = await e.call('handoff', pushArgs({ task: 'T-0099' }), f.id);
     assert.equal(unknown.isError, true);
     assert.equal(unknown.content, 'unknown task: T-0099');
     const t = await e.deps.tasks.create(taskArgs, f.id);
     await e.deps.tasks.update(t.id, { status: 'done' }, f.id);
-    const done = await e.call('push_step', pushArgs({ task: t.id }), f.id);
+    const done = await e.call('handoff', pushArgs({ task: t.id }), f.id);
     assert.equal(done.isError, true);
     assert.equal(done.content, `task ${t.id} is already done`);
   });
 });
 
-test('push_step: text caps name the label, tokens and max', async () => {
+test('handoff inherit: text caps name the label, tokens and max', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
-    const brief = await e.call('push_step', pushArgs({ brief: words(3001) }), f.id);
+    const brief = await e.call('handoff', pushArgs({ brief: words(3001) }), f.id);
     assert.equal(brief.isError, true);
     assert.equal(brief.content, 'brief too long: 3001 tokens, max 3000');
-    const criteria = await e.call('push_step', pushArgs({ criteria: words(3001) }), f.id);
+    const criteria = await e.call('handoff', pushArgs({ criteria: words(3001) }), f.id);
     assert.equal(criteria.content, 'criteria too long: 3001 tokens, max 3000');
-    const next = await e.call('push_step', pushArgs({ next: words(401) }), f.id);
+    const next = await e.call('handoff', pushArgs({ next: words(401) }), f.id);
     assert.equal(next.content, 'next too long: 401 tokens, max 400');
-    const then = await e.call('push_step', pushArgs({ then: words(401) }), f.id);
+    const then = await e.call('handoff', pushArgs({ then: words(401) }), f.id);
     assert.equal(then.content, 'then too long: 401 tokens, max 400');
     assert.equal(await e.deps.frames.intent(f.id), undefined);
-    const exact = await e.call('push_step', pushArgs({ next: words(400) }), f.id);
+    const exact = await e.call('handoff', pushArgs({ next: words(400) }), f.id);
     assert.equal(exact.content, 'recorded');
   });
 });
 
-test('push_step: refused at maximum depth', async () => {
+test('handoff inherit: refused at maximum depth', async () => {
   await withEnv(async (e) => {
     const max = e.deps.config.limits.maxDepth;
     const f = await e.frame({ kind: 'step', depth: max });
-    const r = await e.call('push_step', pushArgs(), f.id);
+    const r = await e.call('handoff', pushArgs(), f.id);
     assert.equal(r.isError, true);
     assert.equal(r.content, `maximum depth ${max} reached; complete_step or fail_step`);
     const ok = await e.frame({ kind: 'step', depth: max - 1 });
-    assert.equal((await e.call('push_step', pushArgs(), ok.id)).content, 'recorded');
+    assert.equal((await e.call('handoff', pushArgs(), ok.id)).content, 'recorded');
   });
 });
 
-test('push_step: refused when the frame anchor is at or above the soft threshold', async () => {
+test('handoff inherit: refused when the frame anchor is at or above the soft threshold', async () => {
   await withEnv(async (e) => {
     const soft = Math.floor(e.deps.config.budget.cap * e.deps.config.budget.softRatio);
     const big = await e.frame({ anchor: { version: 1, contextTokens: soft } });
-    const r = await e.call('push_step', pushArgs(), big.id);
+    const r = await e.call('handoff', pushArgs(), big.id);
     assert.equal(r.isError, true);
     assert.equal(r.content, 'frame anchor too large; complete_step or fail_step');
     const small = await e.frame({ anchor: { version: 1, contextTokens: soft - 1 } });
-    assert.equal((await e.call('push_step', pushArgs(), small.id)).content, 'recorded');
+    assert.equal((await e.call('handoff', pushArgs(), small.id)).content, 'recorded');
   });
 });
 
-test('push_step: delegate frames cannot push', async () => {
+test('handoff inherit: delegate frames cannot push', async () => {
   await withEnv(async (e) => {
     const f = await e.frame({ kind: 'delegate', depth: 1 });
-    const r = await e.call('push_step', pushArgs(), f.id);
+    const r = await e.call('handoff', pushArgs(), f.id);
     assert.equal(r.isError, true);
-    assert.equal(r.content, 'delegate frames cannot push steps');
+    assert.equal(r.content, 'fresh children cannot hand off');
   });
 });
 
 // ---- verdict gate
 
-test('verdict gate: push_step and complete_step are refused while a step awaits judgement', async () => {
+test('verdict gate: handoff and complete_step are refused while a step awaits judgement', async () => {
   await withEnv(async (e) => {
     const f = await e.frame({ awaitingVerdict: 'F-0002' });
-    const push = await e.call('push_step', pushArgs(), f.id);
+    const push = await e.call('handoff', pushArgs(), f.id);
     assert.equal(push.isError, true);
     assert.equal(push.content, 'judge step F-0002 first (judge_step)');
     const complete = await e.call('complete_step', { outcome: 'done', summary: 's', assessment: 'a' }, f.id);
@@ -491,7 +493,7 @@ test('judge_step accept with outcome done: task done, verdict set, gate cleared'
     assert.equal((await e.deps.frames.get(parent.id)).awaitingVerdict, undefined);
     assert.equal((await e.deps.events.read({ types: ['judge'] })).length, 1);
     assert.ok((await e.deps.events.read({ types: ['task'] })).length >= 1);
-    assert.equal((await e.call('push_step', pushArgs(), parent.id)).content, 'recorded');
+    assert.equal((await e.call('handoff', pushArgs(), parent.id)).content, 'recorded');
   });
 });
 
@@ -797,14 +799,14 @@ test('every handler call appends a harness_tool event with frame, tool and ok', 
 
 // ---- step criteria with checks and applyVerdict (ANT-91)
 
-test('push_step: array criteria record the rendered text and the items', async () => {
+test('handoff inherit: array criteria record the rendered text and the items', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
     const items = [
       { text: 'parser handles empty input', check: 'node test/parse.js', paths: ['src/parser.ts'] },
       { text: 'docs updated' },
     ];
-    const r = await e.call('push_step', pushArgs({ criteria: items }), f.id);
+    const r = await e.call('handoff', pushArgs({ criteria: items }), f.id);
     assert.equal(r.isError, undefined);
     assert.equal(r.content, 'recorded');
     const i = await e.deps.frames.intent(f.id);
@@ -826,26 +828,26 @@ test('renderCriteria: one bullet per item, check and depends-on lines only when 
   assert.deepEqual(out.split('\n'), ['- a', '  check: `make t`', '  depends on: x, y/*.ts', '- b']);
 });
 
-test('push_step: a plain string records no items key', async () => {
+test('handoff inherit: a plain string records no items key', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
-    await e.call('push_step', pushArgs(), f.id);
+    await e.call('handoff', pushArgs(), f.id);
     const i = await e.deps.frames.intent(f.id);
     assert.ok(i && i.kind === 'push');
     assert.equal('items' in i, false);
   });
 });
 
-test('push_step: more checks than judge.maxChecks is an error and records no intent', async () => {
+test('handoff inherit: more checks than judge.maxChecks is an error and records no intent', async () => {
   const config: HarnessConfig = { ...DEFAULT_CONFIG, judge: { ...DEFAULT_CONFIG.judge, maxChecks: 2 } };
   await withEnv(async (e) => {
     const f = await e.frame();
     const three = ['a', 'b', 'c'].map((t) => ({ text: t, check: `node ${t}.js` }));
-    const r = await e.call('push_step', pushArgs({ criteria: three }), f.id);
+    const r = await e.call('handoff', pushArgs({ criteria: three }), f.id);
     assert.equal(r.isError, true);
     assert.equal(r.content, 'too many checks: 3, max 2');
     assert.equal(await e.deps.frames.intent(f.id), undefined);
-    const two = await e.call('push_step', pushArgs({ criteria: three.slice(0, 2) }), f.id);
+    const two = await e.call('handoff', pushArgs({ criteria: three.slice(0, 2) }), f.id);
     assert.equal(two.content, 'recorded');
   }, config);
 });
@@ -882,4 +884,334 @@ test('judge_step: a model verdict has no by on the record or the judge event', a
     const judges = await e.deps.events.read({ types: ['judge'] });
     assert.equal('by' in judges[0]!, false);
   });
+});
+
+// ---- handoff modes and validation (ANT-94)
+
+const freshArgs = (over: Record<string, unknown> = {}) => ({ context: 'fresh', tier: 'small', brief: 'read a.ts and summarise', ...over });
+
+/** A fresh runner stub: records the head it was given and resolves as done. */
+function stubRunner(heads: string[]): ToolDeps['runFresh'] {
+  return async (_child, head) => {
+    heads.push(head);
+    return { outcome: 'done', summary: 'stub summary', files: ['a.ts'], requests: 1, maxContextTokens: 123 };
+  };
+}
+
+test('handoff inherit without next, then or criteria is an error and records no intent', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    for (const missing of ['next', 'then', 'criteria']) {
+      const args = pushArgs();
+      delete (args as Record<string, unknown>)[missing];
+      const r = await e.call('handoff', args, f.id);
+      assert.equal(r.isError, true, missing);
+      assert.equal(r.content, 'inherit handoff needs criteria, next and then', missing);
+    }
+    assert.equal(await e.deps.frames.intent(f.id), undefined);
+  });
+});
+
+test('handoff: a tasked handoff without criteria is an error', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    const t = await e.deps.tasks.create(taskArgs, f.id);
+    const args = freshArgs({ task: t.id });
+    const r = await e.call('handoff', args, f.id);
+    assert.equal(r.isError, true);
+    assert.equal(r.content, 'a tasked handoff needs criteria: the verdict judges by them');
+  }, DEFAULT_CONFIG, { runFresh: stubRunner([]) });
+});
+
+test('handoff inherit without a task records a push intent with no task', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    const r = await e.call('handoff', pushArgs(), f.id);
+    assert.equal(r.content, 'recorded');
+    const i = await e.deps.frames.intent(f.id);
+    assert.ok(i && i.kind === 'push');
+    assert.equal(i.task, undefined);
+  });
+});
+
+test('handoff inherit with a tier records it in the intent', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await e.call('handoff', pushArgs({ tier: 'small' }), f.id);
+    const i = await e.deps.frames.intent(f.id);
+    assert.ok(i && i.kind === 'push');
+    assert.equal(i.tier, 'small');
+  });
+});
+
+test('handoff fresh without runFresh: error "fresh handoff is not available"', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    const r = await e.call('handoff', freshArgs(), f.id);
+    assert.equal(r.isError, true);
+    assert.equal(r.content, 'fresh handoff is not available');
+    assert.equal((await e.deps.frames.list()).length, 1);
+  });
+});
+
+test('handoff fresh, no task: child is a delegate frame off the stack, result text only, cycle not ended', async () => {
+  const heads: string[] = [];
+  await withEnv(
+    async (e) => {
+      const f = await e.frame();
+      const tasksBefore = (await e.deps.tasks.list()).length;
+      const r = await e.call('handoff', freshArgs({ next: 'open a.ts first', refs: [] }), f.id);
+      assert.equal(r.isError, undefined);
+      assert.equal(r.endFrame, false);
+      assert.match(r.content.split('\n')[0]!, /^handoff F-0002 fresh \(small\) task none outcome: done; max context 123/);
+      assert.ok(r.content.includes('stub summary'));
+      assert.ok(!r.content.includes('Judge it now'));
+      const child = await e.deps.frames.get('F-0002');
+      assert.equal(child.kind, 'delegate');
+      assert.equal(child.parent, f.id);
+      assert.equal(child.depth, f.depth + 1);
+      assert.equal(child.tier, 'small');
+      assert.equal(child.outcome, 'done');
+      assert.equal(child.task, undefined);
+      assert.equal((await e.deps.frames.get(f.id)).awaitingVerdict, undefined);
+      assert.equal((await e.deps.tasks.list()).length, tasksBefore);
+      assert.match(heads[0]!, /read a\.ts and summarise/);
+      assert.match(heads[0]!, /open a\.ts first/);
+      const ev = await e.deps.events.read({ types: ['delegate'] });
+      assert.equal(ev.length, 1);
+      assert.equal(ev[0]!.child, 'F-0002');
+    },
+    DEFAULT_CONFIG,
+    { runFresh: stubRunner(heads) },
+  );
+});
+
+test('handoff fresh without a tier runs on config.models.frame', async () => {
+  await withEnv(
+    async (e) => {
+      const f = await e.frame();
+      const args = freshArgs();
+      delete (args as Record<string, unknown>).tier;
+      await e.call('handoff', args, f.id);
+      assert.equal((await e.deps.frames.get('F-0002')).tier, e.deps.config.models.frame);
+    },
+    DEFAULT_CONFIG,
+    { runFresh: stubRunner([]) },
+  );
+});
+
+test('handoff fresh: a delegate frame cannot hand off (fresh or inherit)', async () => {
+  await withEnv(
+    async (e) => {
+      const f = await e.frame({ kind: 'delegate', depth: 1 });
+      const r = await e.call('handoff', freshArgs(), f.id);
+      assert.equal(r.isError, true);
+      assert.equal(r.content, 'fresh children cannot hand off');
+      assert.equal((await e.deps.frames.list()).length, 1);
+    },
+    DEFAULT_CONFIG,
+    { runFresh: stubRunner([]) },
+  );
+});
+
+test('handoff fresh: refused at the frame limit with no frame created', async () => {
+  const config: HarnessConfig = { ...DEFAULT_CONFIG, limits: { ...DEFAULT_CONFIG.limits, maxFrames: 1 } };
+  await withEnv(
+    async (e) => {
+      const f = await e.frame();
+      const r = await e.call('handoff', freshArgs(), f.id);
+      assert.equal(r.isError, true);
+      assert.match(r.content, /^frame limit reached \(1\); finish the work without a fresh handoff/);
+      assert.equal((await e.deps.frames.list()).length, 1);
+    },
+    config,
+    { runFresh: stubRunner([]) },
+  );
+});
+
+test('handoff fresh: refs that do not exist are an error and create no frame', async () => {
+  await withEnv(
+    async (e) => {
+      const f = await e.frame();
+      const r = await e.call('handoff', freshArgs({ refs: ['missing/nope.md'] }), f.id);
+      assert.equal(r.isError, true);
+      assert.match(r.content, /refs not found: .*nope\.md/);
+      assert.equal((await e.deps.frames.list()).length, 1);
+    },
+    DEFAULT_CONFIG,
+    { runFresh: stubRunner([]) },
+  );
+});
+
+test('handoff fresh: brief and next caps apply; unknown and done tasks are errors', async () => {
+  await withEnv(
+    async (e) => {
+      const f = await e.frame();
+      const brief = await e.call('handoff', freshArgs({ brief: words(3001) }), f.id);
+      assert.equal(brief.content, 'brief too long: 3001 tokens, max 3000');
+      const next = await e.call('handoff', freshArgs({ next: words(401) }), f.id);
+      assert.equal(next.content, 'next too long: 401 tokens, max 400');
+      const unknown = await e.call('handoff', freshArgs({ task: 'T-0099', criteria: 'c' }), f.id);
+      assert.equal(unknown.content, 'unknown task: T-0099');
+      const t = await e.deps.tasks.create(taskArgs, f.id);
+      await e.deps.tasks.update(t.id, { status: 'done' }, f.id);
+      const done = await e.call('handoff', freshArgs({ task: t.id, criteria: 'c' }), f.id);
+      assert.equal(done.content, `task ${t.id} is already done`);
+      assert.equal((await e.deps.frames.list()).length, 1);
+    },
+    DEFAULT_CONFIG,
+    { runFresh: stubRunner([]) },
+  );
+});
+
+test('handoff fresh keeps working at maximum depth and with a large anchor (only inherit is refused)', async () => {
+  await withEnv(
+    async (e) => {
+      const max = e.deps.config.limits.maxDepth;
+      const deep = await e.frame({ kind: 'step', depth: max - 1 });
+      const r = await e.call('handoff', freshArgs(), deep.id);
+      assert.equal(r.isError, undefined);
+      const soft = Math.floor(e.deps.config.budget.cap * e.deps.config.budget.softRatio);
+      const big = await e.frame({ anchor: { version: 1, contextTokens: soft } });
+      assert.equal((await e.call('handoff', freshArgs(), big.id)).isError, undefined);
+      assert.equal((await e.call('handoff', pushArgs(), big.id)).isError, true);
+    },
+    DEFAULT_CONFIG,
+    { runFresh: stubRunner([]) },
+  );
+});
+
+test('verdict gate: a fresh untasked handoff is allowed while a step awaits judgement; tasked and inherit are not', async () => {
+  await withEnv(
+    async (e) => {
+      const f = await e.frame({ awaitingVerdict: 'F-0009' });
+      const t = await e.deps.tasks.create(taskArgs, f.id);
+      const cheap = await e.call('handoff', freshArgs(), f.id);
+      assert.equal(cheap.isError, undefined);
+      const tasked = await e.call('handoff', freshArgs({ task: t.id, criteria: 'c' }), f.id);
+      assert.equal(tasked.isError, true);
+      assert.equal(tasked.content, 'judge step F-0009 first (judge_step)');
+      const inherit = await e.call('handoff', pushArgs(), f.id);
+      assert.equal(inherit.isError, true);
+      assert.equal(inherit.content, 'judge step F-0009 first (judge_step)');
+    },
+    DEFAULT_CONFIG,
+    { runFresh: stubRunner([]) },
+  );
+});
+
+test('handoff fresh + task: task goes in-progress on the child, evidence is gathered, the caller is gated', async () => {
+  const evidenceFor: string[] = [];
+  let baselines = 0;
+  await withEnv(
+    async (e) => {
+      const f = await e.frame();
+      const t = await e.deps.tasks.create(taskArgs, f.id);
+      const r = await e.call('handoff', freshArgs({ task: t.id, criteria: 'it works' }), f.id);
+      assert.equal(r.isError, undefined);
+      assert.equal(r.endFrame, false);
+      assert.match(r.content, /task T-0001 outcome: done/);
+      assert.ok(r.content.includes('Criteria you set:\nit works'));
+      assert.ok(r.content.includes('Judge it now: judge_step child=F-0002.'));
+      const task = await e.deps.tasks.get(t.id);
+      assert.equal(task.status, 'in-progress');
+      assert.equal(task.frame, 'F-0002');
+      assert.equal(baselines, 1);
+      assert.deepEqual(evidenceFor, ['F-0002:F-0001']);
+      assert.equal((await e.deps.frames.get(f.id)).awaitingVerdict, 'F-0002');
+      const child = await e.deps.frames.get('F-0002');
+      assert.equal(child.task, t.id);
+      assert.equal(child.kind, 'delegate');
+    },
+    DEFAULT_CONFIG,
+    {
+      runFresh: stubRunner([]),
+      steps: {
+        async baseline() {
+          baselines++;
+          return { tree: 'abc', at: 't' };
+        },
+        async evidence(child, caller) {
+          evidenceFor.push(`${child.id}:${caller}`);
+          return child;
+        },
+      },
+    },
+  );
+});
+
+test('handoff fresh, no task: baseline and evidence are never requested and the task list is untouched', async () => {
+  let touched = 0;
+  await withEnv(
+    async (e) => {
+      const f = await e.frame();
+      await e.call('handoff', freshArgs(), f.id);
+      assert.equal(touched, 0);
+      assert.equal((await e.deps.frames.get(f.id)).awaitingVerdict, undefined);
+    },
+    DEFAULT_CONFIG,
+    {
+      runFresh: stubRunner([]),
+      steps: {
+        async baseline() {
+          touched++;
+          return undefined;
+        },
+        async evidence(child) {
+          touched++;
+          return child;
+        },
+      },
+    },
+  );
+});
+
+test('handoff fresh + task: a runner that ends failed marks the task blocked', async () => {
+  await withEnv(
+    async (e) => {
+      const f = await e.frame();
+      const t = await e.deps.tasks.create(taskArgs, f.id);
+      const r = await e.call('handoff', freshArgs({ task: t.id, criteria: 'c' }), f.id);
+      assert.match(r.content, /outcome: failed/);
+      assert.equal((await e.deps.tasks.get(t.id)).status, 'blocked');
+    },
+    DEFAULT_CONFIG,
+    {
+      runFresh: async () => ({ outcome: 'failed', summary: 'could not', files: [], requests: 1, maxContextTokens: 1 }),
+    },
+  );
+});
+
+test('judge_step accept with outcome done commits at once via onTaskDone; rework and reject do not', async () => {
+  let commits = 0;
+  await withEnv(
+    async (e) => {
+      const { parent, child } = await judgeFixture(e, { status: 'in-progress' });
+      const r = await e.call('judge_step', { child: child.id, verdict: 'rework', reason: 'no' }, parent.id);
+      assert.equal(r.isError, undefined);
+      assert.equal(commits, 0);
+    },
+    DEFAULT_CONFIG,
+    { onTaskDone: async () => void commits++ },
+  );
+  commits = 0;
+  await withEnv(
+    async (e) => {
+      const { parent, child } = await judgeFixture(e, { status: 'in-progress' });
+      await e.call('judge_step', { child: child.id, verdict: 'accept', reason: 'yes' }, parent.id);
+      assert.equal(commits, 1);
+    },
+    DEFAULT_CONFIG,
+    { onTaskDone: async () => void commits++ },
+  );
+  commits = 0;
+  await withEnv(
+    async (e) => {
+      const { parent, child } = await judgeFixture(e, { status: 'in-progress' });
+      await e.call('judge_step', { child: child.id, verdict: 'reject', reason: 'bad' }, parent.id);
+      assert.equal(commits, 0);
+    },
+    DEFAULT_CONFIG,
+    { onTaskDone: async () => void commits++ },
+  );
 });

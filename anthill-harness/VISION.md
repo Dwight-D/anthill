@@ -250,7 +250,7 @@ Vision terms and their counterparts in the build spec (`HARNESS_SPEC.md`).
 | Checkpoint contract | Approach, success check, after | Head-turn approach (`approach.md`) and the push contract (criteria, then) |
 | Pinning with a rewind | Replace exploration with a statement and resume from a checkpoint | Push (child head = pinned statement) and rewind to the anchor |
 | Breadcrumb | Temporary next-step note one level deeper | Cycle message "Next" section, from the frame's current next-step note |
-| Descent | Moving to a narrower level | Push (`push_step`) |
+| Descent | Moving to a narrower level | Push (`handoff`, context `inherit`) |
 | Unravel / return | Submitting a distilled outcome upward | Pop (`complete_step` / `fail_step`) |
 | Status report | Distilled outcome plus measurement against criteria | `complete_step` summary, outcome, files, assessment |
 | Past agent | The level above, resumed from its checkpoint | Parent frame's next cycle from its anchor |
@@ -258,8 +258,8 @@ Vision terms and their counterparts in the build spec (`HARNESS_SPEC.md`).
 | Folding into state | Recording the accepted result | Task status and evidence, `plan.md`, notes |
 | Goal definition | Intent, criteria, values, baseline, scope | Background frame output, or the plan file's acceptance items (D8); `charter.md` |
 | Agenda item (top level) | The pinned goal definition | Root head "Goal definition" section |
-| Survey / probe | Exploration that narrows the next step | Step frame or `delegate` doing read-only work |
+| Survey / probe | Exploration that narrows the next step | Step frame or fresh `handoff` doing read-only work |
 | Task list | Findings turned into units of work | Task store (`tasks/T-NNNN-*.md`) |
 | Report | Written findings referenced from a pin | Note (`notes/<slug>.md`), referenced by path |
-| Cheaper helper | Narrow job on a smaller model and context | Delegate frame (`delegate` tool, tiers) |
+| Cheaper helper | Narrow job on a smaller model and context | Fresh child (`handoff` context `fresh`, tiers) |
 | Asking the user | Alignment or a decision only the user can make | Escalation (`escalate`, `resume --answer`) |
