@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { renderCharter } from '../engine/render.ts';
-import type { ToolDef, ToolResult } from '../provider.ts';
+import type { Tier, ToolDef, ToolResult } from '../provider.ts';
 import type { Charter, FrameRecord, Verdict } from '../store/frame-store.ts';
 import { estimateTokens } from '../tokens.ts';
 import { defineTool, fail, firstLine, limitsOf, ok, resolveRef, wrap, type ToolDeps } from './deps.ts';
@@ -30,13 +30,14 @@ export function pushStepTool(deps: ToolDeps): ToolDef {
       then: z.string().min(1),
       task: z.string().optional(),
       refs: z.array(z.string()).optional(),
+      tier: z.enum(['small', 'medium', 'large']).optional(),
     },
     endsFrame: true,
     handler: wrap(
       deps,
       'push_step',
       async (
-        a: { brief: string; criteria: string; next: string; then: string; task?: string; refs?: string[] },
+        a: { brief: string; criteria: string; next: string; then: string; task?: string; refs?: string[]; tier?: Tier },
         ctx,
       ) => {
         const frame = await deps.frames.get(ctx.frameId);
@@ -73,6 +74,7 @@ export function pushStepTool(deps: ToolDeps): ToolDef {
           next: a.next,
           then: a.then,
           refs,
+          ...(a.tier ? { tier: a.tier } : {}),
         });
         return ok('recorded');
       },

@@ -73,7 +73,7 @@ export interface Charter {
 }
 
 export type FrameIntent =
-  | { kind: 'push'; brief: string; task?: string; criteria: string; next: string; then: string; refs: string[] }
+  | { kind: 'push'; brief: string; task?: string; criteria: string; next: string; then: string; refs: string[]; tier?: Tier }
   | {
       kind: 'complete';
       outcome: 'done' | 'partial' | 'blocked';

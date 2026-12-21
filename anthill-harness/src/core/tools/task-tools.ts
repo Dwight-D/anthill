@@ -82,6 +82,9 @@ export function taskUpdateTool(deps: ToolDeps): ToolDef {
         },
         ctx,
       ) => {
+        if (a.status === 'done' && (await deps.frames.get(ctx.frameId)).kind === 'step') {
+          return fail('a step cannot set a task done: record evidence, then complete_step; the parent sets it done by accepting the step (judge_step)');
+        }
         const t = await deps.tasks.update(
           a.id,
           {

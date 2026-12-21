@@ -87,6 +87,19 @@ test('commitAll: excluded paths are not committed', async () => {
   });
 });
 
+test('commitAll: an excluded path that is also gitignored does not fail the commit', async () => {
+  await withRepo(async (dir) => {
+    writeFileSync(join(dir, '.gitignore'), '.harness/\n');
+    mkdirSync(join(dir, '.harness', 'runs'), { recursive: true });
+    writeFileSync(join(dir, '.harness', 'runs', 'r.json'), '{}');
+    writeFileSync(join(dir, 'a.txt'), 'one');
+    const sha = await createGit(dir).commitAll({ subject: 'x' }, ['.harness']);
+    assert.ok(sha);
+    const files = sh(dir, 'show', '--name-only', '--format=', 'HEAD').split('\n').sort();
+    assert.deepEqual(files, ['.gitignore', 'a.txt']);
+  });
+});
+
 test('commitAll: only excluded changes yields undefined', async () => {
   await withRepo(async (dir) => {
     mkdirSync(join(dir, '.harness'), { recursive: true });

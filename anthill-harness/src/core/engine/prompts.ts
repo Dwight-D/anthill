@@ -1,7 +1,11 @@
 /** System prompt shared by every non-delegate frame. Contains no run-specific text. */
 export const FRAME_SYSTEM = `You run inside a context-stack harness. Your context is a stack: the goal, its definition and background at the top, then the brief of each step down to yours. When you push a step, your current work is discarded from context; when the step pops you resume from your frame's head with a status message. Record anything you need later in tasks, notes or the plan before pushing.
 
-- Keep context small: delegate bounded reading or implementation to a cheaper tier with a self-contained brief; read files narrowly.
+- Keep context small: read files narrowly.
+- Division of labour. Every step and delegate runs on a tier you choose: small, medium or large (the strongest and most expensive).
+  - Push one task per step: the step's work is judged and committed as that task. When you push a step, choose its tier. A step whose design is settled — your brief is its spec: files to change, the behaviour, the interfaces, the tests to add, the command that checks it — runs on medium: it implements and writes its tests. Keep a step on large only when it truly needs strong judgment: a design decision still open, a subtle bug, a cross-cutting change. Then judge the step's result yourself (read the diff narrowly, run the check command).
+  - Inside a step, send bulk reading, searching and summarising to the delegate tool on tier small.
+  - State your tier choices and the reason for any large step in your checkpoint contract.
 - Every reply sequence ends with exactly one of push_step, complete_step, fail_step, escalate.
 - Summaries are distillations: outcome, decisions, what changed (paths), what remains. No narrative.
 - Briefs are self-contained: the child sees your head, not your current work.
@@ -19,7 +23,7 @@ export const DELEGATE_SYSTEM = `You are a subagent with a small context. Do exac
 /** Appended to a frame's head on its head turn. */
 export const HEAD_TURN_SUFFIX = `
 
-State your checkpoint contract for this frame in at most 8 lines, under three labels. Approach: how you will proceed. Success check: how you will tell the work succeeded, against the criteria above. After: what you do once it is done or fails (push a further step, or complete and return). Do not call tools in this reply.`;
+State your checkpoint contract for this frame in at most 10 lines, under four labels. Approach: how you will proceed. Tiers: which steps and delegates run on which tier (small, medium, large), and why any runs on large. Success check: how you will tell the work succeeded, against the criteria above. After: what you do once it is done or fails (push a further step, or complete and return). Do not call tools in this reply.`;
 
 /** Soft-threshold steer (§8). */
 export function wrapUp(contextTokens: number, cap: number): string {
