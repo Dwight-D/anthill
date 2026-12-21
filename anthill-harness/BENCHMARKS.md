@@ -44,3 +44,36 @@ Harness commit 48df688; models claude-opus-5-5, opus; plan demo/PLAN.md; fixture
 | commits | 0 | 5 |
 
 Notes: test counts filled in by hand from the two workdirs (the bench run printed n/a: `npm` was spawned without a shell, fixed after this run). Plain Claude Code made no commits because the plan does not ask for them; the harness commits each task itself. Both sides passed all their tests (27 and 20).
+
+## Run 2026-12-21
+
+Harness commit 85ca5f4; models claude-opus-5-5; plan E:/Dev/harness-runs/rung3/PLAN.md; fixture E:/Dev/harness-runs/rung3/fixture.
+
+|  | plain Claude Code |
+|---|---|
+| cost | $1.48 |
+| cost by model | claude-opus-5-5 $1.48 |
+| wall time | 6.0 min |
+| requests | 28 |
+| cache writes | 81.9k |
+| cache reads | 2.16M |
+| output | 19.6k |
+| peak context | 99.6k |
+| fixture tests after | n/a |
+| commits | 0 |
+
+Rung 3 (ladder): plan `E:/Dev/harness-runs/rung3/PLAN.md`, three Anthill CLI features (TUI escalation answer, TUI text wrap, `backlog search`) on a snapshot of this repository (anthill 85ca5f4, Go). The row above is plain Claude Code (`--only cc`); the harness side ran separately with `harness run` on the same snapshot (run 20261221-105055), numbers from its metrics.json:
+
+|  | plain Claude Code | harness |
+|---|---|---|
+| cost | $1.48 | $0.98 |
+| wall time | 6.0 min | 5.7 min |
+| requests | 28 | 11 |
+| cache writes | 81.9k | 95.9k |
+| cache reads | 2.16M | 620k |
+| output | 19.6k | 18.9k |
+| peak context | 99.6k | 106.5k |
+| gates after (go build, vet, test) | pass | pass |
+| commits | 0 | 3 |
+
+The harness root did all three features itself on opus (no handoffs, peak 35% of the 300k cap). The saving is fewer, larger requests (several tool calls per request), so far fewer cache reads.
