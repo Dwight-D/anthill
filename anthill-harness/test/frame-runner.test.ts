@@ -427,3 +427,31 @@ test('a done without a report logs no provider_report', async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ---- first assistant text (ANT-92)
+
+test('firstText and firstTextContextTokens come from the first text and the request that wrote it', async () => {
+  await withRunner(
+    [
+      run(
+        { calls: [{ tool: 'ping' }], usage: { contextTokens: 100 } },
+        { text: 'first words', calls: [{ tool: 'ping' }], usage: { contextTokens: 250 } },
+        text('later', { contextTokens: 400 }),
+      ),
+    ],
+    async ({ go }) => {
+      const r = await go(req({ tools: [ping] }));
+      assert.equal(r.firstText, 'first words');
+      assert.equal(r.firstTextContextTokens, 250);
+      assert.equal(r.lastText, 'later');
+    },
+  );
+});
+
+test('firstText is absent when the run wrote no assistant text', async () => {
+  await withRunner([run({ calls: [{ tool: 'ping' }] }, { calls: [{ tool: 'ping' }] })], async ({ go }) => {
+    const r = await go(req({ tools: [ping], maxTurns: 2 }));
+    assert.equal(r.firstText, undefined);
+    assert.equal(r.firstTextContextTokens, undefined);
+  });
+});

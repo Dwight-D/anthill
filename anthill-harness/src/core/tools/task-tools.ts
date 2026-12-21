@@ -110,6 +110,10 @@ export function taskUpdateTool(deps: ToolDeps): ToolDef {
             ...(a.evidence ? { evidence: a.evidence.split('\n', 1)[0] } : {}),
           });
         }
+        if (a.status === 'done' && deps.onTaskDone) {
+          await deps.onTaskDone();
+          return ok(oneLine(await deps.tasks.get(t.id)));
+        }
         return ok(oneLine(t));
       },
     ),

@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { DEFAULT_CONFIG } from '../../config.ts';
 import { budgetLimits } from './budget.ts';
 import type { DoneReason } from '../provider.ts';
 import type { Charter, FrameRecord, FrameStore } from '../store/frame-store.ts';
@@ -229,6 +230,16 @@ function taskTable(tasks: Task[]): string {
 }
 
 /**
+ * The tokens F's conversation holds when the cycle message is appended: its anchor's context, or, for
+ * a step frame before its first cycle ends (no anchor yet), the context of the parent anchor it forks from.
+ */
+async function contextUse(d: RenderDeps, f: FrameRecord): Promise<number> {
+  if (f.anchor) return f.anchor.contextTokens;
+  if (f.parent) return (await d.frames.get(f.parent)).anchor?.contextTokens ?? 0;
+  return 0;
+}
+
+/**
  * `renderCycle(F)`: the message appended at the anchor each cycle. `Cycle <n>` is `F.cycles + 1`
  * (the engine increments `cycles` after the run). The auto-summary of an `overflow_retry` is read
  * from F's `summary.md`.
@@ -253,17 +264,26 @@ export async function renderCycle(d: RenderDeps, f: FrameRecord): Promise<string
   out.push('## Notes');
   for (const n of notes.slice(0, MAX_NOTE_LINES)) out.push(`- ${n.path} — ${n.title}`);
   if (notes.length > MAX_NOTE_LINES) out.push(`+${notes.length - MAX_NOTE_LINES} more`);
+  const used = await contextUse(d, f);
+  const descent = run.config.descent ?? DEFAULT_CONFIG.descent;
   out.push(
     '## Budget',
+    `Context use: ${used} of ${limits.cap} tokens (${Math.round((used / limits.cap) * 100)}% of the cap).`,
     `Anchor context ${f.anchor?.contextTokens ?? 0} tokens; soft ${limits.soft}; hard ${limits.hard}; cap ${limits.cap}.`,
   );
+  if (descent.mode === 'lazy') {
+    const at = Math.floor(limits.cap * descent.pushAtFraction);
+    out.push(`Push threshold: ${at} tokens (${Math.round(descent.pushAtFraction * 100)}% of the cap).`);
+  }
   out.push('## Next');
   if (f.next) out.push(`Your breadcrumb: ${f.next}`);
   if (f.awaitingVerdict) out.push(`Judge ${f.awaitingVerdict} first (judge_step).`);
   const firstCycle = !f.pending || f.pending.kind === 'first';
   if (f.kind === 'root' && firstCycle && all.length === 0) {
     out.push(
-      'No tasks exist. Push a planning step that creates tasks (task_create) and writes the plan (plan_write).',
+      descent.mode === 'lazy'
+        ? 'No tasks exist. Create the tasks for the goal (task_create) and write the plan (plan_write), then work them.'
+        : 'No tasks exist. Push a planning step that creates tasks (task_create) and writes the plan (plan_write).',
     );
     if (run.input.kind === 'file') out.push(`The plan file is at ${d.runDir}/input.md.`);
   }

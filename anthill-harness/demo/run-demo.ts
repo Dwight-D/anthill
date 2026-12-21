@@ -93,6 +93,10 @@ async function main(): Promise<number> {
   const checks: Check[] = [];
   const add = (n: number, name: string, ok: boolean, detail = '') => checks.push({ n, name, ok, detail });
 
+  // Lazy descent (DECISIONS D4): a goal that fits one frame finishes with no pushes. The push-specific
+  // checks then pass on their own terms; with pushes they keep the step, tier and judge invariants.
+  const pushes = events.filter((e) => e.type === 'push').length;
+
   // 1
   add(1, 'exit code 0, run.json status done', run.code === 0 && record.status === 'done', `exit ${run.code}, status ${record.status}`);
 
@@ -102,8 +106,8 @@ async function main(): Promise<number> {
   const noEvidence = done.filter((t) => t.evidence.trim() === '');
   add(
     2,
-    'tasks done or discarded, >= 4 done, evidence on done tasks',
-    open.length === 0 && done.length >= 4 && noEvidence.length === 0,
+    'tasks done or discarded, >= 4 done (>= 1 with no pushes), evidence on done tasks',
+    open.length === 0 && done.length >= (pushes > 0 ? 4 : 1) && noEvidence.length === 0,
     `done ${done.length}, open ${open.map((t) => t.id).join(',') || 'none'}, no evidence ${noEvidence.map((t) => t.id).join(',') || 'none'}`,
   );
 
@@ -161,9 +165,9 @@ async function main(): Promise<number> {
   const lowerSteps = rootSteps.filter((e) => byId.get(e.frame!)?.tier !== rootFrame?.tier);
   add(
     6,
-    'root popped >= 3 steps, work on another tier (step tier or delegate)',
-    rootSteps.length >= 3 && lowerSteps.length + crossTier.length >= 1,
-    `root step pops ${rootSteps.length}, steps on another tier ${lowerSteps.length}, cross-tier delegates ${crossTier.length}`,
+    'no pushes, or root popped >= 3 steps with work on another tier (step tier or delegate)',
+    pushes === 0 || (rootSteps.length >= 3 && lowerSteps.length + crossTier.length >= 1),
+    `pushes ${pushes}, root step pops ${rootSteps.length}, steps on another tier ${lowerSteps.length}, cross-tier delegates ${crossTier.length}`,
   );
 
   // 7
@@ -188,10 +192,13 @@ async function main(): Promise<number> {
   const stepPops = pops.filter((e) => e.frame && byId.get(e.frame)?.kind === 'step');
   const judges = events.filter((e) => e.type === 'judge');
   const unjudged = stepPops.filter((e) => !byId.get(e.frame!)?.verdict);
-  const unaccepted = done.filter((t) => !stepFrames.some((f) => f.task === t.id && f.verdict?.kind === 'accept'));
+  // a task a step worked must be accepted; a task the root or another frame did itself needs no verdict
+  const unaccepted = done.filter(
+    (t) => stepFrames.some((f) => f.task === t.id) && !stepFrames.some((f) => f.task === t.id && f.verdict?.kind === 'accept'),
+  );
   add(
     9,
-    'every popped step has a verdict, every done task accepted',
+    'every popped step has a verdict, every step task accepted (vacuous with no pushes)',
     judges.length === stepPops.length && unjudged.length === 0 && unaccepted.length === 0,
     `judge events ${judges.length}, step pops ${stepPops.length}, unjudged ${unjudged.length}, done tasks without accept ${unaccepted.map((t) => t.id).join(',') || 'none'}`,
   );

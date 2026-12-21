@@ -12,7 +12,12 @@ import {
   type AgentProvider,
   type FrameRun,
 } from '../src/core/provider.ts';
-import { HEAD_TURN_SUFFIX } from '../src/core/engine/prompts.ts';
+import {
+  FRAME_SYSTEM,
+  FRAME_SYSTEM_EAGER,
+  HEAD_TURN_SUFFIX,
+  HEAD_TURN_SUFFIX_LAZY,
+} from '../src/core/engine/prompts.ts';
 import { createStackEngine, type StackEngine } from '../src/core/engine/stack-engine.ts';
 import { createEscalationStore } from '../src/core/store/escalation-store.ts';
 import { createEventLog } from '../src/core/store/event-log.ts';
@@ -31,9 +36,13 @@ import {
 
 // ---------------------------------------------------------------- helpers
 
+// BASE pins plan-and-push descent with a head turn on every frame; the ANT-92 tests at the end of
+// the file use LAZY and LAZY_HEAD for the lazy-descent behavior.
 const BASE: HarnessConfig = {
   ...DEFAULT_CONFIG,
   provider: 'fake',
+  descent: { mode: 'eager', pushAtFraction: 0.45 },
+  stepHeadTurn: true,
   // cap 50000: soft 37500, hard 45000
   budget: { ...DEFAULT_CONFIG.budget, cap: 50000 },
 };
@@ -935,6 +944,36 @@ test('commit step (real repo): task_update to done commits at cycle end with the
   });
 });
 
+test('commit step (real repo): a frame setting a task done commits it at once, before its next tool call', async () => {
+  const holder: Scripts = {};
+  await withEnv({ scripts: holder, git: 'real' }, async (env) => {
+    Object.assign(holder, {
+      'F-0001': bgScripts(),
+      'F-0002': [
+        approach('root approach'),
+        run(
+          writes('a.txt', env.workdir, {
+            calls: [
+              taskCreate('Task A'),
+              taskCreate('Task B'),
+              call('task_update', { id: 'T-0001', status: 'done', evidence: 'a done' }),
+              call('task_update', { id: 'T-0002', status: 'done', evidence: 'b done' }),
+              completeStep({ summary: 'root done' }),
+            ],
+          }),
+        ),
+      ],
+    } satisfies Scripts);
+    const rec = await env.start();
+    assert.equal(rec.status, 'done');
+    assert.equal(sh(env.workdir, 'log', '-1', '--format=%s'), 'T-0001: Task A');
+    const evs = (await env.open().events.read()) as unknown as { type: string; id?: string; task?: string; status?: string }[];
+    const commitA = evs.findIndex((e) => e.type === 'commit' && e.task === 'T-0001');
+    const doneB = evs.findIndex((e) => e.type === 'task' && e.id === 'T-0002' && e.status === 'done');
+    assert.ok(commitA >= 0 && doneB > commitA, `commit of T-0001 (${commitA}) precedes T-0002 done (${doneB})`);
+  });
+});
+
 test('commit step (real repo): rework makes no commit; the later accept makes one commit with both changes', async () => {
   const holder: Scripts = {};
   const countAtThirdCycle: string[] = [];
@@ -1449,5 +1488,220 @@ test('evidence with a Git that has no snapshot: diff unavailable, the check stil
     const refused = await s.events.read({ types: ['auto_accept_refused'] });
     assert.equal(refused.length, 1);
     assert.match(String(refused[0]!.reason), /diff unavailable/);
+  });
+});
+
+// ---------------------------------------------------------------- lazy descent, headless steps (ANT-92)
+
+const LAZY: HarnessConfig = {
+  ...BASE,
+  descent: { mode: 'lazy', pushAtFraction: 0.45 },
+  stepHeadTurn: false,
+};
+const LAZY_HEAD: HarnessConfig = { ...LAZY, stepHeadTurn: true };
+
+/** background -> root pushes one step -> judges it -> done. `step` scripts the step frame F-0003. */
+function oneStepScripts(step: FakeRunScript[]): Scripts {
+  return {
+    'F-0001': bgScripts(),
+    'F-0002': [
+      approach('root approach'),
+      run({ calls: [push()] }),
+      run({ calls: [judge('F-0003'), call('complete_step', { outcome: 'done', summary: 'root done', assessment: 'met' })] }),
+    ],
+    'F-0003': step,
+  };
+}
+
+const reqsOf = (env: Env, frame: string) => env.provider.calls.filter((c) => c.request.frameId === frame);
+
+test('lazy: a root that works the goal itself finishes with no push and its done tasks are committed', async () => {
+  const holder: Scripts = {};
+  await withEnv({ scripts: holder, git: 'real', config: LAZY }, async (env) => {
+    Object.assign(holder, {
+      'F-0001': bgScripts(),
+      'F-0002': [
+        approach('root approach'),
+        run(
+          writes('work.txt', env.workdir, {
+            calls: [
+              taskCreate('Do it'),
+              call('task_update', { id: 'T-0001', status: 'done', evidence: 'did it myself' }),
+              completeStep({ summary: 'root done' }),
+            ],
+          }),
+        ),
+      ],
+    } satisfies Scripts);
+    const rec = await env.start();
+    assert.equal(rec.status, 'done');
+    const s = env.open();
+    const types = (await s.events.read()).map((e) => e.type);
+    assert.equal(types.filter((t) => t === 'push').length, 0);
+    assert.equal((await s.frames.list()).length, 2);
+    assert.equal(sh(env.workdir, 'log', '-1', '--format=%s'), 'T-0001: Do it');
+    assert.match(sh(env.workdir, 'log', '-1', '--format=%B'), /did it myself/);
+    assert.equal((await s.tasks.get('T-0001')).status, 'done');
+  });
+});
+
+test('lazy: requests carry the lazy system prompt and head suffix; eager carries the plan-and-push text', async () => {
+  await withEnv({ scripts: lifecycleScripts(), config: LAZY_HEAD }, async (env) => {
+    await env.start();
+    const root = reqsOf(env, 'F-0002');
+    assert.equal(root[0]!.request.system, FRAME_SYSTEM);
+    assert.equal(root[0]!.request.append, HEAD_TURN_SUFFIX_LAZY.trimStart());
+    assert.equal(reqsOf(env, 'F-0003')[0]!.request.system, FRAME_SYSTEM);
+    assert.ok(reqsOf(env, 'F-0003')[0]!.request.append.endsWith(HEAD_TURN_SUFFIX_LAZY));
+  });
+  await withEnv({ scripts: lifecycleScripts() }, async (env) => {
+    await env.start();
+    const root = reqsOf(env, 'F-0002');
+    assert.equal(root[0]!.request.system, FRAME_SYSTEM_EAGER);
+    assert.equal(root[0]!.request.append, HEAD_TURN_SUFFIX.trimStart());
+    assert.ok(reqsOf(env, 'F-0003')[0]!.request.append.endsWith(HEAD_TURN_SUFFIX));
+  });
+});
+
+test('lazy: pushAtFraction reaches the system prompt of every frame', async () => {
+  const config: HarnessConfig = { ...LAZY, descent: { mode: 'lazy', pushAtFraction: 0.3 } };
+  await withEnv({ scripts: oneStepScripts([run({ text: 'step approach', calls: [completeStep()] })]), config }, async (env) => {
+    await env.start();
+    for (const c of env.provider.calls.filter((x) => x.request.frameId !== 'F-0001')) {
+      assert.ok(c.request.system.includes('about 30% of the cap'), c.request.frameId);
+    }
+  });
+});
+
+test('cycle messages show the context use of the frame', async () => {
+  await withEnv({ scripts: lifecycleScripts(), config: LAZY_HEAD }, async (env) => {
+    await env.start();
+    const cycles = reqsOf(env, 'F-0002').slice(1);
+    assert.ok(cycles.length >= 2);
+    for (const c of cycles) assert.match(c.request.append, /Context use: \d+ of 50000 tokens \(\d+(\.\d+)?% of the cap\)\./);
+    assert.match(cycles[0]!.request.append, /Push threshold: 22500 tokens/);
+  });
+});
+
+test('lazy root, first cycle: tasks are created and the goal is worked, no planning step', async () => {
+  await withEnv({ scripts: { 'F-0001': bgScripts(), 'F-0002': rootDone() }, config: LAZY }, async (env) => {
+    await env.start();
+    const first = reqsOf(env, 'F-0002')[1]!.request.append;
+    assert.ok(first.includes('then work them.'), first);
+  });
+});
+
+test('step without a head turn: one request from the parent anchor, brief and cycle message together, anchored at its first text', async () => {
+  await withEnv({ scripts: oneStepScripts([run({ text: 'step approach', calls: [completeStep()] })]), config: LAZY }, async (env) => {
+    const rec = await env.start();
+    assert.equal(rec.status, 'done');
+    const s = env.open();
+    const frames = await s.frames.list();
+    const rootAnchor = frames.find((f) => f.id === 'F-0002')!.anchor!;
+    const step = frames.find((f) => f.id === 'F-0003')!;
+
+    const calls = reqsOf(env, 'F-0003');
+    assert.equal(calls.length, 1, 'no head turn run');
+    const r = calls[0]!.request;
+    assert.deepEqual(r.continuation, rootAnchor.continuation);
+    assert.equal(r.anchorAt, 'first_assistant');
+    assert.equal(r.maxTurns, env.config.limits.maxTurnsPerCycle);
+    assert.match(r.append, /Do the thing/);
+    assert.match(r.append, /it is done/);
+    assert.match(r.append, /# Cycle 1 /);
+    assert.ok(!r.append.includes('Approach'), 'no head turn suffix');
+    assert.ok(!r.append.endsWith(HEAD_TURN_SUFFIX_LAZY));
+
+    assert.ok(step.anchor?.continuation, 'step anchor addresses its first assistant message');
+    assert.equal(step.anchor!.version, 1);
+    assert.equal(typeof step.anchor!.contextTokens, 'number');
+    assert.equal(await s.frames.approach('F-0003'), 'step approach');
+    const conv = env.provider.conversationOf(step.anchor!.continuation!)!;
+    assert.deepEqual(conv[conv.length - 1], { role: 'assistant', text: 'step approach' });
+    assert.ok(
+      !conv.some((m) => m.role === 'assistant' && m.text.startsWith('[tool_call')),
+      'anchor excludes the later tool call',
+    );
+    assert.equal(conv.length, conv.lastIndexOf(conv[conv.length - 1]!) + 1);
+    // the first message of the cycle is the parent's brief and the cycle together
+    assert.equal(conv[conv.length - 2]!.text, r.append);
+
+    const ev = (await s.events.read({ types: ['anchor'] })).filter((e) => e.frame === 'F-0003');
+    assert.equal(ev.length, 1);
+    assert.equal(ev[0]!.at, 'first_assistant');
+    assert.equal(ev[0]!.native, true);
+  });
+});
+
+test('step without a head turn on a provider without native continuation: rendered prefix, cycle message appended', async () => {
+  await withEnv(
+    {
+      scripts: oneStepScripts([run({ text: 'step approach', calls: [completeStep()] })]),
+      config: LAZY,
+      caps: { nativeContinuation: false, promptCache: true, steer: true },
+    },
+    async (env) => {
+      const rec = await env.start();
+      assert.equal(rec.status, 'done');
+      const calls = reqsOf(env, 'F-0003');
+      assert.equal(calls.length, 1);
+      const r = calls[0]!.request;
+      assert.equal(r.continuation, undefined);
+      assert.ok(r.prefix.length >= 1);
+      assert.equal(r.prefix[0]!.role, 'user');
+      assert.match(r.append, /^# Cycle 1 /);
+      const step = (await env.open().frames.list()).find((f) => f.id === 'F-0003')!;
+      assert.equal(step.anchor?.continuation, undefined);
+      assert.equal(await env.open().frames.approach('F-0003'), 'step approach');
+    },
+  );
+});
+
+test('step whose first message is a tool call: anchor without a continuation', async () => {
+  await withEnv({ scripts: oneStepScripts([run({ calls: [completeStep()] })]), config: LAZY }, async (env) => {
+    const rec = await env.start();
+    assert.equal(rec.status, 'done');
+    const step = (await env.open().frames.list()).find((f) => f.id === 'F-0003')!;
+    assert.ok(step.anchor);
+    assert.equal(step.anchor!.continuation, undefined);
+  });
+});
+
+test('step without a head turn: a rejected parent continuation reruns the first cycle from the prefix', async () => {
+  const rejected: FakeRunScript = { ...run(), rejectContinuation: true };
+  await withEnv(
+    { scripts: oneStepScripts([rejected, run({ text: 'step approach', calls: [completeStep()] })]), config: LAZY },
+    async (env) => {
+      const rec = await env.start();
+      assert.equal(rec.status, 'done');
+      const calls = reqsOf(env, 'F-0003');
+      assert.equal(calls.length, 2);
+      assert.ok(calls[0]!.request.continuation);
+      assert.equal(calls[1]!.request.continuation, undefined);
+      assert.ok(calls[1]!.request.prefix.length >= 1);
+    },
+  );
+});
+
+test('stepHeadTurn true: a step has a head turn (max one turn, suffix) and a separate cycle, anchored at the end of the head turn', async () => {
+  await withEnv({ scripts: oneStepScripts(stepDone()), config: LAZY_HEAD }, async (env) => {
+    const rec = await env.start();
+    assert.equal(rec.status, 'done');
+    const calls = reqsOf(env, 'F-0003');
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0]!.request.maxTurns, 1);
+    assert.ok(calls[0]!.request.append.endsWith(HEAD_TURN_SUFFIX_LAZY));
+    assert.match(calls[1]!.request.append, /^# Cycle 1 /);
+    assert.equal(calls[0]!.request.anchorAt === 'first_assistant', false);
+  });
+});
+
+test('the root keeps its head turn when stepHeadTurn is false', async () => {
+  await withEnv({ scripts: { 'F-0001': bgScripts(), 'F-0002': rootDone() }, config: LAZY }, async (env) => {
+    await env.start();
+    const root = reqsOf(env, 'F-0002');
+    assert.equal(root.length, 2);
+    assert.equal(root[0]!.request.maxTurns, 1);
+    assert.equal(root[0]!.request.append, HEAD_TURN_SUFFIX_LAZY.trimStart());
   });
 });

@@ -69,6 +69,18 @@ export const HarnessConfigSchema = z
         timeoutSeconds: z.number().positive(),
       })
       .strict(),
+    /** When to descend (DECISIONS D4): `lazy` works the goal in the first frame and pushes a step only
+     *  past `pushAtFraction` of the cap, for separable work or for a cheaper tier; `eager` plans and
+     *  pushes one step per task. */
+    descent: z
+      .object({
+        mode: z.enum(['lazy', 'eager']),
+        pushAtFraction: z.number().gt(0).lt(1),
+      })
+      .strict(),
+    /** Step frames open with a no-tools head turn (DECISIONS D5). Default false: the step's anchor is
+     *  its first assistant message. The root always has a head turn. */
+    stepHeadTurn: z.boolean(),
     /** Step evidence and auto-accept (HARNESS_SPEC §5.10). */
     judge: z
       .object({
@@ -163,6 +175,8 @@ export const DEFAULT_CONFIG: HarnessConfig = {
       '**/Makefile',
     ],
   },
+  descent: { mode: 'lazy', pushAtFraction: 0.45 },
+  stepHeadTurn: false,
   claude: { cliPath: null },
 };
 

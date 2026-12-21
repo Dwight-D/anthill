@@ -425,3 +425,50 @@ test('interrupt aborts the tool context signal and ends the run interrupted', as
   assert.equal(doneOf(ev).reason, 'interrupted');
   assert.ok(!ev.some((e) => e.type === 'text' && e.text === 'never'));
 });
+
+// ---- anchorAt (ANT-92)
+
+test('anchorAt first_assistant addresses the conversation just after the first assistant text', async () => {
+  const p = new FakeProvider({
+    scripts: [run({ text: 'first', calls: [{ tool: 'ping' }] }, text('second'))],
+  });
+  const ping = tool('ping', false, async () => ({ content: 'pong' }));
+  const d = doneOf(await collect(p.runFrame(req({ tools: [ping], anchorAt: 'first_assistant' }))));
+  assert.ok(d.continuation);
+  assert.deepEqual(p.conversationOf(d.continuation), [
+    { role: 'user', text: 'hello' },
+    { role: 'assistant', text: 'first' },
+  ]);
+});
+
+test('anchorAt end (and the default) addresses the end of the run', async () => {
+  const mk = () => new FakeProvider({ scripts: [run({ text: 'first', calls: [{ tool: 'ping' }] }, text('second'))] });
+  const ping = tool('ping', false, async () => ({ content: 'pong' }));
+  for (const anchorAt of [undefined, 'end' as const]) {
+    const p = mk();
+    const d = doneOf(await collect(p.runFrame(req({ tools: [ping], ...(anchorAt ? { anchorAt } : {}) }))));
+    const conv = p.conversationOf(d.continuation!)!;
+    assert.equal(conv[conv.length - 1]!.text, 'second');
+  }
+});
+
+test('anchorAt first_assistant: no continuation when the run wrote no assistant text', async () => {
+  const p = new FakeProvider({ scripts: [run(toolTurn('stop', { x: 'a' }))] });
+  const d = doneOf(await collect(p.runFrame(req({ tools: [tool('stop', true)], anchorAt: 'first_assistant' }))));
+  assert.equal(d.reason, 'end_frame');
+  assert.equal(d.continuation, undefined);
+});
+
+test('anchorAt first_assistant: a fork from that anchor sees only the first text', async () => {
+  const p = new FakeProvider({
+    scripts: [run({ text: 'first', calls: [{ tool: 'ping' }] }, text('second')), run(text('next'))],
+  });
+  const ping = tool('ping', false, async () => ({ content: 'pong' }));
+  const d = doneOf(await collect(p.runFrame(req({ tools: [ping], anchorAt: 'first_assistant' }))));
+  await collect(p.runFrame(req({ continuation: d.continuation, append: 'cycle' })));
+  assert.deepEqual(p.calls[1]!.conversation, [
+    { role: 'user', text: 'hello' },
+    { role: 'assistant', text: 'first' },
+    { role: 'user', text: 'cycle' },
+  ]);
+});

@@ -26,6 +26,10 @@ export interface RunResult {
   requests: number;
   /** Last assistant text block (for the auto-summary). */
   lastText: string;
+  /** First assistant text block of the run (the approach of a frame without a head turn). */
+  firstText?: string;
+  /** Context tokens of the request that produced the first assistant text. */
+  firstTextContextTokens?: number;
   /** Paths from write/edit built-in calls. */
   filesTouched: string[];
 }
@@ -73,6 +77,7 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
       let footer = false; // soft threshold without steer: harness-tool results end with the wrap-up text
       let lastContext = 0;
       let hardSeen = false; // once hard has fired, a later soft is ignored
+      let awaitFirstUsage = false; // the next usage event belongs to the request that wrote the first text
 
       const wrapTool = (t: ToolDef): ToolDef => ({
         ...t,
@@ -112,6 +117,10 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
           switch (ev.type) {
             case 'text':
               result.lastText = ev.text;
+              if (result.firstText === undefined) {
+                result.firstText = ev.text;
+                awaitFirstUsage = true;
+              }
               break;
             case 'tool_call': {
               if (ev.builtin && WRITE_BUILTINS.has(ev.builtin)) {
@@ -132,6 +141,10 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
             case 'usage': {
               result.requests += 1;
               lastContext = ev.contextTokens;
+              if (awaitFirstUsage) {
+                awaitFirstUsage = false;
+                result.firstTextContextTokens = ev.contextTokens;
+              }
               const overBefore = guard.overCap;
               const action = guard.observe(ev);
               await log({

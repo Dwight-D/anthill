@@ -10,6 +10,7 @@ import {
   toClaudeName,
 } from '../src/providers/claude/options.ts';
 import { EventMapper } from '../src/providers/claude/events.ts';
+import { captureAnchorAt, parseContinuation, resumeOptions } from '../src/providers/claude/continuation.ts';
 import {
   assertAutoCompactOff,
   assertInit,
@@ -532,4 +533,64 @@ test('harness server and its tools are alwaysLoad (never deferred by tool search
   assert.ok(registered, 'server instance exposes registered tools');
   assert.deepEqual(Object.keys(registered).sort(), ['echo', 'other']);
   for (const t of Object.values(registered)) assert.equal(t._meta?.['anthropic/alwaysLoad'], true);
+});
+
+// --- first assistant anchor (ANT-92) -----------------------------------------------------------
+
+test('EventMapper.firstAssistantUuid is the first assistant message with text and no tool call', () => {
+  const m = new EventMapper(() => false);
+  assert.equal(m.firstAssistantUuid, undefined);
+  // tool-only and text+tool messages do not qualify
+  m.map(assistant('req_1', [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }], usage, { uuid: 'U-tool' }));
+  assert.equal(m.firstAssistantUuid, undefined);
+  m.map(
+    assistant(
+      'req_2',
+      [
+        { type: 'text', text: 'thinking out loud' },
+        { type: 'tool_use', id: 't2', name: 'Bash', input: {} },
+      ],
+      usage,
+      { uuid: 'U-mixed' },
+    ),
+  );
+  assert.equal(m.firstAssistantUuid, undefined);
+  // an empty text block does not qualify
+  m.map(assistant('req_3', [{ type: 'text', text: '' }], usage, { uuid: 'U-empty' }));
+  assert.equal(m.firstAssistantUuid, undefined);
+  m.map(assistant('req_4', [{ type: 'text', text: 'the approach' }], usage, { uuid: 'U-first' }));
+  assert.equal(m.firstAssistantUuid, 'U-first');
+  m.map(assistant('req_5', [{ type: 'text', text: 'more' }], usage, { uuid: 'U-second' }));
+  assert.equal(m.firstAssistantUuid, 'U-first');
+});
+
+test('EventMapper.firstAssistantUuid ignores subagent messages', () => {
+  const m = new EventMapper(() => false);
+  m.map(assistant('req_1', [{ type: 'text', text: 'sub' }], usage, { uuid: 'U-sub', parent_tool_use_id: 'toolu_1' }));
+  assert.equal(m.firstAssistantUuid, undefined);
+});
+
+test('scripted SDK stream: the first assistant uuid becomes a forkable anchor', async () => {
+  const stream = [
+    assistant('req_1', [{ type: 'text', text: 'my approach' }], usage, { uuid: 'U-1' }),
+    assistant('req_2', [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }], usage, { uuid: 'U-2' }),
+  ];
+  const m = new EventMapper(() => false);
+  for (const msg of stream) m.map(msg);
+  const chain = [{ uuid: 'U-0' }, { uuid: 'U-1' }, { uuid: 'U-2' }];
+  const c = await captureAnchorAt(m.sessionId!, '/work', m.firstAssistantUuid!, async (sid, o) => {
+    assert.equal(sid, 'S1');
+    assert.equal(o.dir, '/work');
+    return chain;
+  });
+  assert.ok(c);
+  const anchor = parseContinuation(c);
+  assert.deepEqual(anchor, { sessionId: 'S1', uuid: 'U-1' });
+  assert.deepEqual(resumeOptions(anchor), { resume: 'S1', resumeSessionAt: 'U-1', forkSession: true });
+});
+
+test('captureAnchorAt returns undefined when the session chain does not list the uuid', async () => {
+  const c = await captureAnchorAt('S1', '/work', 'U-missing', async () => [{ uuid: 'U-0' }]);
+  assert.equal(c, undefined);
+  assert.equal(await captureAnchorAt('S1', '/work', 'U-1', async () => []), undefined);
 });
