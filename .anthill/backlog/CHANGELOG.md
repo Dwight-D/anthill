@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-21 ANT-90 — done: Delivered; controller bench run on demo plan: harness $0.47/1.9 min/34k peak vs plain Claude Code $0.76/2.2 min/57k peak; fixed npm spawn on Windows; row appended to BENCHMARKS.md
 - 2026-12-21 ANT-88 — done: Delivered; controller live: wsl.sh doctor reports node v22, claude 2.1.353, apiKeySource none (Claude Max), sync state; a small goal in ~/code/harness-verify88 via wsl.sh run finished done with logs under /mnt/e/Dev/harness-runs
 - 2026-12-21 ANT-94 — done: Delivered; controller live: demo 9/9 with handoff; explicit fresh untasked handoff on small worked ($0.02 child); unprompted bulk-read goal chose no handoff under the push threshold (recorded in DECISIONS D7)
 - 2026-12-21 ANT-93 — done: Delivered; controller live: demo plan 9/9 with no background frame, $0.45 / 1.9 min / 10 requests (logs-demo93)
