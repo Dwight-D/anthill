@@ -12,12 +12,14 @@ Node 24 or later; Claude subscription login (no API key).
 
 ## Usage
 
-    npm run harness -- run <goal-text | plan-file> [--workdir <dir>] [--config <file>] [--cap <tokens>] [--frame-tier small|medium|large] [--log-dir <dir>]
+    npm run harness -- run <goal-text | plan-file> | --goal-file <file> [--workdir <dir>] [--config <file>] [--cap <tokens>] [--frame-tier small|medium|large] [--log-dir <dir>]
     npm run harness -- status [<run-id>] [--workdir <dir>] [--log-dir <dir>] [--json] [--events <n>]
     npm run harness -- metrics [<run-id>] [--workdir <dir>] [--log-dir <dir>] [--json]
     npm run harness -- resume [<run-id>] [--workdir <dir>] [--log-dir <dir>] [--answer <text>]
     npm run harness -- answer <run-id> <text> [--workdir <dir>] [--log-dir <dir>]
     npm run harness -- watch [<run-id>] [--workdir <dir>] [--log-dir <dir>]
+
+`--goal-file <file>` reads a free-text goal from a file and treats it exactly like the same text given as the goal argument; giving both is a usage error (exit 2). On Windows, a multi-line goal passed through `npx` loses everything after the first line and all later flags, so put multi-line goals in a file and use `--goal-file`. `run` refuses (exit 2) a workdir that is the harness's own package directory; pass `--workdir <repo>`. `scripts/wsl.sh` passes `--goal-file` through (a relative path resolves against the caller's directory).
 
 `run` needs a git repository as workdir. Run state lives in `<workdir>/.harness/runs/<run-id>/`, or in `<dir>/<run-id>/` with `--log-dir <dir>` (config key `logDir`). `metrics` prints the frame tree with tokens, tool calls and USD; every finished run writes `metrics.json` and appends a line to `runs.jsonl` in the runs directory. An in-process watchdog (config key `watchdog`) rewrites `<run>/watch.json` on every check and logs `watchdog` events; `watch` follows a run (suits a Claude Code Monitor) and exits with the run's exit code; with `watchdog.hardStop` a budget breach interrupts the run (exit 4, resumable). The config key `notify` (`outbox` file path and/or `command` argv, `timeoutSeconds`) tells a supervisor about each escalation, run end and watchdog alert or stop: one JSON line appended to the outbox and the same JSON on the command's stdin; `answer <run-id> <text>` resumes an escalated run. The config key `judge` (`checkTimeoutSeconds`, `outputTailChars`, `diffStatMaxLines`, `maxChecks`, `autoAccept`) governs step evidence: when a step pops, the harness runs the criterion check commands and writes the diff stat and check results to `<run>/evidence/<frame>/`; with `autoAccept` a step whose checks all pass is accepted without a judge call.
 Exit codes: 0 done, 1 failed, 2 usage/config error, 3 escalated, 4 interrupted, 5 provider

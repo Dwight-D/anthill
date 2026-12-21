@@ -1846,7 +1846,7 @@ anchors of a resumable run live in them).
 Executable: `anthill-harness` (`npm run harness -- …` during development).
 
 ```
-anthill-harness run <goal-text | plan-file> [--workdir <dir>] [--config <file>]
+anthill-harness run <goal-text | plan-file> | --goal-file <file> [--workdir <dir>] [--config <file>]
                     [--cap <tokens>] [--frame-tier small|medium|large] [--log-dir <dir>]
 anthill-harness status [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>] [--json] [--events <n>]
 anthill-harness metrics [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>] [--json]
@@ -1856,7 +1856,11 @@ anthill-harness watch [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir 
 ```
 
 - `run`: the argument is a plan/goal file when it names an existing file,
-  else goal text. `--workdir` defaults to the current directory. Prints the
+  else goal text. `--goal-file <file>` reads free-text goal from a file and
+  treats it exactly as the same text given as the argument; giving both is a
+  usage error (exit 2). `--workdir` defaults to the current directory; `run`
+  refuses (exit 2) a workdir that is the harness's own package directory and
+  suggests `--workdir`. Prints the
   run id and run directory first, then one line per `push`/`pop`/`delegate`
   event (`F-0007 pop done max=84 213`), then the final status.
 - `status`: deterministic, read-only, from the run directory only (no model
