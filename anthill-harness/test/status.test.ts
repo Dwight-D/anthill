@@ -334,13 +334,13 @@ test('renderReport: ## Watchdog lists alerts and the stop line', async () => {
     const md = await renderReport(runDir);
     assert.match(md, /^## Watchdog$/m);
     assert.doesNotMatch(md, /No alerts\./);
-    assert.match(md, new RegExp(`^- \S+ context F-0002 value ${fmt(45000)} threshold ${fmt(40000)}$`, 'm'));
-    assert.match(md, new RegExp(`^- \S+ stall - value 700s threshold 600s$`, 'm'));
+    assert.match(md, new RegExp(String.raw`^- \S+ context F-0002 value ${fmt(45000)} threshold ${fmt(40000)}$`, 'm'));
+    assert.match(md, new RegExp(String.raw`^- \S+ stall - value 700s threshold 600s$`, 'm'));
     assert.match(md, /^- \S+ budget_tokens F-0002 value \S+ threshold \S+$/m);
     assert.match(
       md,
       new RegExp(
-        `Stopped by the watchdog at \S+: budget_tokens value ${fmt(52000)} >= threshold ${fmt(50000)} \(frame F-0002\); the run is interrupted and resumable\.`,
+        String.raw`Stopped by the watchdog at \S+: budget_tokens value ${fmt(52000)} >= threshold ${fmt(50000)} \(frame F-0002\); the run is interrupted and resumable\.`,
       ),
     );
   });

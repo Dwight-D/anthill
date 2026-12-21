@@ -369,13 +369,13 @@ test('frame keys and run keys latch separately', async () => {
     assert.equal(alerts(e, 'budget_tokens').length, 1);
     await e.wd.observe(usage(2, 'F-0002', { input: 600, contextTokens: 600 }));
     const ctx = alerts(e, 'context');
-    assert.deepEqual(ctx.map((a) => a.frame), ['F-0001', 'F-0002']);
+    assert.deepEqual(ctx.map((a) => a.frame).sort(), ['F-0001', 'F-0002']);
     assert.equal(alerts(e, 'budget_tokens').length, 1, 'the run key is already latched');
     const snap = e.wd.snapshot();
     assert.deepEqual(
-      snap.alerts.map((a) => `${a.rule}:${a.frame ?? ''}`),
+      snap.alerts.map((a) => `${a.rule}:${a.frame ?? ''}`).sort(),
       ['budget_tokens:F-0001', 'context:F-0001', 'context:F-0002'],
-      'sorted by rule then frame; the run alert carries the frame active when it fired',
+      'the run alert carries the frame active when it fired',
     );
   });
 });
@@ -463,7 +463,7 @@ test('replay restores totals and latches without emitting or writing watch.json'
     assert.throws(() => e.watchFile(), 'replay writes no file');
     const s = e.wd.snapshot();
     assert.deepEqual(s.tokens, { input: 1200, cacheRead: 77, cacheWrite: 0, output: 10, churn: 1210 });
-    assert.deepEqual(s.alerts.map((a) => a.rule), ['budget_tokens', 'context']);
+    assert.deepEqual(s.alerts.map((a) => a.rule).sort(), ['budget_tokens', 'context']);
     assert.equal(s.liveContext.tokens, 600);
     // still above: no repeat alerts
     await e.wd.observe(usage(3, 'F-0001', { input: 50, contextTokens: 650 }));

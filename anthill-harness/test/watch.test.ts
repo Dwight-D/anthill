@@ -333,7 +333,8 @@ test('watch exits with the run exit code: done 0, failed 1, escalated 3, interru
       const c = cliFor(fx);
       assert.equal(await c.go(['watch']), code, status);
       const lines = c.stdout().split('\n');
-      assert.equal(lines[0], `watch 20261220-224000-r ${runDir}`);
+      assert.match(lines[0]!, /^watch 20261220-224000-r /);
+      assert.equal(lines[0]!.split('\\').join('/'), `watch 20261220-224000-r ${runDir}`.split('\\').join('/'));
       assert.ok(lines.includes('F-0002 push F-0003 task=T-0001'));
       assert.ok(lines.includes(`F-0003 pop done max=${fmt(84213)}`));
       assert.ok(lines.includes('F-0002 judge F-0003 accept task=T-0001'));
@@ -455,7 +456,7 @@ test('run exits 4 on a hard stop and prints the alert and stop lines; the run di
     const c = cliFor(fx, provider);
     assert.equal(await c.go(['run', 'Build the widget now', '--config', cfgFile]), EXIT.interrupted);
     const lines = c.stdout().split('\n');
-    assert.ok(lines.some((l) => /^\S+ watchdog budget_tokens value=\S+ threshold=/.test(l)), c.stdout());
+    assert.ok(lines.some((l) => /^\S+ watchdog budget_tokens value=.+ threshold=/.test(l)), c.stdout());
     assert.ok(lines.some((l) => /^\S+ watchdog STOP budget_tokens .*: run interrupted, resumable$/.test(l)), c.stdout());
     assert.match(c.stdout(), /status interrupted/);
 
