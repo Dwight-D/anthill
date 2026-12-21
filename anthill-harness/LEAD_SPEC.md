@@ -195,3 +195,34 @@ warrants decides the switch from leading (understanding, deciding, judging) to d
 lead's own judgement, coached by tools and instructions, without falling back into doing
 everything itself, as frames given only guidelines have done so far (D4, D11). Settle it after the
 validation of §11 shows how a lead uses the building blocks.
+
+## 13. Planned: descent as a line of questions (user direction, 2026-12-21)
+
+A lead thinks only far enough ahead to make its next decision. Its frame stands for a loose goal,
+and a descent exists to answer the question or solve the problem that unlocks the next step or
+informs the next decision on the level above. The stack reads as a line of reasoning, each level a
+goal and the facts established so far:
+
+    Improve performance > I want to measure > figure out how to measure in the codebase
+
+When a descent returns, the level above integrates the answer as new facts and restates itself;
+the reasoning that led to the descent drops away with the rewind:
+
+    Improve performance > I want to measure > there is no telemetry; we have to build a baseline
+    Improve performance > I want to measure > I can measure with X > I will run X to measure Y
+    Improve performance > I have measured > analyze the benchmarks
+
+The answer shapes the next step: no telemetry turns "how do we measure" into "plan the telemetry",
+whose plan is judged and then built, after which the line is where it would have been had X
+existed, at the same context size. Work moves through experiments and partial deliveries that
+shape the approach as they land, and success is defined early (what "fast enough" means), so each
+level knows when it is done.
+
+Implications for the lead toolset (to be built after the §11 probe):
+
+- Each frame carries a **goal** (a want or a question, in words) and its **facts** (what is now
+  established), rendered as the breadcrumb line from the root down; the lead restates its facts
+  after every return.
+- A handoff states the question and the decision its answer informs; a plan holds the success
+  definition and the next step, not a sequence of milestones.
+- Whether a descent is the lead's own discarded context or a cheaper delegate is open (see §12).
