@@ -612,7 +612,6 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
           await s.events.append({
             type: 'answer',
             frame: f.id,
-            ...(cur.parent ? { parent: cur.parent } : {}),
             way: answer.way ?? cur.descent?.way ?? 'answer',
             facts: answer.facts.length,
             pointers: answer.pointers.length,

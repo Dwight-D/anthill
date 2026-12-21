@@ -120,6 +120,9 @@ export function progressLine(e: HarnessEvent): string | undefined {
       return `${e.frame} pop ${e.outcome} max=${fmt(Number(e.maxContextTokens ?? 0))}`;
     case 'delegate':
       return `${e.frame} delegate ${e.child} ${e.tier} ${e.outcome}`;
+    case 'descent':
+    case 'answer':
+      return watchLine(e);
     case 'watchdog':
     case 'watchdog_stop':
       return watchLine(e);
