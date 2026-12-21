@@ -148,7 +148,14 @@ async function main(): Promise<number> {
     const parent = e.frame ? byId.get(e.frame) : undefined;
     return parent !== undefined && e.tier !== parent.tier;
   });
-  add(6, 'root popped >= 3 steps, delegate on another tier', rootSteps.length >= 3 && crossTier.length >= 1, `root step pops ${rootSteps.length}, cross-tier delegates ${crossTier.length}`);
+  // work below the root's tier: a step pushed on a lower tier, or a delegate on another tier
+  const lowerSteps = rootSteps.filter((e) => byId.get(e.frame!)?.tier !== rootFrame?.tier);
+  add(
+    6,
+    'root popped >= 3 steps, work on another tier (step tier or delegate)',
+    rootSteps.length >= 3 && lowerSteps.length + crossTier.length >= 1,
+    `root step pops ${rootSteps.length}, steps on another tier ${lowerSteps.length}, cross-tier delegates ${crossTier.length}`,
+  );
 
   // 7
   const st = await runCli(['status', runId, '--workdir', workdir], workdir, false);

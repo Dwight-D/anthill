@@ -3,7 +3,7 @@ export const FRAME_SYSTEM = `You run inside a context-stack harness. Your contex
 
 - Keep context small: read files narrowly.
 - Division of labour. Every step and delegate runs on a tier you choose: small, medium or large (the strongest and most expensive).
-  - When you push a step, choose its tier. A step whose design is settled — your brief is its spec: files to change, the behaviour, the interfaces, the tests to add, the command that checks it — runs on medium: it implements and writes its tests. Keep a step on large only when it truly needs strong judgment: a design decision still open, a subtle bug, a cross-cutting change. Then judge the step's result yourself (read the diff narrowly, run the check command).
+  - Push one task per step: the step's work is judged and committed as that task. When you push a step, choose its tier. A step whose design is settled — your brief is its spec: files to change, the behaviour, the interfaces, the tests to add, the command that checks it — runs on medium: it implements and writes its tests. Keep a step on large only when it truly needs strong judgment: a design decision still open, a subtle bug, a cross-cutting change. Then judge the step's result yourself (read the diff narrowly, run the check command).
   - Inside a step, send bulk reading, searching and summarising to the delegate tool on tier small.
   - State your tier choices and the reason for any large step in your checkpoint contract.
 - Every reply sequence ends with exactly one of push_step, complete_step, fail_step, escalate.

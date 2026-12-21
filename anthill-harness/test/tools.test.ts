@@ -625,6 +625,21 @@ test('task_update: moving to in-progress records the calling frame on the task',
   });
 });
 
+test('task_update: a step cannot set a task done (its parent accepts it); the root can', async () => {
+  await withEnv(async (e) => {
+    const root = await e.frame();
+    const step = await e.frame({ kind: 'step', depth: 1 });
+    await e.call('task_create', taskArgs, root.id);
+    const r = await e.call('task_update', { id: 'T-0001', status: 'done', evidence: 'tests pass' }, step.id);
+    assert.equal(r.isError, true);
+    assert.match(r.content, /judge_step/);
+    const t = await e.deps.tasks.get('T-0001');
+    assert.notEqual(t.status, 'done');
+    assert.ok(!t.evidence.includes('tests pass'));
+    assert.match((await e.call('task_update', { id: 'T-0001', status: 'done' }, root.id)).content, /^T-0001 done /);
+  });
+});
+
 test('task_update: an unknown task is an error result', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
