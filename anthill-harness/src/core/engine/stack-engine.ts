@@ -410,7 +410,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
         prefix,
         // With a continuation the parent's conversation holds the ancestors; the head is appended.
         // Without one, the prefix already ends with F's head.
-        append: continuation ? head + suffix : suffix.trimStart(),
+        append: continuation ? head + (suffix === HEAD_TURN_SUFFIX_QUESTIONS ? HEAD_JOIN : '') + suffix : suffix.trimStart(),
         maxTurns: 1,
       });
       let result: RunResult;

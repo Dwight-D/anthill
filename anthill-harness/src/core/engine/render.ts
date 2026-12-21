@@ -168,7 +168,9 @@ export function lineSegment(f: FrameRecord, goal: string): string {
 /** The breadcrumb from the root down to `frameId`: each level's want and newest facts, joined with ` > `. */
 export async function renderLine(frames: FrameStore, frameId: string, goal: string): Promise<string> {
   const segs: string[] = [];
-  for (let f: FrameRecord | undefined = await frames.get(frameId); f; f = f.parent ? await frames.get(f.parent) : undefined) {
+  const seen = new Set<string>();
+  for (let f: FrameRecord | undefined = await frames.get(frameId); f && !seen.has(f.id); f = f.parent ? await frames.get(f.parent) : undefined) {
+    seen.add(f.id);
     segs.unshift(lineSegment(f, goal));
   }
   return segs.join(' > ');

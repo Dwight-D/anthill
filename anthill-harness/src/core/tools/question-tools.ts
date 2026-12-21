@@ -51,6 +51,9 @@ export function stateTool(deps: ToolDeps): ToolDef {
     handler: wrap(deps, 'state', async (a: StateArgs, ctx): Promise<ToolResult> => {
       const frame = await deps.frames.get(ctx.frameId);
       if (frame.kind === 'delegate') return fail('fresh children do not keep a frame');
+      if (!a.want || !a.want.trim()) return fail('want is empty; say what this frame is trying to get or find out');
+      if (!Array.isArray(a.facts) || a.facts.some((f) => !f || !f.trim())) return fail('facts must be non-empty statements');
+      if ((a.open ?? []).some((q) => !q || !q.trim())) return fail('open questions must be non-empty');
       if (a.facts.length > lead.maxFacts) {
         return fail(`too many facts: ${a.facts.length}, max ${lead.maxFacts}; merge older facts into fewer statements and call state again`);
       }
@@ -114,6 +117,8 @@ export function descendTool(deps: ToolDeps): ToolDef {
     },
     endsFrame: true,
     handler: wrap(deps, 'descend', async (a: DescendArgs, ctx): Promise<ToolResult> => {
+      if (!a.question || !a.question.trim()) return fail('question is empty; say what you need answered');
+      if (!a.use || !a.use.trim()) return fail('use is empty; say what the answer will be used for');
       const caller = await deps.frames.get(ctx.frameId);
       if (caller.kind === 'delegate') return fail('fresh children cannot descend');
       if (!caller.state) return fail('state your frame first (state: want, facts, open questions), then descend');
@@ -121,6 +126,9 @@ export function descendTool(deps: ToolDeps): ToolDef {
         return fail(
           `restate your frame first: ${caller.restateDue} answered and you have not restated since. Call state, then descend; a second descent without a restatement is refused`,
         );
+      }
+      if (a.way !== 'look' && caller.depth + 1 > deps.config.limits.maxDepth) {
+        return fail(`maximum depth ${deps.config.limits.maxDepth} reached; answer or fail_step`);
       }
       const d = deps.config.distill;
       const problem =
@@ -239,6 +247,9 @@ export function answerTool(deps: ToolDeps): ToolDef {
     handler: wrap(deps, 'answer', async (a: AnswerArgs, ctx): Promise<ToolResult> => {
       const frame = await deps.frames.get(ctx.frameId);
       if (frame.kind === 'delegate' && !frame.descent) return fail('answer is for frames on a line of questions');
+      if (!Array.isArray(a.facts) || a.facts.length === 0 || a.facts.some((f) => !f || !f.trim())) {
+        return fail('answer needs at least one non-empty fact');
+      }
       if (a.facts.length > lead.maxFacts) {
         return fail(`too many facts: ${a.facts.length}, max ${lead.maxFacts}; merge them into fewer statements and call answer again`);
       }

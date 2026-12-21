@@ -222,7 +222,7 @@ export const LOOK_SYSTEM =
   'You answer one question for a frame above you that will not read the material. Read what you need (read, glob, grep, shell; you change nothing), then call answer: a few facts, as plain statements that matter for what the answer is used for; anything that changes the picture above; pointers to where the detail lives. Stay within the question and say what you could not determine. If trying or making would answer it better, say so in a fact.\n';
 
 /** Appended to a questions frame's head on its head turn. */
-export const HEAD_TURN_SUFFIX_QUESTIONS = '\n\nSay in one or two sentences what this frame wants. Do not plan steps. Do not call tools in this reply.';
+export const HEAD_TURN_SUFFIX_QUESTIONS = 'Say in one or two sentences what this frame wants. Do not plan steps. Do not call tools in this reply.';
 
 /** Sent as `append` for the look nudge run. */
 export const LOOK_NUDGE = 'Call answer now with what you have.';
