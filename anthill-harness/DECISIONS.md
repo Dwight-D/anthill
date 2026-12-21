@@ -178,6 +178,24 @@ waiting for data).
 - **In force: (b).** ANT-85. Live check 2026-12-21: a Slack-post goal escalated with four
   options instead of working around; `harness answer` resumed it to done.
 
+## D11. What a large-tier frame keeps for itself (delegation strategy)
+
+- **Options.** (a) Prompt guidance only (hand settled implementation to medium, bulk reading to
+  small). (b) As (a), plus a harness-side steer when a large-tier frame, within one cycle, writes
+  more than a code budget (write/edit inputs, long shell inputs) or ingests more than a result
+  budget (tool results), telling it to hand the remaining implementation and its build/test loop to
+  a medium step with a spec-grade brief, and bulk reading to a fresh small handoff. (c) Large-tier
+  frames get no file-writing tools, so implementation must be handed off.
+- **Planned: (b)** (ANT-101), thresholds in config so small goals that fit under them are
+  unaffected (D4 still holds for them). (c) is rejected for now: small integration fixes would each
+  cost a handoff.
+- **Evidence.** Spark mission, run 20261221-120628: the opus root's tool inputs were ~154k chars
+  of code (shell heredocs and `write`) against ~26k chars of briefs, notes and plan, and it ingested
+  ~320k chars of build/test output and reads; opus output plus cache writes were $5.63 of $7.21.
+  The prompt already asked for settled implementation on medium; rung 5 showed a prompt-only rule
+  is ignored until the harness enforces it (D4, ANT-97). Analysis:
+  `.anthill/supervisor/scratchpad/2026-12-21-opus-spend-spark.md`.
+
 ## D10. Watchdog placement
 
 - **Options.** (a) An external watcher script per run. (b) In-process: the engine checks rules
