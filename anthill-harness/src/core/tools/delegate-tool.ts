@@ -32,7 +32,7 @@ export function delegateTool(deps: ToolDeps, opts: DelegateToolOptions): ToolDef
   return defineTool({
     name: 'delegate',
     description:
-      'Run a bounded piece of work in a separate small-context subagent and get its distilled result. The brief must be self-contained: the delegate sees only the brief and the listed files.',
+      'Run a bounded piece of work in a separate small-context subagent and get its distilled result. The brief must be self-contained: the delegate sees only the brief and the listed files. Tiers: small for reading, searching and summarising; medium for implementing a specified change and writing its tests; large only for work that needs strong judgment.',
     schema: {
       tier: z.enum(['small', 'medium', 'large']),
       brief: z.string().min(1),
