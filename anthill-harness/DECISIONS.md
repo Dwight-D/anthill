@@ -95,8 +95,13 @@ waiting for data).
   (mid-turn, or as a footer on harness-tool results for providers without steer) to record state
   and hand off separable work or end the cycle, logged as `push_threshold` and counted in
   `metrics`; `descent.steer` false turns it off, and it never fires in eager mode or when the
-  threshold is at or above the soft threshold. Not yet measured: a goal large enough to cross `descent.pushAtFraction`,
-  where tier handoffs should appear (ladder rung 3).
+  threshold is at or above the soft threshold. Measured with the steer (same mission, same base
+  commit, run 20261221-120628): the root got the steer at 135k and handed off twice (a medium step
+  $0.62, a large visual-restyle step $1.48), peak 155k (was 241k), the root's own requests $4.40
+  (was $5.20); total $7.21 / 34.5 min / 90 requests (was $5.75 / 30 min / 66) for more output
+  (4.6k lines and 30 screens per pass, vs 3.4k lines and 13 screens). One sample each: the steer
+  bounds context; it did not lower total cost here, and per output line the runs are close ($1.6
+  vs $1.7 per 1k lines). The steer stays on; tuning `pushAtFraction` needs more samples.
 - **Implications.** Under (b) a frame that does several tasks itself must set each done before
   starting the next; the harness commits a task the moment it is set done (one commit per task).
   The harness serves small and large goals with one flow. The descent
@@ -121,12 +126,13 @@ waiting for data).
   distilled head only. (b) The parent's tail: the child inherits the parent's current cycle
   (warm cache, no re-reading). (c) Chosen per push by size: tail when the parent's cycle since
   its anchor is small, anchor when its exploration is large relative to what it distilled.
-- **In force: (a).** **Open (ANT-95):** decide from data. `harness metrics` shows the re-reads per child
-  (read and search calls on files the parent read in its cycle) and the parent's context at each push; the 2026-12-21 demo had
-  2–4 reads per step, so (b)/(c) would save little there. Revisit after a ladder rung 2–3 run.
-  First data point, rung 5 (2026-12-21): one inherit push, parent at push 228k tokens since its
-  anchor (241k live), the child re-read 1 file the parent had read. Forking from the tail (b)
-  would have handed the child a 241k context to save one read: (a) was clearly right here.
+- **In force: (a), decided 2026-12-21 (ANT-95).** `harness metrics` shows, per child, the parent's
+  context at the push and the child's re-reads (read and search calls on files the parent read in
+  that cycle). Evidence: the demo had 2–4 reads per step; on the Spark mission three inherit pushes
+  came with the parent 133k–228k tokens past its anchor, and the children re-read 0, 1 and 1 files.
+  Forking from the tail (b) would hand each child 130k–240k of the parent's exploration to save
+  about one read; (c) would never pick the tail at these sizes. Revisit only if a run shows
+  re-reads that cost more than the parent's cycle.
 - **Implications.** (b) trades context size in the child for fewer re-reads; anchor-prefix
   cache reads cost 0.1× input, so the saving is mostly the re-reads.
 
