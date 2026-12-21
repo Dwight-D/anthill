@@ -16,19 +16,12 @@ Updated: 2026-12-21 (harness MVP done; maturing it toward the Spark proof)
 
 ## Now (2026-12-21): mature the context-stack harness toward the Spark proof
 
-- Ladder rungs 1-5 passed (2026-12-21); rung 5 = the Spark GUI proof, done on branch `spark-gui`
-  of the clone `~/code/spark-gui` (WSL), $5.75; merging it into the real Spark is the user's call.
-  Findings in DECISIONS.md D4/D6. Next candidates: ANT-97 (enforce the push threshold; the
-  biggest cost lever seen), ANT-96 (goal-file launch), ANT-95 (fork point: first data favours
-  anchor), ANT-89.
-
-- Done: `ANT-74` (MVP), `ANT-86` (metrics), `ANT-87` (watchdogs),
-  `ANT-85` (escape hatch + notify). Next, in order: `ANT-91` (judge on
-  evidence), `ANT-92` (lazy descent, no step head turn), `ANT-93`
-  (charter scaling), `ANT-94` (merge delegate/push), then `ANT-88` (WSL),
-  one ANT-90 benchmark run, and the maturity ladder in
-  `anthill-harness/scenarios/spark-gui.md`. `ANT-95` (fork point) waits
-  for data from a ladder rung 2-3 run.
+- Ladder rungs 1-5 passed (2026-12-21); rung 5 = the Spark GUI proof, merged into `~/code/spark`
+  main (7c2bd1c, not pushed: the user pushes). Harness items ANT-74..ANT-97 are closed; findings in
+  `anthill-harness/DECISIONS.md` (D4 steer, D6 anchor fork). Open questions for later runs, not
+  scheduled (each spends quota): tuning `descent.pushAtFraction`; whether a strong frame should hand
+  bulk reads to small under the threshold (D7). Rung 3 CLI patches (`E:\Dev\harness-runsung3\patches`,
+  ANT-3/4/50) await the user's merge decision.
 - Objective (user, 2026-12-21): cost efficiency with output quality and
   preserved context. Delegation has no value in itself: a strong model
   doing work itself is right when the work needs that reasoning and its
