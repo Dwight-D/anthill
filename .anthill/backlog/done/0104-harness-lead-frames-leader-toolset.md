@@ -1,8 +1,7 @@
 ---
 title: 'Harness lead frames: leader toolset (concept map, inquiry, decisions)'
 value: Opus leads by understanding and deciding instead of reading and writing code itself; the expected route to cutting opus spend without lowering judgement, in any problem space
-status: validation
-stage: deliver
+status: done
 dispatch: proposed
 priority: normal
 reporter: supervisor
@@ -16,6 +15,7 @@ claimed-at: "2026-12-21T15:39:59Z"
 claimed-by: task-loop:ANT-104
 session: 01dcc8f6-790c-4203-aae5-773474a31c7a
 delivered-at: "2026-12-21T15:56:34Z"
+closed-at: "2026-12-21T18:47:36Z"
 ---
 
 ## Description
@@ -130,3 +130,4 @@ From tests.md:
 - 2026-12-21T15:54:59Z stage run-tests by task-loop:ANT-104
 - 2026-12-21T15:56:33Z stage deliver by task-loop:ANT-104
 - 2026-12-21T15:56:34Z deliver by task-loop:ANT-104
+- 2026-12-21T18:47:36Z close --done by worker:0fac7fbb: Planning probe run and reviewed (anthill-harness/analysis/2026-12-21-planning-probe.md): lead plans Spark GUI from inquiries, $1.74 to first handoff, opus $0.55
