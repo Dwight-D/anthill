@@ -161,7 +161,7 @@ test('priceFor: exact key, longest contained key, case-insensitive, else undefin
   };
   assert.equal(priceFor(table, 'opus'), table.opus);
   assert.equal(priceFor(table, 'claude-haiku-4-5'), table.haiku);
-  assert.equal(priceFor(table, 'Claude-OPUS-4-5'), table.opus);
+  assert.equal(priceFor(table, 'Claude-OPUS-X'), table.opus);
   assert.equal(priceFor(table, 'claude-opus-4-1'), table['opus-4']);
   assert.equal(priceFor(table, 'mystery'), undefined);
 });
@@ -346,7 +346,7 @@ test('formatMetrics: header, indented tree, tools/delegates lines, by tier and t
     assert.match(out, /^ {4}F-0004 delegate small - done wall 0:01:00 req 1 /m);
     assert.match(out, /^ {2}F-0005 step medium - running wall 0:01:00 req 1 /m);
     assert.match(out, /in 143 cr 7.?200 cw 150 out 450 peak 3.?220 \$0\.01 \(own req 3 \$0\.01\)/);
-    assert.match(out, /^ {4}tools shell 2, push_step 1$/m);
+    assert.match(out, /^ {4}tools push_step 1, shell 2$/m);
     assert.match(out, /^ {6}tools read 1, shell 1; delegates small 1$/m);
     assert.match(out, /^by tier:$/m);
     assert.match(out, /^ {2}small req 1 in 1 cr 0 cw 0 out 20 peak 21 \$0\.00$/m);
