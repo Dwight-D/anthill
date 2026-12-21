@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -623,4 +623,67 @@ test('prompts: FRAME_SYSTEM states the escape hatch, DELEGATE_SYSTEM the blocked
   assert.ok(DELEGATE_SYSTEM.includes('blocked'));
   assert.ok(DELEGATE_SYSTEM.includes('do not work around it'));
   assert.ok(DELEGATE_SYSTEM.includes('harness bug'));
+});
+
+// ---- step evidence in the pop message (ANT-91)
+
+const evidenceRef = {
+  path: 'evidence/F-0002/evidence.md',
+  diffFiles: 1,
+  checks: 1,
+  passed: 1,
+  timedOut: 0,
+  auto: 'off' as const,
+};
+
+test('renderCycle: pop variant appends the evidence file text after Files', async () => {
+  await withDeps(async (d, dir) => {
+    mkdirSync(join(dir, 'evidence', 'F-0002'), { recursive: true });
+    writeFileSync(join(dir, evidenceRef.path), 'Evidence (gathered by the harness):\nEVIDENCE-BODY-MARK\n');
+    const { parent } = await popFixture(d, { evidence: evidenceRef });
+    const r = section(await renderCycle(d, parent), 'Last step result');
+    assert.ok(r.includes('Evidence (gathered by the harness):\nEVIDENCE-BODY-MARK'), r);
+    assert.ok(r.indexOf('Files: a.ts, b.ts') < r.indexOf('EVIDENCE-BODY-MARK'), 'evidence follows Files');
+    assert.ok(!r.includes('Accepted by the harness'));
+  });
+});
+
+test('renderCycle: pop variant with a missing evidence file says so', async () => {
+  await withDeps(async (d) => {
+    const { parent } = await popFixture(d, { evidence: evidenceRef });
+    const r = section(await renderCycle(d, parent), 'Last step result');
+    assert.ok(r.includes('Evidence: missing (evidence/F-0002/evidence.md)'), r);
+  });
+});
+
+test('renderCycle: pop variant without evidence adds no evidence text', async () => {
+  await withDeps(async (d) => {
+    const { parent } = await popFixture(d);
+    const r = section(await renderCycle(d, parent), 'Last step result');
+    assert.ok(!r.includes('Evidence'), r);
+  });
+});
+
+test('renderCycle: a harness verdict adds the auto-accept line and no Judge-first line', async () => {
+  await withDeps(async (d, dir) => {
+    mkdirSync(join(dir, 'evidence', 'F-0002'), { recursive: true });
+    writeFileSync(join(dir, evidenceRef.path), 'EVIDENCE-BODY-MARK\n');
+    const { parent } = await popFixture(d, {
+      evidence: { ...evidenceRef, auto: 'accepted' },
+      verdict: { kind: 'accept', reason: 'auto-accept (harness): all 1 checks passed', by: 'harness' },
+    });
+    const out = await renderCycle(d, parent);
+    const r = section(out, 'Last step result');
+    assert.ok(r.includes('Accepted by the harness (auto-accept): all 1 checks passed'), r);
+    assert.ok(r.includes('No judge_step needed.'), r);
+    assert.ok(!out.includes('Judge F-0002 first'), out);
+  });
+});
+
+test('renderCycle: a model verdict adds no auto-accept line', async () => {
+  await withDeps(async (d) => {
+    const { parent } = await popFixture(d, { verdict: { kind: 'accept', reason: 'fine' } });
+    const r = section(await renderCycle(d, parent), 'Last step result');
+    assert.ok(!r.includes('Accepted by the harness'), r);
+  });
 });

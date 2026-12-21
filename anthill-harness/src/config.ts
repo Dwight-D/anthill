@@ -69,6 +69,18 @@ export const HarnessConfigSchema = z
         timeoutSeconds: z.number().positive(),
       })
       .strict(),
+    /** Step evidence and auto-accept (HARNESS_SPEC §5.10). */
+    judge: z
+      .object({
+        autoAccept: z.boolean(),
+        checkTimeoutSeconds: z.number().positive(),
+        outputTailChars: posInt,
+        diffStatMaxLines: posInt,
+        maxChecks: posInt,
+        shell: z.array(z.string().min(1)).min(1).nullable(),
+        guardPatterns: z.array(z.string().min(1)),
+      })
+      .strict(),
     claude: z.object({ cliPath: z.string().nullable() }).strict(),
   })
   .strict()
@@ -132,6 +144,25 @@ export const DEFAULT_CONFIG: HarnessConfig = {
     tickSeconds: 15,
   },
   notify: { outbox: null, command: null, timeoutSeconds: 10 },
+  judge: {
+    autoAccept: false,
+    checkTimeoutSeconds: 300,
+    outputTailChars: 1500,
+    diffStatMaxLines: 30,
+    maxChecks: 8,
+    shell: null,
+    guardPatterns: [
+      '**/test/**',
+      '**/tests/**',
+      '**/__tests__/**',
+      '**/*.test.*',
+      '**/*.spec.*',
+      '**/*_test.*',
+      '**/test_*.py',
+      '**/package.json',
+      '**/Makefile',
+    ],
+  },
   claude: { cliPath: null },
 };
 

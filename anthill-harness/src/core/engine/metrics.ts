@@ -70,6 +70,18 @@ export interface MetricsReport {
   tasks: Record<TaskStatus, number>;
   /** Frame counts by kind. */
   frameKinds: Record<FrameKind, number>;
+  /** Step evidence and judging (HARNESS_SPEC §5.10), derived from events. */
+  judging: {
+    autoAccept: boolean;
+    steps: number;
+    checks: number;
+    passed: number;
+    timedOut: number;
+    checkSeconds: number;
+    autoAccepted: number;
+    autoRefused: number;
+    modelVerdicts: number;
+  };
 }
 
 const zeroTokens = (): TokenCounts => ({ input: 0, cacheRead: 0, cacheWrite: 0, output: 0 });
@@ -276,6 +288,19 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
   const frameKinds: Record<FrameKind, number> = { background: 0, root: 0, step: 0, delegate: 0 };
   for (const f of frames) frameKinds[f.kind] += 1;
   const goalText = (await readTextIfExists(`${runDir}/goal.md`)) ?? '';
+  const evidenceEvents = events.filter((e) => e.type === 'evidence');
+  const judging: MetricsReport['judging'] = {
+    autoAccept: config.judge.autoAccept,
+    steps: evidenceEvents.length,
+    checks: evidenceEvents.reduce((a, e) => a + n(e.checks), 0),
+    passed: evidenceEvents.reduce((a, e) => a + n(e.passed), 0),
+    timedOut: evidenceEvents.reduce((a, e) => a + n(e.timedOut), 0),
+    checkSeconds:
+      Math.round(events.filter((e) => e.type === 'check').reduce((a, e) => a + n(e.ms), 0)) / 1000,
+    autoAccepted: events.filter((e) => e.type === 'auto_accept').length,
+    autoRefused: events.filter((e) => e.type === 'auto_accept_refused').length,
+    modelVerdicts: events.filter((e) => e.type === 'judge' && !e.by).length,
+  };
 
   return {
     run: {
@@ -295,6 +320,7 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
     capViolations: events.filter((e) => e.type === 'cap_exceeded').length,
     tasks: taskCounts,
     frameKinds,
+    judging,
   };
 }
 
@@ -337,6 +363,11 @@ export function formatMetrics(r: MetricsReport): string {
   out.push('by tier:');
   for (const t of TIERS) out.push(`  ${t} ${tok(r.byTier[t])}`);
   out.push(`total: ${tok(r.total)}`);
+  const j = r.judging;
+  out.push(
+    `judging: autoAccept ${j.autoAccept ? 'on' : 'off'}; evidence for ${j.steps} steps; checks ${j.checks} (${j.passed} passed, ${j.timedOut} timed out, ${j.checkSeconds} s); ` +
+      `auto-accepted ${j.autoAccepted}, refused ${j.autoRefused}; model verdicts ${j.modelVerdicts}`,
+  );
   if (r.unpriced.length > 0) out.push(`unpriced models: ${r.unpriced.join(', ')}`);
   return out.join('\n') + '\n';
 }
@@ -367,6 +398,7 @@ export function summaryLine(r: MetricsReport, extra: { commit?: string | null } 
     delegates,
     tasksDone: r.tasks.done,
     capViolations: r.capViolations,
+    judging: r.judging,
     harnessCommit: extra.commit ?? null,
   };
 }

@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { budgetLimits } from './budget.ts';
 import type { DoneReason } from '../provider.ts';
 import type { Charter, FrameRecord, FrameStore } from '../store/frame-store.ts';
@@ -178,13 +180,23 @@ async function lastStepResult(d: RenderDeps, f: FrameRecord): Promise<string> {
       const c = await d.frames.get(p.child);
       const summary = (await d.frames.summary(c.id)) ?? '';
       const brief = briefFirstLine(await d.frames.head(c.id));
+      let evidence = '';
+      if (c.evidence) {
+        const text = await readFile(join(d.runDir, c.evidence.path), 'utf8').catch(() => undefined);
+        evidence = '\n' + (text?.trimEnd() ?? `Evidence: missing (${c.evidence.path})`);
+      }
+      if (c.verdict?.by === 'harness') {
+        const why = c.verdict.reason.replace(/^auto-accept \(harness\): /, '');
+        evidence += `\nAccepted by the harness (auto-accept): ${why}. No judge_step needed.`;
+      }
       return (
         `Step ${c.id} (task ${c.task ?? 'none'}) outcome: ${c.outcome ?? 'failed'}; max context ${c.maxContextTokens}.\n` +
         `You pushed it to: ${brief}\n` +
         `Criteria you set:\n${c.contract?.criteria ?? 'none'}\n` +
         `Its report:\n${summary}\n` +
         `Its assessment:\n${c.assessment ?? 'none (stopped by the harness)'}\n` +
-        `Files: ${c.files && c.files.length > 0 ? c.files.join(', ') : 'none'}`
+        `Files: ${c.files && c.files.length > 0 ? c.files.join(', ') : 'none'}` +
+        evidence
       );
     }
     case 'nudge':

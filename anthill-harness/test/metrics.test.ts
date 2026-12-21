@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { DEFAULT_CONFIG, type HarnessConfig } from '../src/config.ts';
 import type { Clock } from '../src/core/clock.ts';
 import type { Tier } from '../src/core/provider.ts';
-import { buildMetrics, formatMetrics, priceFor, usdOf, type MetricsReport } from '../src/core/engine/metrics.ts';
+import { buildMetrics, formatMetrics, priceFor, summaryLine, usdOf, type MetricsReport } from '../src/core/engine/metrics.ts';
 import { createEventLog } from '../src/core/store/event-log.ts';
 import { createFrameStore, type FrameRecord } from '../src/core/store/frame-store.ts';
 import { createRunStore } from '../src/core/store/run-store.ts';
@@ -126,10 +126,12 @@ async function buildRun(
 async function withMetrics(
   fn: (r: MetricsReport, dir: string) => Promise<void> | void,
   o: Parameters<typeof buildRun>[1] = {},
+  extra?: (dir: string) => Promise<void>,
 ): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'harness-metrics-'));
   try {
     await buildRun(dir, o);
+    if (extra) await extra(dir);
     await fn(await buildMetrics(dir), dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -362,4 +364,80 @@ test('the report is JSON-serialisable and round-trips unchanged', async () => {
   await withMetrics((r) => {
     assert.deepEqual(JSON.parse(JSON.stringify(r)), r);
   });
+});
+
+// ------------------------------------------------------------------ judging (ANT-91)
+
+async function addJudgingEvents(dir: string): Promise<void> {
+  const clock = movableClock();
+  clock.set(at('10:08:00'));
+  const events = createEventLog(dir, clock);
+  const evt = (e: Record<string, unknown> & { type: string }) => events.append(e);
+  await evt({ type: 'check', frame: 'F-0003', child: 'F-0003', n: 1, exit: 0, timedOut: false, ms: 1500 });
+  await evt({ type: 'check', frame: 'F-0003', child: 'F-0003', n: 2, exit: null, timedOut: true, ms: 500 });
+  await evt({ type: 'evidence', frame: 'F-0003', child: 'F-0003', path: 'evidence/F-0003/evidence.md', diffFiles: 2, checks: 2, passed: 1, timedOut: 1, ms: 2100, auto: 'refused' });
+  await evt({ type: 'auto_accept_refused', frame: 'F-0002', child: 'F-0003', reason: 'check 2 timed out' });
+  await evt({ type: 'judge', frame: 'F-0002', child: 'F-0003', verdict: 'accept' });
+  await evt({ type: 'check', frame: 'F-0005', child: 'F-0005', n: 1, exit: 0, timedOut: false, ms: 250 });
+  await evt({ type: 'evidence', frame: 'F-0005', child: 'F-0005', path: 'evidence/F-0005/evidence.md', diffFiles: 1, checks: 1, passed: 1, timedOut: 0, ms: 300, auto: 'accepted' });
+  await evt({ type: 'auto_accept', frame: 'F-0002', child: 'F-0005', task: 'T-0001', checks: 1 });
+  await evt({ type: 'judge', frame: 'F-0002', child: 'F-0005', verdict: 'accept', by: 'harness' });
+  await evt({ type: 'judge', frame: 'F-0002', child: 'F-0003', verdict: 'rework' });
+}
+
+test('judging: counts derived from check, evidence, auto_accept and judge events', async () => {
+  await withMetrics(
+    async (r) => {
+      assert.deepEqual(
+        { ...r.judging, checkSeconds: Math.round(r.judging.checkSeconds * 1000) / 1000 },
+        {
+          autoAccept: false,
+          steps: 2,
+          checks: 3,
+          passed: 2,
+          timedOut: 1,
+          checkSeconds: 2.25,
+          autoAccepted: 1,
+          autoRefused: 1,
+          modelVerdicts: 2,
+        },
+      );
+    },
+    {},
+    addJudgingEvents,
+  );
+});
+
+test('judging: a run without evidence events reports zeros and the config switch', async () => {
+  await withMetrics((r) => {
+    assert.deepEqual(r.judging, {
+      autoAccept: false,
+      steps: 0,
+      checks: 0,
+      passed: 0,
+      timedOut: 0,
+      checkSeconds: 0,
+      autoAccepted: 0,
+      autoRefused: 0,
+      modelVerdicts: 0,
+    });
+  });
+});
+
+test('judging: autoAccept follows the run config snapshot', async () => {
+  const config = { ...DEFAULT_CONFIG, judge: { ...DEFAULT_CONFIG.judge, autoAccept: true } };
+  await withMetrics((r) => assert.equal(r.judging.autoAccept, true), { config });
+});
+
+test('summaryLine and the text report carry judging', async () => {
+  await withMetrics(
+    (r) => {
+      const line = summaryLine(r);
+      assert.equal(typeof line.judging, 'object');
+      assert.ok(line.judging !== null);
+      assert.match(formatMetrics(r), /^judging: /m);
+    },
+    {},
+    addJudgingEvents,
+  );
 });

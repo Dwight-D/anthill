@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { renderCharter } from '../engine/render.ts';
 import type { Tier, ToolDef, ToolResult } from '../provider.ts';
-import type { Charter, FrameRecord, Verdict } from '../store/frame-store.ts';
+import type { Charter, Criterion, FrameRecord, Verdict } from '../store/frame-store.ts';
 import { estimateTokens } from '../tokens.ts';
 import { defineTool, fail, firstLine, limitsOf, ok, resolveRef, wrap, type ToolDeps } from './deps.ts';
 
@@ -13,6 +13,26 @@ function overCap(label: string, text: string, max: number): string | undefined {
   return tokens > max ? `${label} too long: ${tokens} tokens, max ${max}` : undefined;
 }
 
+const criterionSchema = z
+  .object({
+    text: z.string().min(1),
+    check: z.string().min(1).optional(),
+    paths: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
+
+/** The criteria list as the one text the step head and the pop message show. */
+export function renderCriteria(items: Criterion[]): string {
+  return items
+    .map((i) => {
+      const out = [`- ${i.text}`];
+      if (i.check) out.push(`  check: \`${i.check}\``);
+      if (i.paths && i.paths.length > 0) out.push(`  depends on: ${i.paths.join(', ')}`);
+      return out.join('\n');
+    })
+    .join('\n');
+}
+
 function gate(frame: FrameRecord): ToolResult | undefined {
   return frame.awaitingVerdict ? fail(`judge step ${frame.awaitingVerdict} first (judge_step)`) : undefined;
 }
@@ -22,10 +42,11 @@ export function pushStepTool(deps: ToolDeps): ToolDef {
     name: 'push_step',
     description:
       'Push a child step. Your current work is discarded from context; you resume at your head with the step result. ' +
-      'Give a self-contained brief, the criteria you will judge it by, the child\'s first moves (next), and what you do after it returns (then).',
+      'Give a self-contained brief, the criteria you will judge it by, the child\'s first moves (next), and what you do after it returns (then). ' +
+      'criteria may be a list; give a criterion a check command when a command can verify it — the harness runs it when the step returns and shows you the result.',
     schema: {
       brief: z.string().min(1),
-      criteria: z.string().min(1),
+      criteria: z.union([z.string().min(1), z.array(criterionSchema).min(1)]),
       next: z.string().min(1),
       then: z.string().min(1),
       task: z.string().optional(),
@@ -37,7 +58,7 @@ export function pushStepTool(deps: ToolDeps): ToolDef {
       deps,
       'push_step',
       async (
-        a: { brief: string; criteria: string; next: string; then: string; task?: string; refs?: string[]; tier?: Tier },
+        a: { brief: string; criteria: string | Criterion[]; next: string; then: string; task?: string; refs?: string[]; tier?: Tier },
         ctx,
       ) => {
         const frame = await deps.frames.get(ctx.frameId);
@@ -45,9 +66,15 @@ export function pushStepTool(deps: ToolDeps): ToolDef {
         const g = gate(frame);
         if (g) return g;
         const d = deps.config.distill;
+        const items = typeof a.criteria === 'string' ? undefined : a.criteria;
+        const criteriaText = typeof a.criteria === 'string' ? a.criteria : renderCriteria(a.criteria);
+        const checkCount = items ? items.filter((i) => i.check).length : 0;
+        if (checkCount > deps.config.judge.maxChecks) {
+          return fail(`too many checks: ${checkCount}, max ${deps.config.judge.maxChecks}`);
+        }
         const problem =
           overCap('brief', a.brief, d.briefMaxTokens) ??
-          overCap('criteria', a.criteria, d.briefMaxTokens) ??
+          overCap('criteria', criteriaText, d.briefMaxTokens) ??
           overCap('next', a.next, BREADCRUMB_MAX_TOKENS) ??
           overCap('then', a.then, BREADCRUMB_MAX_TOKENS);
         if (problem) return fail(problem);
@@ -70,7 +97,8 @@ export function pushStepTool(deps: ToolDeps): ToolDef {
           kind: 'push',
           brief: a.brief,
           task: a.task,
-          criteria: a.criteria,
+          criteria: criteriaText,
+          ...(items ? { items } : {}),
           next: a.next,
           then: a.then,
           refs,
@@ -214,33 +242,45 @@ export function judgeStepTool(deps: ToolDeps): ToolDef {
       const problem = overCap('reason', a.reason, deps.config.distill.summaryMaxTokens);
       if (problem) return fail(problem);
       const child = await deps.frames.get(a.child);
-      await deps.frames.update(child.id, { verdict: { kind: a.verdict, reason: a.reason } });
-      await deps.frames.update(caller.id, { awaitingVerdict: undefined });
-      let content = 'recorded';
-      if (child.task) {
-        const line = firstLine(a.reason);
-        const patch =
-          a.verdict === 'accept'
-            ? child.outcome === 'done'
-              ? { status: 'done' as const }
-              : { appendLog: `accepted ${child.outcome ?? 'unknown'}: ${line}` }
-            : a.verdict === 'rework'
-              ? { status: 'in-progress' as const, appendLog: `rework: ${line}` }
-              : { status: 'blocked' as const, appendLog: `rejected: ${line}` };
-        const t = await deps.tasks.update(child.task, patch, ctx.frameId);
-        if ('status' in patch) {
-          await deps.events.append({ type: 'task', frame: ctx.frameId, id: t.id, status: t.status, by: ctx.frameId });
-        }
-        content = `${t.id} ${t.status}`;
-      }
-      await deps.events.append({
-        type: 'judge',
-        frame: ctx.frameId,
-        child: child.id,
-        task: child.task,
-        verdict: a.verdict,
-      });
-      return ok(content);
+      return ok(await applyVerdict(deps, { caller: caller.id, child, verdict: a.verdict, reason: a.reason }));
     }),
   });
+}
+
+/** Record a verdict on a step: the child's verdict, the parent's gate, the task patch and the
+ *  events. Shared by `judge_step` and the harness auto-accept. Returns the tool result text. */
+export async function applyVerdict(
+  st: Pick<ToolDeps, 'frames' | 'tasks' | 'events'>,
+  o: { caller: string; child: FrameRecord; verdict: Verdict; reason: string; by?: 'harness' },
+): Promise<string> {
+  const { child } = o;
+  const actor = o.by ?? o.caller;
+  await st.frames.update(child.id, { verdict: { kind: o.verdict, reason: o.reason, ...(o.by ? { by: o.by } : {}) } });
+  await st.frames.update(o.caller, { awaitingVerdict: undefined });
+  let content = 'recorded';
+  if (child.task) {
+    const line = firstLine(o.reason);
+    const patch =
+      o.verdict === 'accept'
+        ? child.outcome === 'done'
+          ? { status: 'done' as const }
+          : { appendLog: `accepted ${child.outcome ?? 'unknown'}: ${line}` }
+        : o.verdict === 'rework'
+          ? { status: 'in-progress' as const, appendLog: `rework: ${line}` }
+          : { status: 'blocked' as const, appendLog: `rejected: ${line}` };
+    const t = await st.tasks.update(child.task, patch, actor);
+    if ('status' in patch) {
+      await st.events.append({ type: 'task', frame: o.caller, id: t.id, status: t.status, by: actor });
+    }
+    content = `${t.id} ${t.status}`;
+  }
+  await st.events.append({
+    type: 'judge',
+    frame: o.caller,
+    child: child.id,
+    task: child.task,
+    verdict: o.verdict,
+    ...(o.by ? { by: o.by } : {}),
+  });
+  return content;
 }
