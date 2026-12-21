@@ -19,6 +19,9 @@ func statusCmd(text string, isErr bool) tea.Cmd {
 	return func() tea.Msg { return statusMsg{text: text, isErr: isErr} }
 }
 
+// overlayHint lists the overlay's keys in the header and in the box.
+const overlayHint = "[enter] submit  [esc] cancel  [ctrl+j] newline"
+
 // Overlay box geometry.
 const (
 	overlayMaxW      = 64
@@ -29,8 +32,8 @@ const (
 
 // textOverlay is the free-text entry overlay behind every Input action. It is
 // held as a nil-able pointer on the root model and owns every key event while
-// open: esc cancels, ctrl+s submits (the textarea itself eats enter for
-// newlines and ctrl+d for delete-forward, so neither can be the submit key).
+// open: enter submits (ctrl+s too), esc cancels, ctrl+j or alt+enter inserts a
+// newline. Pasted text keeps its newlines and never submits.
 // On submit with text the overlay closes with text set; the root then runs
 // the action. Empty submissions are rejected in the status line and the
 // overlay stays open.
@@ -50,6 +53,7 @@ func newTextOverlay(act Action, index int, rowID string, w, h int) *textOverlay 
 	ta.Placeholder = "type " + act.Label + " text"
 	ta.ShowLineNumbers = false
 	ta.Prompt = ""
+	ta.KeyMap.InsertNewline.SetKeys("ctrl+j", "alt+enter")
 	ta.Focus()
 	o := &textOverlay{title: act.Label + " " + rowID, act: act, index: index, ta: ta}
 	o.resize(w, h)
@@ -59,14 +63,14 @@ func newTextOverlay(act Action, index int, rowID string, w, h int) *textOverlay 
 // update handles one message for the open overlay. It returns the command to
 // run and whether the overlay should stay open.
 func (o *textOverlay) update(msg tea.Msg) (tea.Cmd, bool) {
-	key, isKey := msg.(tea.KeyMsg)
+	k, isKey := msg.(tea.KeyMsg)
 	if !isKey {
 		return o.delegate(msg), true
 	}
-	switch key.String() {
+	switch k.String() {
 	case "esc":
 		return nil, false
-	case "ctrl+s":
+	case "enter", "ctrl+s":
 		text := strings.TrimSpace(o.ta.Value())
 		if text == "" {
 			return statusCmd(o.act.Label+" text required", true), true
@@ -119,7 +123,7 @@ func (o *textOverlay) resize(w, h int) {
 // view renders the bordered overlay box: title, textarea, hint line.
 func (o *textOverlay) view(st styleSet) string {
 	titleS := lipgloss.NewStyle().Bold(true).Foreground(st.active)
-	hint := st.dim.Render(truncateCells("[ctrl+s] submit  [esc] cancel", o.innerW()))
+	hint := st.dim.Render(truncateCells(overlayHint, o.innerW()))
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(st.active).

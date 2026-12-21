@@ -88,11 +88,20 @@ func (e *EscalationsMode) Detail(i int) string {
 // on its mnemonic [p].
 func (e *EscalationsMode) Actions() []Action {
 	return []Action{
-		{Key: "a", Label: "answer", Input: true, DoInput: e.answer},
+		{Key: "a", Label: "answer", Input: true, Check: e.answerable, DoInput: e.answer},
 		{Key: "p", Label: "apply", Do: e.apply},
 		{Key: "x", Label: "close", Confirm: true, Do: e.close},
 		{Key: "X", Label: "remove", Confirm: true, Do: e.remove},
 	}
+}
+
+// answerable keeps the answer overlay to open records; the domain transition
+// re-checks the status on submit.
+func (e *EscalationsMode) answerable(i int) error {
+	if r := e.recs[i]; r.Status != "open" {
+		return fmt.Errorf("%s is %s, not open", r.ID, r.Status)
+	}
+	return nil
 }
 
 func (e *EscalationsMode) answer(i int, text string) (string, error) {

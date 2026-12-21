@@ -392,6 +392,7 @@ the canonical key.
 ```
 anthill backlog show <id>                       full record + body
 anthill backlog list [filters] [--sort …] [--limit n] [--fields a,b,c]
+anthill backlog search <keywords...>            keyword search, best match first
 anthill backlog next [--workstream ws]          highest-ranked ready item
 ```
 
@@ -405,6 +406,12 @@ which the default listing skips).
 
 Sort keys: `rank` (default: fast-tracked → priority → workstream sweep-order
 → oldest first), `priority`, `age`, `updated`, `id`; `--reverse`.
+
+`search` returns the live items that contain every keyword (case-insensitive
+substring) in `title`, `value` or the `## Description` section (the whole body
+when it has no such section). Items rank by the best field a keyword matches
+in, title → value → description; ties go by id. No match exits 0 (`[]` under
+`--json`).
 
 Examples the design must satisfy:
 ```

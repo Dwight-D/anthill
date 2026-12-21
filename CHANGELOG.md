@@ -7,6 +7,10 @@ Earlier history: `anthill-cli/CHANGELOG.md` (CLI through 0.8.0),
 
 ## Unreleased
 
+- `anthill backlog search <keywords...>` lists the live items containing every keyword, ranked title, value, description, then by id; `--json` prints the same results.
+- TUI text overlay (escalation answer, Now reject): `enter` submits (`ctrl+s` still does) and `ctrl+j` or `alt+enter` inserts a newline. `a` in Escalations mode opens the overlay only on an open record.
+- TUI detail pane: lines with hyphens no longer overrun the pane width when wrapped.
+
 ## 0.16.1 — 2026-12-21
 
 - The CLI strips a leading UTF-8 BOM from every user-input file it reads (`--plan-file`, `--acceptance-file`, `--description-file`, `--evidence-file`), so BOM-prefixed acceptance files keep all lines (ANT-71).

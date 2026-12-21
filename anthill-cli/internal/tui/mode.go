@@ -56,6 +56,9 @@ type Action struct {
 	// Input marks a free-text action: the root opens a text-entry overlay
 	// and passes the submitted text to DoInput instead of calling Do.
 	Input bool
+	// Check, when set on an Input action, reports why row i cannot take the
+	// action; the root then shows the error instead of opening the overlay.
+	Check func(i int) error
 	// Do performs the action on row i via the domain layer and returns a
 	// short status-line message. The root reloads the mode afterwards,
 	// preserving the selection position where sensible.

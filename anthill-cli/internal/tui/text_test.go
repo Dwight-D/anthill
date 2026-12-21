@@ -48,6 +48,40 @@ func TestWrapCellsHardBreaksLongTokens(t *testing.T) {
 	}
 }
 
+func TestWrapCellsHyphensStayInWidth(t *testing.T) {
+	for _, tc := range []struct {
+		in string
+		w  int
+	}{
+		{"-" + strings.Repeat("x", 30) + "word", 3},
+		{"wordwordhttps://x.y/z-q?a=b        -", 10},
+		{"indented---more", 4},
+	} {
+		got := wrapCells(tc.in, tc.w)
+		if maxLineWidth(got) > tc.w {
+			t.Errorf("wrapCells(%q, %d) overflows:\n%s", tc.in, tc.w, got)
+		}
+		strip := strings.NewReplacer(" ", "", "\n", "")
+		if strip.Replace(got) != strip.Replace(tc.in) {
+			t.Errorf("wrapCells(%q, %d) lost text:\n%s", tc.in, tc.w, got)
+		}
+	}
+}
+
+func TestWrapCellsWidthChange(t *testing.T) {
+	const s = "alpha beta gamma delta"
+	for w, want := range map[int]string{
+		40: "alpha beta gamma delta",
+		16: "alpha beta gamma\ndelta",
+		11: "alpha beta\ngamma delta",
+		5:  "alpha\nbeta\ngamma\ndelta",
+	} {
+		if got := wrapCells(s, w); got != want {
+			t.Errorf("wrapCells at %d = %q, want %q", w, got, want)
+		}
+	}
+}
+
 func TestWrapCellsWideRunes(t *testing.T) {
 	// CJK runes are two cells each; ten of them need 20 cells, so at width 8
 	// every line holds at most four runes.
@@ -113,5 +147,31 @@ func TestDetailWrapsAndRewrapsOnResize(t *testing.T) {
 	}
 	if m.viewport.YOffset != 3 {
 		t.Errorf("YOffset = %d after resize, want 3", m.viewport.YOffset)
+	}
+}
+
+// TestDetailPaneRenderNarrow renders the content pane of a narrow terminal,
+// then a wider one: every line fits the pane and every word is on screen.
+func TestDetailPaneRenderNarrow(t *testing.T) {
+	mode := &stubMode{name: "A", rows: []string{"r1"},
+		detail: "one two three four five six " + strings.Repeat("z", 40) + " last-word-here"}
+	m := press(NewWithModes([]Mode{mode}), reloadMsg{})
+	for _, width := range []int{30, 60} {
+		m = press(m, tea.WindowSizeMsg{Width: width, Height: 30})
+		pane := m.renderDetailPane()
+		if got, want := maxLineWidth(pane), m.detailInnerW()+2; got != want {
+			t.Errorf("width %d: pane is %d cells wide, want %d:\n%s", width, got, want, pane)
+		}
+		if got := maxLineWidth(m.View()); got > width {
+			t.Errorf("width %d: view is %d cells wide", width, got)
+		}
+		for _, word := range []string{"one", "three", "six", "here"} {
+			if !strings.Contains(pane, word) {
+				t.Errorf("width %d: %q not visible:\n%s", width, word, pane)
+			}
+		}
+		if got := strings.Count(pane, "z"); got != 40 {
+			t.Errorf("width %d: %d of 40 long-word cells visible", width, got)
+		}
 	}
 }
