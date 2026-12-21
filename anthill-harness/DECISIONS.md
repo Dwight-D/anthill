@@ -25,7 +25,7 @@ waiting for data).
 - **Options.** (a) Every frame runs on the frame model (opus). (b) A frame delegates bulk work
   to cheaper subagents on its own initiative. (c) The parent picks the tier (small / medium /
   large) when it pushes a step.
-- **In force: (c)**, `push_step.tier`, default `models.frame`. Settled-design steps run on
+- **In force: (c)**, `handoff.tier`, default `models.frame`. Settled-design steps run on
   medium; large is reserved for open design, subtle bugs, cross-cutting work. Commit 5778c0c.
 - **Evidence.** 2026-12-21 demo: under (b) step frames read their brief as a spec and did
   everything themselves on opus (run 2, killed). Under (c) all five steps ran on sonnet, demo
@@ -106,14 +106,15 @@ waiting for data).
 - **Implications.** (b) trades context size in the child for fewer re-reads; anchor-prefix
   cache reads cost 0.1× input, so the saving is mostly the re-reads.
 
-## D7. Delegate versus step
+## D7. Delegate versus step (one `handoff` tool)
 
 - **Options.** (a) Two tools: `push_step` (on-stack, task, judged, committed) and `delegate`
   (off-stack fresh subagent returning a summary). (b) One primitive with context `fresh |
   inherit` and an optional task: with a task it is judged and committed; without, it returns a
   summary.
-- **In force: (a).** **Planned (ANT-94): (b)**, keeping the cheap untasked path (bulk reading and
-  searching on small) since under lazy descent (D4) it is how a strong frame stays lean.
+- **In force: (b)** (ANT-94): tool `handoff` with `context inherit | fresh` and an optional `task`;
+  with a task the child is judged and committed, without it returns a summary only. The fresh
+  untasked handoff on small is how a strong frame stays lean under D4.
 - **Evidence.** `delegate` was never used in four demo runs once tiers existed on push.
 
 ## D8. How the run is aligned to the goal (charter)

@@ -24,8 +24,8 @@ coding goal to done with an agent whose context is a **hierarchical stack**:
   last step's distilled result, and references to files. Task details,
   artefacts and logs live in plain files with deterministic status.
 - The top agent supervises: it picks the approach, tracks progress, and steers
-  cheaper subagents (other model tiers, small contexts) through a `delegate`
-  tool that returns only a distilled result.
+  cheaper subagents (other model tiers, small contexts) through the `handoff`
+  tool: a fresh subagent returns only a distilled result.
 - Every frame has a hard context cap (default 300 000 tokens). The harness
   measures context per model request and enforces the cap.
 - The goal is pinned as a **goal definition** (intent, success criteria,
@@ -70,8 +70,8 @@ targets and never walk into it).
   persistent state (§7). A run is resumable.
 - **Frame** — one bounded agent context with one purpose. Kinds:
   `background` (gathers and distils background for the goal), `root` (the
-  supervisor; owns the goal), `step` (one step pushed by a parent frame),
-  `delegate` (a subagent called through the `delegate` tool). A frame has a
+  supervisor; owns the goal), `step` (one step handed off by a parent frame with `handoff` context `inherit`),
+  `delegate` (a fresh subagent called through `handoff` context `fresh`). A frame has a
   head, an anchor, a status, a model tier, a budget, and on exit a summary.
 - **Head** — the frozen text that defines a frame: for the root, goal, goal
   definition and distilled background; for a step, the parent's brief,
@@ -100,9 +100,9 @@ targets and never walk into it).
 - **Stack** — the chain of non-terminal frames from the bottom-most active
   frame up to the root (or the background frame before the root exists),
   stored in `run.json`.
-- **Step** — a unit of work a frame hands to a child frame with `push_step`.
+- **Step** — a unit of work a frame hands to a child frame with `handoff` (context `inherit`).
   A step is usually linked to one task.
-- **Push** — creating a child step frame under the current frame. The parent
+- **Push** — creating a child step frame under the current frame (the `inherit` handoff). The parent
   becomes `waiting`; the child runs.
 - **Pop** — the end of a frame: its summary is recorded, it leaves the stack,
   and its parent runs a new cycle from its anchor with the pop result in the
@@ -165,7 +165,7 @@ targets and never walk into it).
             │          │                     │
             │          └── core/engine/render.ts, budget.ts
             ├── core/store/* (run, frame, task, note, escalation, event-log)
-            └── core/tools/* (ToolDef implementations: frame, task, note, plan, delegate)
+            └── core/tools/* (ToolDef implementations: frame, handoff, task, note, plan, fresh runner)
 ```
 
 Dependency rules (enforced by `test/isolation.test.ts`):
@@ -209,7 +209,7 @@ anthill-harness/
         budget.ts               BudgetGuard
         spill.ts                outputGuard(): spill oversized tool output to a file
         render.ts               renderRootHead, renderStepHead, renderBackgroundHead,
-                                renderDelegateHead, renderPrefix, renderCycle, renderAutoSummary
+                                renderFreshHead, renderFreshResult, renderPrefix, renderCycle, renderAutoSummary
         plan-charter.ts         parsePlan(), planCharter(), planBackground(): the charter from a plan file (§5.2a)
         prompts.ts              FRAME_SYSTEM, DELEGATE_SYSTEM, HEAD_TURN_SUFFIX, WRAP_UP texts
         frame-runner.ts         runs one provider call for one frame; events → log + budget
@@ -220,11 +220,12 @@ anthill-harness/
         notify.ts               createNotifier(), watchNotice(), resumeCommand(), runHook(): supervisor channel (§8.2)
         watch-follow.ts         followRun(), watchLine(): the read-only follower behind `watch` (§11)
       tools/
-        frame-tools.ts          push_step, complete_step, fail_step, escalate
+        frame-tools.ts          complete_step, fail_step, escalate, judge_step
         task-tools.ts           task_create, task_update, task_list, task_show
         note-tools.ts           note
         plan-tools.ts           plan_write
-        delegate-tool.ts        delegate
+        handoff-tool.ts         handoff
+        fresh-runner.ts         createFreshRunner(): the fresh child's provider loop
         report-tool.ts          report (delegate frames only)
         toolsets.ts             frameToolset(), delegateToolset()
     providers/
@@ -598,7 +599,7 @@ export type Verdict = 'accept' | 'rework' | 'reject';
   contract?: StepContract;
   /** Current breadcrumb, rendered in the next cycle message's "Next" section. */
   next?: string;
-  /** Set on a parent at a step child's pop; cleared by judge_step. While set, push_step
+  /** Set on a parent at a step child's pop; cleared by judge_step. While set, handoff
    *  and complete_step return an error (verdict gate, §5.4 B). */
   awaitingVerdict?: string;           // child frame id
   /** Set on a step frame by its parent's judge_step, or by the harness's auto-accept (`by: 'harness'`). */
@@ -725,7 +726,7 @@ export interface StackEngine {
   readonly runDir: string | undefined;   // set by start, or given in the deps for resume
 }
 /** createStackEngine({config, workdir, provider, clock?, git?, runsDir?, runDir?, retryDelayMs?,
- *  delegateTool?, renderReport?, onEvent?}); one engine drives one run. */
+ *  freshRunner?, renderReport?, onEvent?}); one engine drives one run. */
 
 // core/engine/watchdog.ts (provider-neutral; §8.1)
 export type WatchRule = 'context' | 'token_rate' | 'stall' | 'retries' | 'budget_usd' | 'budget_tokens';
@@ -825,7 +826,7 @@ Runs when §5.2a does not apply.
    (README, docs, conventions). When no observable criteria can be derived,
    `escalate` with a proposed definition as `context` and alternatives as
    `options`; otherwise proceed without asking.
-2. Execute it as a frame (§5.4). It may push steps and delegate.
+2. Execute it as a frame (§5.4). It may hand off steps (inherit) and fresh children.
 3. On pop with outcome `done` or `partial`: write its summary to
    `background.md`, `renderCharter(charter)` to `charter.md` (event
    `charter`), and `next` to `run.json.rootNext`; `phase: main`, `charterSource: survey`; continue at
@@ -903,16 +904,18 @@ Cycles 2 and later fork from the anchor as in B.
 
 A successful `end_frame` resets `consecutiveOverflows` and `nudges` to 0.
 
-Verdict gate. While F.awaitingVerdict is set, `push_step` and
+Verdict gate. While F.awaitingVerdict is set, `handoff` (except a fresh handoff
+without a task, a cheap read before judging) and
 `complete_step` return `isError` "judge step <child> first (judge_step)";
 `fail_step` and `escalate` are allowed. The gate survives overflow retries,
-nudges and resume (it is stored in `frame.json`). Every popped step frame is
-judged, whatever its outcome; delegate results are not (they return inside
+nudges and resume (it is stored in `frame.json`). Every popped step frame that has a task is
+judged, whatever its outcome (the gate is set only for tasked children); an
+untasked step or fresh child needs no judgement (a fresh child returns inside
 the calling cycle, §5.7).
 
-After every cycle, whatever its result, the engine runs the commit step
+`judge_step` (`accept`) that sets a task `done` commits it at once (§5.9). After every cycle, whatever its result, the engine runs the commit step
 (§5.9) for any task that reached `done` during the cycle through
-`judge_step` (`accept`) or `task_update` (no agent is running while it
+`task_update` (no agent is running while it
 commits). Work a root or background frame does itself under lazy descent
 lands the same way: it sets the task done with evidence through `task_update`
 and the cycle-end commit step commits it.
@@ -924,9 +927,9 @@ and the cycle-end commit step commits it.
    maxContextTokens, requests, cycles}`.
 2. Remove F from the stack. If the stack is empty, F was the background or
    root frame: continue at §5.2 step 3 or §5.3 step 2.
-3. When F is a step frame, the harness gathers its evidence (§5.10) and may auto-accept it.
+3. When F is a step frame with a task, the harness gathers its evidence (§5.10) and may auto-accept it.
 4. Parent P: status `running`; P.pending = `{kind:'pop', child: F.id}`;
-   when F is a step frame without a verdict, P.awaitingVerdict = F.id. Continue at §5.4 B
+   when F is a tasked step frame without a verdict, P.awaitingVerdict = F.id. Continue at §5.4 B
    with P. P's next cycle starts from P's anchor.
 
 **What the parent retains after a pop.** Exactly: the conversation up to P's
@@ -957,23 +960,29 @@ provider lacks `nativeContinuation`.
   `[user: renderPrefix(F), assistant: approach(F)]` as `prefix`.
 Children created after a re-anchor fork from the new anchor.
 
-### 5.7 Delegate frames
+### 5.7 Fresh handoffs
 
-Run synchronously inside the `delegate` tool handler (§6.3):
-1. Create frame C: kind `delegate`, parent = calling frame, depth parent+1,
-   tier = args.tier, head = `renderDelegateHead(brief, files)`.
-2. One run: no continuation, `prefix: []`, `append` = head, system =
-   `DELEGATE_SYSTEM`, tools = `delegateToolset()`, `maxTurns:
-   limits.maxTurnsPerDelegate`, budget = delegate limits (§8).
+`handoff` with context `fresh` runs one child frame synchronously inside the tool handler (§6.2).
+The child is kind `delegate`, never enters `run.json.stack`, and cannot hand off.
+1. Checks as §6.2 (gate unless untasked; refs; task; frame limit). Create frame C: kind `delegate`,
+   parent = calling frame, depth parent+1, tier = args.tier (default `models.frame`),
+   `task` and `contract` when given, head = `renderFreshHead({brief, refs, next?, criteria?, task?})`.
+   Event `frame_start` (with `task`). A task becomes `in-progress` with `frame` = C, and the harness
+   snapshots the work tree as C's baseline.
+2. The injected fresh runner (`createFreshRunner`) makes one run: no continuation, `prefix: []`,
+   `append` = head, system = `DELEGATE_SYSTEM`, tools = `delegateToolset()`, `maxTurns:
+   limits.maxTurnsPerDelegate`, budget = delegate limits (§8, `budget.delegateCap`).
 3. `end_frame` with a `report` intent → outcome and summary from the report.
    `end_turn` without `report` → one nudge run from `result.continuation`
    (append "Call report now with what you have."), then outcome `failed`
    with auto-summary. `interrupted` (hard) → `overflow` + auto-summary.
    `max_turns` → `exhausted` + auto-summary. `error` → `failed`.
-4. Pop C (record only; delegate frames never enter `run.json.stack`). The
-   tool returns `renderDelegateResult(C, summary)` to the caller (`summary` is the delegate's
-   reported or auto-generated summary).
-Delegate frames cannot delegate or push.
+4. Record C's outcome (status, files, requests, endedAt, summary), event `delegate` (with `task`).
+   A tasked child also gets the task log of §5.4 (completed by C; awaiting verdict), then its
+   evidence (§5.10; skipped on interrupt), and the caller's gate is set unless the harness
+   auto-accepted. The tool returns `renderFreshResult` to the caller, and the caller's cycle continues
+   (`endFrame: false`). A child without a task: summary only, no evidence, no gate, no commit.
+Fresh children cannot hand off.
 
 ### 5.8 Lifecycle in one picture
 
@@ -985,7 +994,7 @@ intake → [background frame: head turn → cycles (push/pop children) → compl
        → [root frame: head turn → cycle 1 (no tasks: push planning step)
             → step frame (plan): head turn → cycle: task_create×N, plan_write, complete → pop
           → cycle 2 (plan + tasks rendered): judge_step(plan step) → push step for T-0001
-            → step frame: head turn → cycles (edits, delegate, maybe push sub-steps) → complete(assessment) → pop
+            → step frame: head turn → cycles (edits, fresh handoffs, maybe sub-steps) → complete(assessment) → pop
           → cycle 3: judge_step(accept → T-0001 done; commit at cycle end) → push next step
           … → complete_step(done, assessment against the charter)] → report.md
 ```
@@ -1030,15 +1039,14 @@ Agents never commit, push or switch branches (system prompt, §6.4).
 ### 5.10 Step evidence and auto-accept
 
 The parent judges a popped step on evidence the harness gathers, next to the child's own report.
-`push_step` criteria may each carry a check command (a test, a build, a grep); the pusher writes
+`handoff` criteria may each carry a check command (a test, a build, a grep); the pusher writes
 it, and a step frame has no tool that edits its own contract.
 
-**Baseline.** At push the harness snapshots the work tree (`git.snapshot`, excluding `.harness`,
+**Baseline.** At a tasked handoff the harness snapshots the work tree (`git.snapshot`, excluding `.harness`,
 the runs directory and the notify outbox) and stores `child.baseline = {tree, at}`. A snapshot
 failure logs `error {where: 'evidence'}`; the run continues without a baseline.
 
-**Evidence at pop** (`finishPop`, idempotent, rerun on resume). For a step frame with a parent and
-no `evidence` record:
+**Evidence at pop** (`finishPop`, idempotent, rerun on resume). Only a tasked child has evidence: a step frame with a task and a parent, or a tasked fresh child (gathered right after its run). For such a frame with no `evidence` record:
 1. Diff: snapshot again and `git.diffTrees(baseline, now)`: stat lines and changed files. A missing
    baseline, a Git without `snapshot`/`diffTrees`, or a git error gives `unavailable (<reason>)`.
 2. Checks: each `contract.items[i].check`, in order, sequentially, in the workdir, for every
@@ -1088,7 +1096,7 @@ weakened checks; decision D3 in `DECISIONS.md` records the switch and how to com
 
 ### 6.1 Built-ins
 
-Frames and delegates get the six coding built-ins (`read`, `write`, `edit`,
+Frames and fresh children get the six coding built-ins (`read`, `write`, `edit`,
 `shell`, `glob`, `grep`). The Claude provider maps them to `Read`, `Write`,
 `Edit`, `Bash`, `Glob`, `Grep` and exposes no other built-in (R§5, R§8b).
 
@@ -1100,18 +1108,17 @@ semantics differ.
 
 | Tool | Args | Ends frame | Effect |
 |---|---|---|---|
-| `push_step` | `brief: string` (≤ `distill.briefMaxTokens`), `criteria: string | {text, check?, paths?}[]` (the list rendered ≤ `briefMaxTokens`; how you will judge the step's outcome; `check` is a command the harness runs at the pop, `paths` the files it depends on; at most `judge.maxChecks` checks), `next: string` (≤ `BREADCRUMB_MAX_TOKENS`; the child's first moves), `then: string` (≤ `BREADCRUMB_MAX_TOKENS`; what you do after it returns: push a further step, or complete), `task?: string`, `refs?: string[]` (paths of notes, tasks, reports the child should read), `tier?: 'small' \| 'medium' \| 'large'` (the child's model tier; default `config.models.frame`) | yes | Records intent `push`. Errors: verdict gate (§5.4 B); more checks than `judge.maxChecks`; depth would exceed `limits.maxDepth`; task unknown or `done`; a text over its cap; a ref that does not exist; caller is a delegate. A ref is an absolute path, a path relative to the run directory, or a path relative to the workdir (first that exists); the child's head lists it as an absolute path. |
+| `handoff` | `context: 'inherit' \| 'fresh'`, `brief: string` (≤ `distill.briefMaxTokens`), `tier?: 'small' \| 'medium' \| 'large'` (the child's model tier; default `config.models.frame`), `task?: string`, `criteria?: string \| {text, check?, paths?}[]` (the list rendered ≤ `briefMaxTokens`; how you will judge the child's outcome; `check` is a command the harness runs when a tasked child returns, `paths` the files it depends on; at most `judge.maxChecks` checks; required for inherit and for a tasked handoff), `next?: string` (≤ `BREADCRUMB_MAX_TOKENS`; the child's first moves; required for inherit), `then?: string` (≤ `BREADCRUMB_MAX_TOKENS`; what you do after an inherit child returns; required for inherit, ignored by fresh), `refs?: string[]` (paths of notes, tasks, reports the child should read) | yes (inherit); no (fresh) | `inherit`: records intent `push`; the child is an on-stack step. `fresh`: runs an off-stack subagent (§5.7) and returns `renderFreshResult` (§6.3); the caller's cycle continues. With a `task` the child is judged (`judge_step`, evidence §5.10) and committed as that task on accept; without a task it returns a summary only (no evidence, no gate, no commit). Errors: verdict gate (§5.4 B; not for a fresh handoff without a task); inherit without criteria, next and then; tasked without criteria; more checks than `judge.maxChecks`; inherit depth would exceed `limits.maxDepth` or the anchor is at the soft threshold; task unknown or `done`; a text over its cap; a ref that does not exist; frame limit reached (fresh); fresh without a runner; caller is a fresh child. A ref is an absolute path, a path relative to the run directory, or a path relative to the workdir (first that exists); the child's head lists it as an absolute path. A fresh child's cap is `budget.delegateCap`. |
 | `complete_step` | `outcome: 'done'\|'partial'\|'blocked'`, `summary: string` (≤ `summaryMaxTokens`; background frame: ≤ `backgroundMaxTokens`), `files?: string[]`, `assessment?: string` (≤ `summaryMaxTokens`; each success criterion met / not met, with evidence), `charter?: {intent: string, criteria: string[], values: string[], baseline?: string, scope?: string}` (rendered ≤ `planMaxTokens`), `next?: string` (≤ `BREADCRUMB_MAX_TOKENS`) | yes | Records intent `complete`. Errors: verdict gate; root or step frame without `assessment`; background frame without `charter` (with at least one criterion) or without `next`; `charter` or `next` from a non-background frame. Root frame: only `outcome: 'done'` accepted (others error: "use fail_step"). |
 | `fail_step` | `reason: string` (≤ `summaryMaxTokens`) | yes | Records intent `fail`. |
 | `escalate` | `question: string`, `context: string`, `options?: string[]` | yes | Creates `E-NNNN`, records intent `escalate`. Used for a decision only the user can make, and when the frame is blocked by the harness or its environment (§6.4). |
-| `judge_step` | `child: string`, `verdict: 'accept'\|'rework'\|'reject'`, `reason: string` (≤ `summaryMaxTokens`; judged against the criteria you set) | no | Only for the caller's `awaitingVerdict` child (else error). Sets child.verdict (the auto-accept sets it with `by: 'harness'`, §5.10), clears awaitingVerdict. Linked task: `accept` + child outcome `done` → status `done` (committed at cycle end, §5.9); `accept` + other outcome → status unchanged, Log += "accepted <outcome>: <reason first line>"; `rework` → `in-progress`, Log += "rework: <reason first line>"; `reject` → `blocked`, Log += "rejected: <reason first line>". Event `judge`. Returns the task's new one-line status (or "recorded" when no task). |
+| `judge_step` | `child: string`, `verdict: 'accept'\|'rework'\|'reject'`, `reason: string` (≤ `summaryMaxTokens`; judged against the criteria you set) | no | Only for the caller's `awaitingVerdict` child (else error). Sets child.verdict (the auto-accept sets it with `by: 'harness'`, §5.10), clears awaitingVerdict. Linked task: `accept` + child outcome `done` → status `done` (committed at once, §5.9); `accept` + other outcome → status unchanged, Log += "accepted <outcome>: <reason first line>"; `rework` → `in-progress`, Log += "rework: <reason first line>"; `reject` → `blocked`, Log += "rejected: <reason first line>". Event `judge`. Returns the task's new one-line status (or "recorded" when no task). |
 | `task_create` | `title`, `summary`, `description`, `acceptance`, `priority?`, `order?`, `parent?` | no | Creates `T-NNNN`; returns id and path. |
 | `task_update` | `id`, `status?`, `title?`, `summary?`, `priority?`, `order?`, `acceptance?`, `evidence?` (appended), `log?` (appended) | no | Updates; returns the new one-line status. Error: a step frame sets `status: done` (a step's task becomes done when its parent accepts it with `judge_step`; the root may set done directly). |
 | `task_list` | `status?: TaskStatus[]`, `parent?` | no | Table `id | status | priority | order | title`, ≤ 100 rows, then "+N more". |
 | `task_show` | `id` | no | The task file text (passed through `outputGuard`). |
 | `note` | `title`, `body` | no | Upserts `notes/<slug>.md`; returns path. |
 | `plan_write` | `text` (≤ `distill.planMaxTokens`) | no | Overwrites `plan.md` (the distilled plan: approach, order, risks, task ids). Event `plan_write`. |
-| `delegate` | `tier: 'small'\|'medium'\|'large'`, `brief: string`, `files?: string[]`, `maxContextTokens?: number` (clamped to `budget.delegateCap`) | no | Runs a delegate frame (§5.7); returns its distilled result. |
 
 Every handler records `{frame, tool, ok}` in the event log; frame-ending
 handlers write the intent through `FrameStore.setIntent` and return
@@ -1119,10 +1126,10 @@ handlers write the intent through `FrameStore.setIntent` and return
 `core/tools/frame-tools.ts`.
 
 Claude aliases (safety net, R§8b): `TodoWrite → mcp__harness__task_create`,
-`Agent → mcp__harness__delegate`. A stray call reaches our handler and fails
+`Agent → mcp__harness__handoff`. A stray call reaches our handler and fails
 schema validation with an error naming the right tool.
 
-### 6.3 Delegate toolset
+### 6.3 Fresh child toolset
 
 Built-ins plus:
 
@@ -1132,18 +1139,19 @@ Built-ins plus:
 | `note` | as above | no | |
 | `task_show` | as above | no | Read-only task access. |
 
-`renderDelegateResult(C, summary)` (the only text the caller receives):
+`renderFreshResult(frames, runDir, C, summary)` (the only text the caller receives):
 
 ```
-delegate <C.id> (<tier>) outcome: <outcome>; max context <maxContextTokens>
+handoff <C.id> fresh (<tier>) task <T-id|none> outcome: <outcome>; max context <maxContextTokens>
 <summary>
 files: <comma-separated files, or "none">
 transcript events: events.jsonl frame=<C.id>
+[Criteria you set:\n<criteria>\n<evidence block, §5.10>\n<"Accepted by the harness (auto-accept): <reason>. No judge_step needed." | "Judge it now: judge_step child=<C.id>.">]   (tasked child only)
 ```
 
 ### 6.4 System prompts (`core/engine/prompts.ts`)
 
-The frame system prompt is one string for all non-delegate frames of a run,
+The frame system prompt is one string for all non-fresh-child frames of a run,
 chosen by `descent.mode`: `frameSystem(config.descent)` returns
 `FRAME_SYSTEM_EAGER` (eager) or `frameSystemLazy(pushAtFraction)` (lazy;
 `FRAME_SYSTEM` is the lazy text at the default fraction). It contains no
@@ -1153,65 +1161,64 @@ instead of the checkpoint and division-of-labour bullets of the eager text:
   delegation has no value in itself, a strong model doing work itself is right
   when the work needs that reasoning and its context stays small;
 - survey the goal, then do the work yourself; each cycle message shows the
-  frame's context use; push a step only when the remaining work would take
+  frame's context use; hand off only when the remaining work would take
   the context past about `pushAtFraction` of the cap (default 45%), is
   separable enough to hand off with a self-contained brief, or suits a cheaper
   tier without meaningful quality loss; otherwise keep working; a goal that
-  fits one frame finishes with no pushes;
+  fits one frame finishes with no handoffs;
 - the tier guidance (settled-design steps on medium, large for open design,
-  subtle bugs, cross-cutting work; bulk reading to `delegate` on small);
+  subtle bugs, cross-cutting work; a fresh handoff without a task on small for bulk reading, searching and summarising, which keeps the frame's own context lean (the model gets the summary, not the files); a tasked handoff is one task, judged and committed as that task; untasked children need no judgement);
 - work done in the frame itself lands as task commits (one task at a time; set it
   done with evidence before starting the next; the harness commits it at that moment).
 
 The eager `FRAME_SYSTEM_EAGER` states:
 - You run inside a context-stack harness. Your context is a stack: the goal,
   its definition and background at the top, then the brief of each step down to yours.
-  When you push a step, your current work is discarded from context; when the
-  step pops you resume from your frame's head with a status message. Record
-  anything you need later in tasks, notes or the plan before pushing.
-- Keep context small: delegate bounded reading or implementation to a
-  cheaper tier with a self-contained brief; read files narrowly.
-- Every reply sequence ends with exactly one of `push_step`, `complete_step`,
-  `fail_step`, `escalate`.
+  When you hand off with context inherit, your current work is discarded from context; when the
+  child returns you resume from your frame's head with a status message. Record
+  anything you need later in tasks, notes or the plan before such a handoff.
+- Keep context small: read files narrowly. Keep your own context lean: send bulk reading, searching and summarising to a fresh handoff without a task on tier small; you get its summary, not the files. Hand off one task per step (context inherit, with the task).
+- Every reply sequence ends with exactly one of `handoff` (context inherit), `complete_step`,
+  `fail_step`, `escalate`; a fresh handoff returns into the cycle.
 - Summaries are distillations: outcome, decisions, what changed (paths),
   what remains. No narrative.
 - Briefs are self-contained: the child sees your head, not your current work.
 - Never commit, push, or change git branches; the harness commits each
   completed task itself.
 - Escalate when the goal cannot proceed without a user decision, or when you are blocked. Blocked means the harness lacks a capability you need, a harness bug, or a technical restriction (environment, tooling) stops you; then stop all work and escalate and do not work around it. A feature missing from the target project is not a blocker: you may change the target within your mission.
-- Each frame is a checkpoint. When your work narrows to a subgoal, push it
+- Each frame is a checkpoint. When your work narrows to a subgoal, hand it off
   with a self-contained brief, the criteria you will judge it by (a list;
   attach a check command to each criterion a command can verify: a test, a
   build, a grep), the child's first moves (`next`), and what you will do after it returns
   (`then`). Reference the notes, tasks and reports it needs with `refs`.
 - When a step returns, judge it against the criteria you set and the harness
   evidence in the step result (diff stat, check results); the step's report is
-  its own claim (`judge_step`) before you push or complete. A step the harness
+  its own claim (`judge_step`) before you complete or hand off again. An untasked child needs no judgement. A step the harness
   auto-accepted needs no `judge_step`. Accept only what meets them; send back
   (`rework`) what is close; reject what is wrong. Then fold the result into
-  tasks and the plan, and follow your breadcrumb: push the next step, or
+  tasks and the plan, and follow your breadcrumb: hand off the next step, or
   complete.
 - Complete with an assessment: each criterion of your head (the root: each
   criterion of the goal definition, compared with its baseline) met or not,
   with evidence.
 
 `DELEGATE_SYSTEM`: you are a subagent with a small context; do exactly the
-brief; write long outputs to files; finish with `report`. A delegate has no `escalate`
+brief; write long outputs to files; finish with `report`; when the brief lists success criteria and a task, its caller judges the work against them, so it reports evidence for each. A fresh child has no `escalate`
 tool: when it is blocked (the harness lacks a capability it needs, a harness bug, or a technical
 restriction such as environment or tooling) it stops and reports outcome `blocked` naming the
 blocker, and does not work around it; its caller escalates.
 
 `HEAD_TURN_SUFFIX` (eager) and `HEAD_TURN_SUFFIX_LAZY` (lazy; its Tiers
-label is replaced by Delegation: work it yourself or push steps, on which tier
+label is replaced by Delegation: work it yourself or hand off (inherit or fresh, with or without a task), on which tier
 and why), chosen by `headTurnSuffix(config.descent)`. Eager text: "State your checkpoint contract for this frame in at
 most 8 lines, under three labels. Approach: how you will proceed. Success
 check: how you will tell the work succeeded, against the criteria above.
-After: what you do once it is done or fails (push a further step, or
+After: what you do once it is done or fails (hand off a further step, or
 complete and return). Do not call tools in this reply."
 
 `WRAP_UP` (soft threshold steer, §8): "Context budget: <ctx> of <cap> tokens
 used. Stop starting new work. Record results (task_update, note), then end
-this frame now: complete_step (outcome partial if unfinished) or push_step."
+this frame now: complete_step (outcome partial if unfinished) or handoff (context inherit)."
 
 ---
 
@@ -1305,7 +1312,7 @@ One JSON object per line, `{ts, type, frame?, ...}`. Types and fields:
 | type | fields |
 |---|---|
 | `run_start` | `input`, `workdir`, `provider` |
-| `frame_start` | `kind`, `parent`, `depth`, `tier`, `cap` (the frame's context cap), `task` |
+| `frame_start` | `kind`, `parent`, `depth`, `tier`, `cap` (the frame's context cap), `task` (steps and tasked fresh children) |
 | `head_turn` | `anchorVersion`, `contextTokens` |
 | `anchor` | `anchorVersion`, `contextTokens`, `at` (`first_assistant`), `native` (whether a continuation was captured); a step frame without a head turn, at the end of its first cycle |
 | `cycle_start` | `cycle`, `pending` |
@@ -1326,7 +1333,7 @@ One JSON object per line, `{ts, type, frame?, ...}`. Types and fields:
 | `auto_accept_refused` | `child`, `reason` (only with `judge.autoAccept` on) |
 | `charter` | `source` (`plan` or `survey`), `criteria` (count), `chars` |
 | `pop` | `outcome`, `maxContextTokens`, `requests`, `cycles` |
-| `delegate` | `child`, `tier`, `outcome` |
+| `delegate` | `child`, `tier`, `outcome`, `task?` (a fresh child returned) |
 | `watchdog` | `rule`, `scope` (`frame` or `run`), `value`, `threshold` (one per rule and frame until the value drops below the threshold; `frame` is the active frame for a run-scoped rule) |
 | `watchdog_clear` | `rule`, `scope`, `value`, `threshold`, `reason` (`below` or `ended`) |
 | `watchdog_stop` | `rule`, `value`, `threshold` (a budget breach with `hardStop` interrupted the run) |
@@ -1462,13 +1469,13 @@ never enter it.
 ## Last step result
 <one of:
   "None (first cycle)."
-  "Step <C.id> (task <T-id|none>) outcome: <outcome>; max context <tokens>.\nYou pushed it to: <first line of C's brief>\nCriteria you set:\n<C.contract.criteria>\nIts report:\n<summary>\nIts assessment:\n<C.assessment | none (stopped by the harness)>\nFiles: <files|none>[\n<evidence block, §5.10>][\nAccepted by the harness (auto-accept): <reason>. No judge_step needed.]"
-  "Your last cycle ended without push_step, complete_step, fail_step or escalate. End this cycle with one of them."
+  "Step <C.id> (task <T-id|none>) outcome: <outcome>; max context <tokens>.\nYou pushed it to: <first line of C's brief>\nCriteria you set:\n<C.contract.criteria>\nIts report:\n<summary>\nIts assessment:\n<C.assessment | none (stopped by the harness)>\nFiles: <files|none>[\n<evidence block, §5.10>][\nAccepted by the harness (auto-accept): <reason>. No judge_step needed.][\nUntasked handoff: no judge_step needed.]"
+  "Your last cycle ended without handoff (context inherit), complete_step, fail_step or escalate. End this cycle with one of them."
   "User answer to <E-id> (<question first line>):\n<answer>"
   "The run was resumed after an interruption. Check task status before continuing."
-  "Your last cycle hit the context limit and was stopped. Auto-summary:\n<auto-summary>\nDo less per cycle: delegate reading, push smaller steps.">
+  "Your last cycle hit the context limit and was stopped. Auto-summary:\n<auto-summary>\nDo less per cycle: hand off reading (fresh, small), hand off smaller steps.">
 ## Awaiting your judgement      (only while F.awaitingVerdict is set and pending is not pop)
-Step <C.id> returned and is not judged. Call judge_step before push_step or complete_step.
+Step <C.id> returned and is not judged. Call judge_step before complete_step or a further handoff.
 ## Plan
 <plan.md, or "No plan yet.">
 ## Tasks
@@ -1486,7 +1493,7 @@ Push threshold: <floor(cap × descent.pushAtFraction)> tokens (<f>% of the cap).
 ## Next
 <"Your breadcrumb: " + F.next, when set>
 <"Judge <C.id> first (judge_step).", while F.awaitingVerdict is set>
-End this cycle with push_step, complete_step, fail_step or escalate.
+End this cycle with handoff (context inherit), complete_step, fail_step or escalate.
 ```
 For the root's first cycle with no tasks, "Next" adds: "No tasks exist. Push
 a planning step that creates tasks (task_create) and writes the plan
@@ -1513,7 +1520,7 @@ Limits per frame, from config:
 - Frames (background, root, step): `cap = budget.cap` (default 300 000),
   `soft = floor(cap × budget.softRatio)` (default 0.75 → 225 000),
   `hard = floor(cap × budget.hardRatio)` (default 0.90 → 270 000).
-- Delegates: `cap = min(args.maxContextTokens ?? budget.delegateCap, budget.delegateCap)`
+- Fresh children: `cap = budget.delegateCap`
   (default 100 000), same ratios.
 - Config validation: `cap − hard ≥ budget.maxToolResultTokens + 8 000`
   (headroom for one maximal tool result plus one output), else config error.
@@ -1539,7 +1546,7 @@ return 'none'
   text.
 - `hard` → `run.interrupt()`; the run ends `interrupted`; the engine treats
   it as `overflow` (§5.4 B).
-- A frame whose anchor `contextTokens ≥ soft` cannot push: `push_step` errors
+- A frame whose anchor `contextTokens ≥ soft` cannot push: an `inherit` handoff errors
   "frame anchor too large; complete_step or fail_step" (prevents children that
   start above the threshold).
 
@@ -1564,7 +1571,7 @@ Acceptance metric: `maxContextTokens` per frame is logged on every `pop` and
 ### 8.1 Watchdog (`core/engine/watchdog.ts`)
 
 The watchdog runs inside the engine process and is provider-neutral. Every event the engine,
-the frame runner, the harness tools and the delegate runner append passes through the engine's
+the frame runner, the harness tools and the fresh runner append passes through the engine's
 event-log wrapper, which hands it to `watchdog.observe`. The watchdog's own events go straight to
 the log and never re-enter `observe`. Its state derives from events only (frame caps from
 `frame_start.cap`, usage, cycles, step results), so `replay` rebuilds it on resume.
@@ -1595,7 +1602,7 @@ A `null` threshold disables a rule. A rule fires when value >= threshold.
   tokens}`, `lastStepResult`, `sinceStepResultSeconds`, `alerts` (the latched alerts), `stop`,
   `thresholds`.
 - **Hard stop.** With `watchdog.hardStop` true, a newly raised `budget_usd` or `budget_tokens`
-  alert interrupts the run like a user interruption: the active runner is interrupted (a delegate
+  alert interrupts the run like a user interruption: the active runner is interrupted (a fresh child
   in flight through its abort signal), the active frame becomes `pending: resumed`, the run
   `interrupted` (exit 4), then a `watchdog_stop` event is appended and `report.md` written.
 - **Resume.** `resume` replays the log: totals and latches are restored and no event is emitted.
@@ -1669,7 +1676,7 @@ the run's `endFrame` flag. Tool names seen by the model are
   allowedTools: [...claudeBuiltins, 'mcp__harness__*'],
   strictMcpConfig: true,
   skills: [],
-  toolAliases: { TodoWrite: 'mcp__harness__task_create', Agent: 'mcp__harness__delegate' },
+  toolAliases: { TodoWrite: 'mcp__harness__task_create', Agent: 'mcp__harness__handoff' },
   env: scrubbedEnv(),                          // §9.6
   hooks: { PostToolUse: [outputGuardHook, endFrameGuardHook] },
   includePartialMessages: true,                // stream events carry each request's final usage (§9.4)
@@ -1713,7 +1720,7 @@ are in `allowedTools`).
   starts with `Resume rejected`, or a resume of a missing session →
   throw `ContinuationRejected` (R§2).
 - `interrupt()` → `Query.interrupt()` (R§3); drain the iterator; emit
-  `done{reason:'interrupted'}`. `interrupt()` and `close()` also abort the run's `abortController`, which fires `ToolContext.signal` so a running `delegate` stops.
+  `done{reason:'interrupted'}`. `interrupt()` and `close()` also abort the run's `abortController`, which fires `ToolContext.signal` so a running fresh handoff stops.
 - The iterator throws after an `error_max_turns` result (R experiments,
   negative finding): catch it and emit `done{reason:'max_turns'}`.
 
@@ -1956,7 +1963,7 @@ allowed) bounds one command run. Both channels are off by default. The run's sna
 `judge` (§5.10): `autoAccept` (boolean, default false) lets the harness accept a step whose
 criteria all carry passing checks without a judge call; `checkTimeoutSeconds` (positive) bounds one
 check; `outputTailChars` caps the output tail kept per check in the evidence; `diffStatMaxLines`
-caps the diff stat lines shown; `maxChecks` caps the checks one `push_step` may carry; `shell` is
+caps the diff stat lines shown; `maxChecks` caps the checks one `handoff` may carry; `shell` is
 an argv array (command appended as the last argument) or null for the platform shell;
 `guardPatterns` are globs of paths whose change refuses an auto-accept.
 
@@ -2014,7 +2021,7 @@ runs the same with a lower cap to exercise soft/hard handling.
    max context per frame is printed.
 6. Stack use: a run with no `push` events passes (lazy descent: the goal fit
    one frame); otherwise the root frame popped at least 3 step frames and at
-   least one step or `delegate` ran on a tier other than the root's.
+   least one step or fresh handoff ran on a tier other than the root's.
 7. `anthill-harness status <run-id>` exits 0 and reports `status done`.
 8. Goal definition: `charter.md` exists with at least one success
    criterion; `report.md` contains the root's assessment.
@@ -2045,7 +2052,7 @@ merged; "Gate" = `npm run typecheck && npm test` green in `anthill-harness/`.
 | W7 Harness tools | W5 | `core/tools/frame-tools.ts` (incl. `judge_step`), `task-tools.ts`, `note-tools.ts`, `plan-tools.ts`, `report-tool.ts`, `toolsets.ts` | `test/tools.test.ts` (each handler against real stores in a temp dir: caps, kind checks, intents, double-end error; push requires criteria/next/then and existing refs; complete requires assessment (root, step) and charter + next (background); judge_step task transitions per verdict and outcome, wrong-child error; verdict gate on push/complete, not on fail/escalate) | tested |
 | W8 Frame runner | W6, W7 | `core/engine/frame-runner.ts` | `test/frame-runner.test.ts` (with fake: usage → log, soft steer, soft fallback footer when no steer, hard interrupt → interrupted, outputGuard applied, filesTouched) | tested |
 | W9 Stack engine | W8 | `core/engine/stack-engine.ts` | `test/stack-engine.test.ts` (fake scripts: full lifecycle background → plan → 3 steps → done; rewind retains exactly anchor + cycle message; overflow auto-summary + retry; nudge; escalate + resume --answer; kill + resume; continuation rejected → re-anchor; maxDepth; anchor-too-large push refusal; background charter → `charter.md` and root head, `rootNext` → root breadcrumb; child gets `next`, parent gets `then` after the pop; verdict gate survives overflow retry and resume; commit step in a temp git repo: one commit per task on `accept` at cycle end and via task_update, rework → no commit then one commit on the later accept, skip when nothing changed, commit failure logged and retried, not-a-repo startup error) | tested |
-| W10 Delegate tool | W9 | `core/tools/delegate-tool.ts` (+ toolset wiring) | `test/delegate.test.ts` (fake: distilled result only, own cap/overflow, nudge then fail, no nested delegate) | tested |
+| W10 Handoff tool | W9 | `core/tools/handoff-tool.ts`, `core/tools/fresh-runner.ts` (+ toolset wiring) | `test/handoff.test.ts` (fake: modes inherit/fresh with and without task, verdict gate only with a task, commit on accept, distilled result only, own cap/overflow, nudge then fail, no nested handoff) | tested |
 | W11 Status, app, CLI | W10 | `core/engine/status.ts`, `src/app.ts`, `src/cli.ts`, `providers/index.ts` | `test/status.test.ts` (fixture run dir → text and JSON, verdict line, `report.md` with goal definition, root assessment and verdict column), `test/cli.test.ts` (arg parsing, exit codes, `run` end-to-end via `buildHarness` with the fake provider) | tested |
 | W12 Claude adapter, pure parts | W1 | `providers/claude/options.ts`, `mcp-tools.ts`, `events.ts`, `hooks.ts`, `integrity.ts`, `extensions.ts` | `test/claude-pure.test.ts` (options snapshot incl. env scrub; event mapping from recorded SDK message fixtures incl. dedupe and subagent exclusion; init check accept/reject; hook outputs). No model calls. | tested |
 | W13 Claude adapter, runtime | W11, W12 | `providers/claude/claude-provider.ts`, `input-queue.ts`, `continuation.ts` | `test/claude-queue.test.ts` (input queue, refusal detection on fixture results) + W14 live test. Check: the SDK's `tool()` accepts an `alwaysLoad` extra (d.ts:11641, not covered by the research); confirm from `system/init.tools` and the first request that all `mcp__harness__*` tools load up front (not deferred by tool search), and pass `alwaysLoad: true` if they would otherwise be deferred, since deferral changes the tool prefix the cache depends on | tested |
@@ -2092,7 +2099,7 @@ Decided by the user, 2026-12-20.
 
 - **Step-frame tier.** Step frames run on `models.frame` (`large`, opus on
   Claude) and fork from the parent's anchor, sharing its cache prefix.
-  Cheaper work goes through `delegate`.
+  Cheaper work goes through a fresh `handoff`.
 - **Run directory.** Runs live in `<workdir>/.harness/runs/`; `.harness/`
   carries a `.gitignore` containing `*`.
 - **Claude sessions.** Forked sessions are kept after a run ends.
@@ -2104,7 +2111,7 @@ Decided by the user, 2026-12-20.
 - **Demo target.** The bundled "ledger" fixture and plan (§13).
 - **Thresholds.** Soft 75 %, hard 90 % of the cap (default 300 000); delegate
   cap 100 000.
-- **Tier names.** The model sees `small`/`medium`/`large` in the `delegate`
+- **Tier names.** The model sees `small`/`medium`/`large` in the `handoff`
   schema.
 
 Decided by the user, 2026-12-21.
