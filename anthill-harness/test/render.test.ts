@@ -802,3 +802,23 @@ test('prompts: frameSystem and headTurnSuffix select by descent mode', () => {
   assert.notEqual(HEAD_TURN_SUFFIX_LAZY, HEAD_TURN_SUFFIX);
   assert.ok(HEAD_TURN_SUFFIX_LAZY.startsWith('\n'));
 });
+
+test('renderRootHead: survey adds a # Survey section between Background and Harness naming the plan path', () => {
+  const base = {
+    goal: 'THE GOAL',
+    charter: 'THE CHARTER',
+    background: 'THE BACKGROUND',
+    runDir: '/run/r1',
+    workdir: '/work',
+    frameId: 'F-0001',
+    cap: 300000,
+  };
+  const out = renderRootHead({ ...base, survey: '/run/r1/input.md' });
+  const idx = ['# Background (distilled)', 'THE BACKGROUND', '# Survey\n', '# Harness'].map((s) => out.indexOf(s));
+  assert.ok(idx.every((i) => i >= 0), JSON.stringify(idx));
+  assert.deepEqual([...idx].sort((x, y) => x - y), idx);
+  const section = out.slice(idx[2], idx[3]);
+  assert.ok(section.includes('/run/r1/input.md'));
+  assert.match(section, /[Ss]urvey the project yourself/);
+  assert.ok(!renderRootHead(base).includes('# Survey'));
+});
