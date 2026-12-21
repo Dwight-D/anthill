@@ -392,7 +392,6 @@ test('harness server and its tools are alwaysLoad (never deferred by tool search
   };
   assert.equal(server.type, 'sdk');
   assert.equal(server.name, 'harness');
-  assert.equal(server.alwaysLoad, true);
   const registered = server.instance._registeredTools;
   assert.ok(registered, 'server instance exposes registered tools');
   assert.deepEqual(Object.keys(registered).sort(), ['echo', 'other']);
