@@ -50,7 +50,10 @@ export function createGit(workdir: string): Git {
       }
     },
     async commitAll(message, exclude) {
-      await must(['add', '-A', '--', '.', ...exclude.map((p) => `:(exclude)${p}`)]);
+      // stage everything, then unstage the exclusions: an `:(exclude)` pathspec naming a
+      // gitignored path makes `git add` fail, and the run dir is usually gitignored
+      await must(['add', '-A', '--', '.']);
+      for (const p of exclude) await must(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', p]);
       const diff = await run(workdir, ['diff', '--cached', '--quiet']);
       if (diff.code === 0) return undefined;
       if (diff.code !== 1) throw fail(['diff', '--cached', '--quiet'], diff);
