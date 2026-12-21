@@ -1,0 +1,5 @@
+{"run":{"id":"r1","status":"done","startedAt":"2026-12-21T10:00:00Z","wallSeconds":114,"goal":"g"},
+"prices":{"small":{"model":"haiku","price":null},"medium":{"model":"sonnet","price":null},"large":{"model":"opus","price":null}},
+"unpriced":[],"frames":[],
+"byTier":{"small":{"usd":0},"medium":{"usd":0.15},"large":{"usd":0.3}},
+"total":{"requests":10,"tokens":{"input":100,"cacheRead":5000,"cacheWrite":3000,"output":4000},"usd":0.45,"peakContext":21000}}

@@ -63,3 +63,5 @@ Commands: `sync`, `doctor`, or any harness command, passed through to `src/cli.t
 Logs: `run` and `resume` add `--log-dir /mnt/e/Dev/harness-runs` unless you pass `--log-dir`; override the default with `HARNESS_WSL_LOG_DIR`. Pass the same `--log-dir` to `status`, `metrics`, `watch` and `answer` (or set the same directory in the config) to find those runs.
 
 `doctor` prints the node and claude versions in WSL, whether the WSL copy matches the Windows checkout (rsync dry run) and its `node_modules` matches `package-lock.json`, and the SDK auth source. The auth probe (`scripts/wsl-auth-probe.ts`) starts an SDK query on a stream prompt that never yields a message and reads `accountInfo()`, so no model request is sent. The subscription login reports no `apiKeySource` there, which the probe prints as `none`; any other value fails `doctor` (exit 1). If the probe cannot get the init response, `doctor` falls back to `claude auth status` output and fails, so the auth method is read from that output instead.
+
+Benchmark: `npm run bench -- <plan> <fixture-dir>` compares plain Claude Code with the harness on one plan (occasional, spends quota); see `BENCHMARKS.md`.

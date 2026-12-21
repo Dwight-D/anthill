@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src", "test", "demo/*.ts", "scripts/wsl-auth-probe.ts"]
+  "include": ["src", "test", "demo/*.ts", "scripts/wsl-auth-probe.ts", "scripts/bench*.ts"]
 }
