@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-21 ANT-96 — done: Delivered: run --goal-file, refusal of the harness's own directory as workdir, README + wsl.sh; 756 tests pass
 - 2026-12-21 ANT-95 — done: Decided (a) anchor fork from data: Spark mission pushes at 133k-228k past anchor, children re-read 0/1/1 files; DECISIONS.md D6
 - 2026-12-21 ANT-97 — done: Delivered: push-threshold steer under lazy descent, push_threshold event and metrics, descent.steer switch; controller fix: fresh subagents not steered; 750 tests pass
 - 2026-12-21 ANT-90 — done: Delivered; controller bench run on demo plan: harness $0.47/1.9 min/34k peak vs plain Claude Code $0.76/2.2 min/57k peak; fixed npm spawn on Windows; row appended to BENCHMARKS.md
