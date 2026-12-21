@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildHarness } from './app.ts';
@@ -18,9 +18,9 @@ export const USAGE = `anthill-harness <command>
 Commands:
   run <goal-text | plan-file> [--workdir <dir>] [--config <file>] [--cap <tokens>] [--frame-tier small|medium|large]
                                                         drive a goal to done
-  status [<run-id>] [--workdir <dir>] [--json] [--events <n>]
+  status [<run-id>] [--workdir <dir>] [--config <file>] [--json] [--events <n>]
                                                         show a run (read-only)
-  resume [<run-id>] [--workdir <dir>] [--answer <text>]  resume an interrupted or escalated run
+  resume [<run-id>] [--workdir <dir>] [--config <file>] [--answer <text>]  resume an interrupted or escalated run
 
 Exit codes: 0 done, 1 failed, 2 usage/config error, 3 escalated, 4 interrupted, 5 provider integrity error.
 `;
@@ -52,8 +52,8 @@ const VALUE_FLAGS = new Set(['workdir', 'config', 'cap', 'frame-tier', 'answer',
 const BOOL_FLAGS = new Set(['json']);
 const COMMAND_FLAGS: Record<string, string[]> = {
   run: ['workdir', 'config', 'cap', 'frame-tier'],
-  status: ['workdir', 'json', 'events'],
-  resume: ['workdir', 'answer'],
+  status: ['workdir', 'config', 'json', 'events'],
+  resume: ['workdir', 'config', 'answer'],
 };
 
 export function parseArgs(command: string, argv: string[]): Parsed {
@@ -160,6 +160,11 @@ function reportError(e: unknown, err: (t: string) => void): number {
   return EXIT.failed;
 }
 
+function configFileOpt(p: Parsed): { configFile?: string } {
+  const f = str(p, 'config');
+  return f ? { configFile: f } : {};
+}
+
 function configFor(p: Parsed, workdir: string, deps: CliDeps): HarnessConfig {
   const cap = intFlag(p, 'cap');
   const tier = str(p, 'frame-tier');
@@ -170,7 +175,7 @@ function configFor(p: Parsed, workdir: string, deps: CliDeps): HarnessConfig {
   if (cap !== undefined) flags.budget = { cap };
   if (tier !== undefined) flags.models = { frame: tier };
   if (deps.provider) flags.provider = deps.provider.id;
-  const config = loadConfig({ workdir, ...(str(p, 'config') ? { configFile: str(p, 'config')! } : {}), flags });
+  const config = loadConfig({ workdir, ...configFileOpt(p), flags });
   if (!deps.provider && config.provider !== 'claude') {
     throw new ConfigError(`provider "${config.provider}" is not available on the command line; only "claude" is`);
   }
@@ -257,7 +262,7 @@ async function statusCommand(argv: string[], _deps: CliDeps, out: (t: string) =>
   const p = parseArgs('status', argv);
   if (p.positionals.length > 1) throw new UsageError('status takes at most one run id');
   const workdir = resolve(cwd, str(p, 'workdir') ?? '.');
-  const runsDir = resolve(workdir, loadConfig({ workdir }).runsDir);
+  const runsDir = resolve(workdir, loadConfig({ workdir, ...configFileOpt(p) }).runsDir);
   const runDir = await pickRunDir(runsDir, p.positionals[0]);
   const events = intFlag(p, 'events');
   const report = await buildStatus(runDir, events !== undefined ? { events } : {});
@@ -286,7 +291,7 @@ async function resumeCommand(
   const p = parseArgs('resume', argv);
   if (p.positionals.length > 1) throw new UsageError('resume takes at most one run id');
   const searchDir = resolve(cwd, str(p, 'workdir') ?? '.');
-  const runsDir = resolve(searchDir, loadConfig({ workdir: searchDir }).runsDir);
+  const runsDir = resolve(searchDir, loadConfig({ workdir: searchDir, ...configFileOpt(p) }).runsDir);
   const runDir = await pickRunDir(runsDir, p.positionals[0]);
   const record = await createRunStore(runDir, deps.clock ?? systemClock).load();
   // the snapshot is the config of the run; parse again so a corrupt snapshot is a config error
@@ -328,7 +333,16 @@ async function resumeCommand(
   }
 }
 
-const isEntry = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+function isEntryPoint(): boolean {
+  const argv1 = process.argv[1];
+  if (argv1 === undefined) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(argv1)).href;
+  } catch {
+    return false;
+  }
+}
+const isEntry = isEntryPoint();
 if (isEntry) {
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),

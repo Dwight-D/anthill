@@ -208,7 +208,7 @@ anthill-harness/
         report-tool.ts          report (delegate frames only)
         toolsets.ts             frameToolset(), delegateToolset()
     providers/
-      index.ts                  createProvider(config, deps): AgentProvider
+      index.ts                  createProvider(config): Promise<AgentProvider>
       fake/
         fake-provider.ts        FakeProvider implements AgentProvider
         script.ts               FakeScript types and helpers
@@ -872,7 +872,7 @@ semantics differ.
 | `task_show` | `id` | no | The task file text (passed through `outputGuard`). |
 | `note` | `title`, `body` | no | Upserts `notes/<slug>.md`; returns path. |
 | `plan_write` | `text` (≤ `distill.planMaxTokens`) | no | Overwrites `plan.md` (the distilled plan: approach, order, risks, task ids). Event `plan_write`. |
-| `delegate` | `tier: 'small'\|'medium'\|'large'`, `brief: string`, `files?: string[]`, `maxContextTokens?: number` (≤ `budget.delegateCap`) | no | Runs a delegate frame (§5.7); returns its distilled result. |
+| `delegate` | `tier: 'small'\|'medium'\|'large'`, `brief: string`, `files?: string[]`, `maxContextTokens?: number` (clamped to `budget.delegateCap`) | no | Runs a delegate frame (§5.7); returns its distilled result. |
 
 Every handler records `{frame, tool, ok}` in the event log; frame-ending
 handlers write the intent through `FrameStore.setIntent` and return
@@ -1388,8 +1388,8 @@ Executable: `anthill-harness` (`npm run harness -- …` during development).
 ```
 anthill-harness run <goal-text | plan-file> [--workdir <dir>] [--config <file>]
                     [--cap <tokens>] [--frame-tier small|medium|large]
-anthill-harness status [<run-id>] [--workdir <dir>] [--json] [--events <n>]
-anthill-harness resume [<run-id>] [--workdir <dir>] [--answer <text>]
+anthill-harness status [<run-id>] [--workdir <dir>] [--config <file>] [--json] [--events <n>]
+anthill-harness resume [<run-id>] [--workdir <dir>] [--config <file>] [--answer <text>]
 ```
 
 - `run`: the argument is a plan/goal file when it names an existing file,
@@ -1413,6 +1413,8 @@ anthill-harness resume [<run-id>] [--workdir <dir>] [--answer <text>]
   recent events: (last <n>, default 5)
   ```
   `--json` prints the `StatusReport` object (the same data).
+- `status` and `resume` locate the runs directory from the config
+  (`--config` as for `run`).
 - `resume`: §10.
 
 ---
