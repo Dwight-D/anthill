@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-21 ANT-86 — done: Delivered; controller check: metrics prints the frame tree on the 2026-12-21 demo run; a live run under E:\Dev\harness-runs\logs matched SDK transcripts exactly for output tokens and USD after fixing mid-stream tool-result flush
 - 2026-12-21 ANT-74 — done: MVP: demo PASS at cap 300k, max frame context 30 950
 - 2026-12-21 ANT-82 — done: demo PASS 9/9 at cap 300k; steps on sonnet, root on opus; max frame context 30 950
 - 2026-12-21 ANT-81 — done: W14 live smoke passes on subscription login (59s, haiku, cap 60k): head turn, 2 steps, delegate, cacheRead>0 after rewind, isolation; init tool check confirms alwaysLoad. Steer/context-probe live checks filed as follow-up.

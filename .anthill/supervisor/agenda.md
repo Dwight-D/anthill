@@ -25,8 +25,14 @@ Updated: 2026-12-21 (harness MVP done; maturing it toward the Spark proof)
   default. A task that truly needs stronger judgment may stay on Opus —
   never force every task into one shape. Measure how often it delegates
   and pull the plug when it starts doing everything itself.
-- Compare against plain Claude Code on the same plan (cost, context,
-  result) as the ladder is climbed.
+- Benchmarking against plain Claude Code is an occasional check of
+  direction, never a routine re-run (each run spends quota): `ANT-90`.
+  The harness is not expected to pay off on small tasks; do not optimise
+  for them.
+- Design principle (2026-12-21): measure a lot, and leave visible state
+  and traces in files for later analysis of workflow efficiency and
+  debugging. Every run reports its usage (tokens, cost by tier, context,
+  time) automatically, so runs can be compared and benchmarked.
 
 ## Context-stack agent harness: the user's design intent (2026-12-20)
 
