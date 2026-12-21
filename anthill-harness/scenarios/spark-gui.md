@@ -29,8 +29,11 @@ part of the task; the observer may point it at `~/code/spark` if it fails to.
 > after a few exploratory runs, record reusable scripts or configs that walk a
 > fixed sequence, so before/after screenshots are taken without any model in
 > the loop, and use them for critique between passes.
-> If you find Spark lacks a feature the GUI needs, stop all work and escalate
-> to the supervisor with the `escalate` tool; do not work around it.
+> You may make small changes to Spark itself where the GUI needs them.
+> If you are blocked — the harness lacks a capability you need, or a
+> technical restriction stops you (environment, tooling, a harness bug) —
+> stop all work and escalate to the supervisor with the `escalate` tool;
+> do not work around it.
 
 ## Success
 
@@ -48,8 +51,12 @@ whether or not it uses the stack the way the spec imagines.
 
 ## Observer setup
 
-- **Escape hatch:** the `escalate` tool pauses the run (exit 3) and notifies
-  the supervisor session; the agent knows of it from its system prompt.
+- **Escape hatch:** when the agent is blocked — a missing harness
+  capability, a harness bug, an environment or tooling restriction — the
+  `escalate` tool pauses the run (exit 3) and notifies the supervisor
+  session; the agent knows of it from its system prompt. Spark itself is
+  in scope: small changes to Spark that the GUI needs are authorized and
+  are not a reason to escalate.
 - **Logs:** everything under `E:\Dev\harness-runs\<run-id>\` (WSL:
   `/mnt/e/Dev/harness-runs/<run-id>/`), never on C:.
 - **Metrics:** per frame and per checkpoint: tokens (input, cache read, cache
