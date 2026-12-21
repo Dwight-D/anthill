@@ -1,0 +1,334 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { z } from 'zod';
+import {
+  ContinuationRejected,
+  ProviderIntegrityError,
+  type AgentProvider,
+  type FrameRequest,
+  type FrameRun,
+  type ToolDef,
+} from '../src/core/provider.ts';
+import { fixedClock } from '../src/core/clock.ts';
+import { DEFAULT_CONFIG } from '../src/config.ts';
+import { createEventLog } from '../src/core/store/event-log.ts';
+import type { FrameRecord } from '../src/core/store/frame-store.ts';
+import { budgetLimits, type BudgetLimits } from '../src/core/engine/budget.ts';
+import { createFrameRunner, type RunResult } from '../src/core/engine/frame-runner.ts';
+import { FakeProvider, type FakeProviderOptions } from '../src/providers/fake/fake-provider.ts';
+import { run, text, type FakeRunScript, type TurnContext } from '../src/providers/fake/script.ts';
+
+const frame: FrameRecord = {
+  id: 'F-0001',
+  kind: 'step',
+  depth: 1,
+  tier: 'large',
+  status: 'running',
+  cycles: 1,
+  nudges: 0,
+  consecutiveOverflows: 0,
+  maxContextTokens: 0,
+  requests: 0,
+  createdAt: '2026-12-20T22:40:00Z',
+};
+
+// cap 1000: soft 750, hard 900
+const limits: BudgetLimits = { cap: 1000, soft: 750, hard: 900 };
+
+function req(over: Partial<Omit<FrameRequest, 'outputGuard'>> = {}): Omit<FrameRequest, 'outputGuard'> {
+  return {
+    frameId: 'F-0001',
+    system: 'sys',
+    model: 'small',
+    cwd: '.',
+    tools: [],
+    builtins: ['read', 'write', 'edit'],
+    prefix: [],
+    append: 'go',
+    maxTurns: 20,
+    ...over,
+  };
+}
+
+const ping: ToolDef = {
+  name: 'ping',
+  description: 'ping',
+  schema: { x: z.string().optional() },
+  endsFrame: false,
+  handler: async () => ({ content: 'pong' }),
+};
+
+async function withRunner(
+  scripts: FakeRunScript[],
+  fn: (e: {
+    runDir: string;
+    provider: FakeProvider;
+    runner: ReturnType<typeof createFrameRunner>;
+    events: ReturnType<typeof createEventLog>;
+    go(r?: Omit<FrameRequest, 'outputGuard'>, l?: BudgetLimits): Promise<RunResult>;
+  }) => Promise<void>,
+  opts: {
+    caps?: FakeProviderOptions['capabilities'];
+    budget?: typeof DEFAULT_CONFIG.budget;
+  } = {},
+): Promise<void> {
+  const runDir = mkdtempSync(join(tmpdir(), 'harness-runner-'));
+  try {
+    const provider = new FakeProvider({ scripts, capabilities: opts.caps, runDir });
+    const events = createEventLog(runDir, fixedClock('2026-12-20T22:40:00.000Z', 1000));
+    const runner = createFrameRunner({ provider, events, runDir, budget: opts.budget ?? DEFAULT_CONFIG.budget });
+    await fn({ runDir, provider, runner, events, go: (r = req(), l = limits) => runner.run(frame, r, l) });
+  } finally {
+    rmSync(runDir, { recursive: true, force: true });
+  }
+}
+
+test('usage events are logged with the frame id; result carries requests, max context, last text', async () => {
+  await withRunner(
+    [
+      run(
+        { text: 'a', calls: [{ tool: 'ping' }], usage: { contextTokens: 100 } },
+        { calls: [{ tool: 'ping' }], usage: { contextTokens: 300 } },
+        text('final', { contextTokens: 200 }),
+      ),
+    ],
+    async ({ go, events }) => {
+      const r = await go(req({ tools: [ping] }));
+      assert.equal(r.reason, 'end_turn');
+      assert.equal(r.requests, 3);
+      assert.equal(r.maxContextTokens, 300);
+      assert.equal(r.budget, 'none');
+      assert.equal(r.lastText, 'final');
+      const usage = await events.read({ types: ['usage'] });
+      assert.equal(usage.length, 3);
+      assert.deepEqual(
+        usage.map((u) => u.contextTokens),
+        [100, 300, 200],
+      );
+      assert.ok(usage.every((u) => u.frame === 'F-0001'));
+    },
+  );
+});
+
+test('tool_call and tool_result events are logged', async () => {
+  await withRunner(
+    [run({ calls: [{ tool: 'ping' }, { builtin: 'read', input: { path: 'a' }, output: 'abc' }] })],
+    async ({ go, events }) => {
+      await go(req({ tools: [ping] }));
+      const calls = await events.read({ types: ['tool_call'] });
+      const results = await events.read({ types: ['tool_result'] });
+      assert.deepEqual(
+        calls.map((c) => c.name),
+        ['ping', 'read'],
+      );
+      assert.deepEqual(
+        results.map((c) => c.name),
+        ['ping', 'read'],
+      );
+    },
+  );
+});
+
+test('soft threshold: steers the wrap-up text when the provider can steer, and logs budget_soft once', async () => {
+  let seen: readonly string[] = [];
+  const probe = (ctx: TurnContext) => {
+    seen = ctx.steers;
+    return { text: 'done' };
+  };
+  await withRunner(
+    [run({ calls: [{ builtin: 'read', input: {}, output: 'x' }], usage: { contextTokens: 800 } }, probe)],
+    async ({ go, events }) => {
+      const r = await go();
+      assert.equal(r.budget, 'soft');
+      assert.equal(r.reason, 'end_turn');
+      assert.equal(seen.length, 1);
+      assert.match(seen[0]!, /Context budget: 800 of 1000 tokens used/);
+      assert.equal((await events.read({ types: ['budget_soft'] })).length, 1);
+      assert.equal((await events.read({ types: ['budget_hard'] })).length, 0);
+    },
+  );
+});
+
+test('soft threshold without steer: harness-tool results end with the wrap-up text', async () => {
+  let results: TurnContext['results'] = [];
+  const probe = (ctx: TurnContext) => {
+    results = ctx.results;
+    return { text: 'done' };
+  };
+  await withRunner(
+    [run({ calls: [{ tool: 'ping' }], usage: { contextTokens: 800 } }, probe)],
+    async ({ go, events }) => {
+      const r = await go(req({ tools: [ping] }));
+      assert.equal(r.budget, 'soft');
+      assert.equal(results.length, 1);
+      assert.ok(results[0]!.content.startsWith('pong'));
+      assert.match(results[0]!.content, /Context budget: 800 of 1000 tokens used\. Stop starting new work/);
+      assert.equal((await events.read({ types: ['budget_soft'] })).length, 1);
+    },
+    { caps: { steer: false } },
+  );
+});
+
+test('below the soft threshold no footer is added and no steer is sent', async () => {
+  let results: TurnContext['results'] = [];
+  let steers: readonly string[] = ['x'];
+  const probe = (ctx: TurnContext) => {
+    results = ctx.results;
+    steers = ctx.steers;
+    return { text: 'done' };
+  };
+  await withRunner(
+    [run({ calls: [{ tool: 'ping' }], usage: { contextTokens: 100 } }, probe)],
+    async ({ go }) => {
+      const r = await go(req({ tools: [ping] }));
+      assert.equal(r.budget, 'none');
+      assert.equal(results[0]!.content, 'pong');
+      assert.equal(steers.length, 0);
+    },
+    { caps: { steer: false } },
+  );
+});
+
+test('hard threshold interrupts the run: reason interrupted, budget hard, events logged', async () => {
+  await withRunner(
+    [run({ calls: [{ builtin: 'read', input: {}, output: 'x' }], usage: { contextTokens: 950 } })],
+    async ({ go, events }) => {
+      const r = await go();
+      assert.equal(r.reason, 'interrupted');
+      assert.equal(r.budget, 'hard');
+      assert.equal(r.maxContextTokens, 950);
+      const hard = await events.read({ types: ['budget_hard'] });
+      assert.equal(hard.length, 1);
+      assert.equal((await events.read({ types: ['budget_soft'] })).length, 0);
+    },
+  );
+});
+
+test('a usage above the cap logs cap_exceeded', async () => {
+  await withRunner(
+    [run({ calls: [{ builtin: 'read', input: {}, output: 'x' }], usage: { contextTokens: 1200 } })],
+    async ({ go, events }) => {
+      await go();
+      const ev = await events.read({ types: ['cap_exceeded'] });
+      assert.equal(ev.length, 1);
+      assert.equal(ev[0]!.cap, 1000);
+    },
+  );
+});
+
+test('outputGuard is applied to built-in output: large text spills to a file and logs spill', async () => {
+  let results: TurnContext['results'] = [];
+  const probe = (ctx: TurnContext) => {
+    results = ctx.results;
+    return { text: 'done' };
+  };
+  const budget = { ...DEFAULT_CONFIG.budget, maxToolResultTokens: 10, spillPreviewTokens: 2 };
+  await withRunner(
+    [run({ calls: [{ builtin: 'read', input: {}, output: 'y'.repeat(400) }] }, probe)],
+    async ({ go, events, runDir }) => {
+      await go();
+      assert.match(results[0]!.content, /output truncated: 400 chars/);
+      const spill = await events.read({ types: ['spill'] });
+      assert.equal(spill.length, 1);
+      assert.equal(spill[0]!.tool, 'read');
+      assert.equal(spill[0]!.chars, 400);
+      assert.ok(existsSync(String(spill[0]!.path)));
+      assert.ok(String(spill[0]!.path).startsWith(join(runDir, 'spill')) || String(spill[0]!.path).includes('spill'));
+    },
+    { budget },
+  );
+});
+
+test('filesTouched lists write and edit paths (file_path or path), deduplicated, not reads', async () => {
+  await withRunner(
+    [
+      run({
+        calls: [
+          { builtin: 'write', input: { file_path: 'a.ts' }, output: 'ok' },
+          { builtin: 'edit', input: { path: 'b.ts' }, output: 'ok' },
+          { builtin: 'read', input: { file_path: 'c.ts' }, output: 'text' },
+          { builtin: 'write', input: { file_path: 'a.ts' }, output: 'ok' },
+        ],
+      }),
+    ],
+    async ({ go }) => {
+      const r = await go();
+      assert.deepEqual(r.filesTouched, ['a.ts', 'b.ts']);
+    },
+  );
+});
+
+test('a provider error turn gives reason error with the message', async () => {
+  await withRunner([run({ error: 'boom' })], async ({ go }) => {
+    const r = await go();
+    assert.equal(r.reason, 'error');
+    assert.match(r.error ?? '', /boom/);
+  });
+});
+
+test('ContinuationRejected from the provider is rethrown', async () => {
+  await withRunner([run(text('x'))], async ({ go }) => {
+    await assert.rejects(
+      go(req({ continuation: { provider: 'fake', opaque: { conv: 'missing', length: 0 } } })),
+      ContinuationRejected,
+    );
+  });
+});
+
+function throwingProvider(err: Error): AgentProvider {
+  return {
+    id: 'stub',
+    capabilities: { nativeContinuation: false, promptCache: false, steer: false },
+    runFrame(): FrameRun {
+      return {
+        interrupt: async () => {},
+        [Symbol.asyncIterator]() {
+          return {
+            next: async () => {
+              throw err;
+            },
+          };
+        },
+      };
+    },
+    close: async () => {},
+  };
+}
+
+test('ProviderIntegrityError is rethrown; any other exception becomes reason error', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-runner-'));
+  try {
+    const events = createEventLog(dir, fixedClock());
+    const mk = (e: Error) =>
+      createFrameRunner({ provider: throwingProvider(e), events, runDir: dir, budget: DEFAULT_CONFIG.budget });
+    await assert.rejects(mk(new ProviderIntegrityError('bad auth')).run(frame, req(), limits), ProviderIntegrityError);
+    const r = await mk(new Error('transport down')).run(frame, req(), limits);
+    assert.equal(r.reason, 'error');
+    assert.match(r.error ?? '', /transport down/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('interrupt() ends the run in progress as interrupted', async () => {
+  await withRunner([run({ hang: true })], async ({ runner }) => {
+    const p = runner.run(frame, req(), limits);
+    await new Promise((r) => setTimeout(r, 20));
+    await runner.interrupt();
+    const r = await p;
+    assert.equal(r.reason, 'interrupted');
+  });
+});
+
+test('interrupt() with no run in progress is a no-op', async () => {
+  await withRunner([], async ({ runner }) => {
+    await runner.interrupt();
+  });
+});
+
+test('budgetLimits helper agrees with the limits the runner uses (cap 1000 -> soft 750, hard 900)', () => {
+  assert.deepEqual(budgetLimits({ ...DEFAULT_CONFIG.budget, softRatio: 0.75, hardRatio: 0.9 }, 1000), limits);
+});
