@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-12-20 (new mission: context-stack harness, ANT-74)
+Updated: 2026-12-21 (harness MVP done; maturing it toward the Spark proof)
 
 > The supervisor's survival file: user intent ONLY â€” goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -14,7 +14,21 @@ Updated: 2026-12-20 (new mission: context-stack harness, ANT-74)
   Go companion CLI â€” schema owner and bootstrap surface, `go install`), and
   `anthill-claude/` (the per-user Claude Code plugin: mods and hooks).
 
-## Now (2026-12-20): context-stack agent harness (`ANT-74`)
+## Now (2026-12-21): mature the context-stack harness toward the Spark proof
+
+- The MVP (`ANT-74`) is done. Next, in order: the follow-ups `ANT-85`
+  (supervisor channel), `ANT-86` (metrics log on E:), `ANT-87`
+  (watchdogs), `ANT-88` (WSL), then climb the maturity ladder in
+  `anthill-harness/scenarios/spark-gui.md`.
+- Model choice (2026-12-21): the parent picks each step's tier. Opus
+  plans, specifies and judges; implementation and tests go to sonnet by
+  default. A task that truly needs stronger judgment may stay on Opus —
+  never force every task into one shape. Measure how often it delegates
+  and pull the plug when it starts doing everything itself.
+- Compare against plain Claude Code on the same plan (cost, context,
+  result) as the ladder is climbed.
+
+## Context-stack agent harness: the user's design intent (2026-12-20)
 
 - Build our own agent harness on the **Claude Agent SDK, in TypeScript**,
   running on the user's **Claude subscription login — never API keys**.
@@ -37,6 +51,16 @@ Updated: 2026-12-20 (new mission: context-stack harness, ANT-74)
   into Claude as our tools — never coupling the core to the SDK.
 - First goal: give it a plan for a moderately complex feature; it drives
   it to done while staying under a context threshold (300k to start).
+- Proof of concept (2026-12-21): the Spark GUI mission,
+  `anthill-harness/scenarios/spark-gui.md` — one broad goal, minimal
+  context, three passes (functional, UX, visual), a self-built
+  deterministic screenshot loop, escape hatch to the supervisor. Success =
+  stays under the context cap with reasonable token cost and no goal
+  drift; quality is a bonus. Climb the maturity ladder in that file
+  first (smaller missions). The supervisor keeps close watch (metrics,
+  watchdogs) and pulls the plug on churn. Logs on E:, never C:. Passing
+  it means the harness is ready for real use; refining it is the next
+  mission.
 
 ## Standing structure (2026-12-19): one monorepo, plugin-installed skills
 

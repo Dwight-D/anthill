@@ -6,6 +6,14 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-21 ANT-74 — done: MVP: demo PASS at cap 300k, max frame context 30 950
+- 2026-12-21 ANT-82 — done: demo PASS 9/9 at cap 300k; steps on sonnet, root on opus; max frame context 30 950
+- 2026-12-21 ANT-81 — done: W14 live smoke passes on subscription login (59s, haiku, cap 60k): head turn, 2 steps, delegate, cacheRead>0 after rewind, isolation; init tool check confirms alwaysLoad. Steer/context-probe live checks filed as follow-up.
+- 2026-12-21 ANT-80 — done: W12-W13; 401 tests; alwaysLoad asserted (live confirm in ANT-81); conformance accept (2026-12-21-ant80-conformance.md)
+- 2026-12-21 ANT-79 — done: W10-W11; 357 tests; conformance accept (2026-12-21-ant79-conformance.md)
+- 2026-12-21 ANT-78 — done: W8-W9; 305 tests; conformance accept (2026-12-21-ant78-conformance.md)
+- 2026-12-21 ANT-77 — done: W5-W7 + W3 additions; 257 tests; conformance accept (2026-12-21-ant77-conformance.md)
+- 2026-12-21 ANT-84 — done: Tested runs now block when the test-writer writes no test for the item
 - 2026-12-21 ANT-76 — done: W2/W3 built; 119 tests pass; review blocker (section parsing) and 3 minors fixed with regression tests
 - 2026-12-21 ANT-75 — done: W0/W1/W4 built; 44 tests pass; conformance review 0 blocking, 5 minor (scratchpad/2026-12-21-ant75-conformance.md)
 - 2026-12-19 ANT-73 — done: preflight tolerates .anthill/ changes, refuses and names dirty code paths; both checked on main
