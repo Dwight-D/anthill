@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-12-21 (harness MVP done; maturing it toward the Spark proof)
+Updated: 2026-12-21 (question-driven descent built; revising it toward one descend move and split/join)
 
 > The supervisor's survival file: user intent ONLY â€” goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -34,6 +34,23 @@ Updated: 2026-12-21 (harness MVP done; maturing it toward the Spark proof)
   bulk reads to small under the threshold (D7). Rung 3 CLI patches (`E:\Dev\harness-runs
 ung3\patches`,
   ANT-3/4/50) await the user's merge decision.
+- **Resume here (end of session 2026-12-21, macOS).** Upcoming, in order:
+  1. Read the result of the perf1 run (the sanity check of `anthill-harness/scenarios/exploratory.md`;
+     run directory `~/code/harness-runs/perf1/`, `status.txt`, `metrics.txt`, `logs/<run>/line.md`)
+     and record it under `anthill-harness/analysis/`. Interim reading: the frame works at the top
+     (want, facts, open questions, no plan; the first answer changed the picture), but questions
+     are omnibus and one child built everything serially in a single large context. `ANT-107`
+     stays in validation until that review is written.
+  2. `ANT-108`: one descend move (start from the line or from the parent's context; read-only or
+     may change things), answer cap, every frame works this way. Through the task loop.
+  3. `ANT-109`: split and join (several concurrent children forked from a frame's context, own
+     worktrees, one join). The real engine change; after `ANT-108`.
+  4. Rerun perf1 on the revised mode; if it looks roughly right, run onboard1 (the abstract test).
+  5. `ANT-106` (the background lead still inquires to read its goal), small.
+  Live runs: `~/code/harness-runs/run-scenario.sh <name>` (fresh Spark clone, $5 hard stop). Do not
+  switch branches in this checkout while a run is live: the harness runs from its source here.
+  The harness needs Node 24, at `~/.local/node/current/bin` (the machine default stays Node 21,
+  user's call); `HANDOVER.md` describes the old Windows/WSL machine and is kept for its run rules.
 - Machine (user, 2026-12-21): work now happens on macOS; the WSL and E: drive instructions below
   no longer apply. Spark is checked out at `~/code/spark`; run logs go to `~/code/harness-runs/`.
 - Conceptual model (user, 2026-12-21), the thing to get right: the stack as a line of questions.
