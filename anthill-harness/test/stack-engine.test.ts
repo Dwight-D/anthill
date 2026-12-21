@@ -45,6 +45,7 @@ const BASE: HarnessConfig = {
   provider: 'fake',
   descent: { mode: 'eager', pushAtFraction: 0.45, steer: true },
   stepHeadTurn: true,
+  lead: { ...DEFAULT_CONFIG.lead, tiers: [] },
   // cap 50000: soft 37500, hard 45000
   budget: { ...DEFAULT_CONFIG.budget, cap: 50000 },
 };
