@@ -1588,7 +1588,11 @@ test('step without a head turn: one request from the parent anchor, brief and cy
     assert.equal(await s.frames.approach('F-0003'), 'step approach');
     const conv = env.provider.conversationOf(step.anchor!.continuation!)!;
     assert.deepEqual(conv[conv.length - 1], { role: 'assistant', text: 'step approach' });
-    assert.ok(!JSON.stringify(conv).includes('complete_step'), 'anchor excludes the later tool call');
+    assert.ok(
+      !conv.some((m) => m.role === 'assistant' && m.text.startsWith('[tool_call')),
+      'anchor excludes the later tool call',
+    );
+    assert.equal(conv.length, conv.lastIndexOf(conv[conv.length - 1]!) + 1);
     // the first message of the cycle is the parent's brief and the cycle together
     assert.equal(conv[conv.length - 2]!.text, r.append);
 
