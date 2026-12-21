@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ToolDef, ToolResult } from '../src/core/provider.ts';
-import { BREADCRUMB_MAX_TOKENS } from '../src/core/tools/frame-tools.ts';
+import { BREADCRUMB_MAX_TOKENS, applyVerdict, renderCriteria } from '../src/core/tools/frame-tools.ts';
 import { delegateToolset, frameToolset } from '../src/core/tools/toolsets.ts';
 import type { ToolDeps } from '../src/core/tools/deps.ts';
 import { createRunStore, type RunRecord } from '../src/core/store/run-store.ts';
@@ -792,5 +792,94 @@ test('every handler call appends a harness_tool event with frame, tool and ok', 
     assert.equal(events[0]!.ok, true);
     assert.equal(events[1]!.tool, 'task_show');
     assert.equal(events[1]!.ok, false);
+  });
+});
+
+// ---- step criteria with checks and applyVerdict (ANT-91)
+
+test('push_step: array criteria record the rendered text and the items', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    const items = [
+      { text: 'parser handles empty input', check: 'node test/parse.js', paths: ['src/parser.ts'] },
+      { text: 'docs updated' },
+    ];
+    const r = await e.call('push_step', pushArgs({ criteria: items }), f.id);
+    assert.equal(r.isError, undefined);
+    assert.equal(r.content, 'recorded');
+    const i = await e.deps.frames.intent(f.id);
+    assert.ok(i && i.kind === 'push');
+    assert.deepEqual(i.items, items);
+    assert.equal(i.criteria, renderCriteria(items));
+    assert.match(i.criteria, /^- parser handles empty input$/m);
+    assert.match(i.criteria, /^ {2}check: `node test\/parse\.js`$/m);
+    assert.match(i.criteria, /^ {2}depends on: src\/parser\.ts$/m);
+    assert.match(i.criteria, /^- docs updated$/m);
+  });
+});
+
+test('renderCriteria: one bullet per item, check and depends-on lines only when present', () => {
+  const out = renderCriteria([
+    { text: 'a', check: 'make t', paths: ['x', 'y/*.ts'] },
+    { text: 'b' },
+  ]);
+  assert.deepEqual(out.split('\n'), ['- a', '  check: `make t`', '  depends on: x, y/*.ts', '- b']);
+});
+
+test('push_step: a plain string records no items key', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await e.call('push_step', pushArgs(), f.id);
+    const i = await e.deps.frames.intent(f.id);
+    assert.ok(i && i.kind === 'push');
+    assert.equal('items' in i, false);
+  });
+});
+
+test('push_step: more checks than judge.maxChecks is an error and records no intent', async () => {
+  const config: HarnessConfig = { ...DEFAULT_CONFIG, judge: { ...DEFAULT_CONFIG.judge, maxChecks: 2 } };
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    const three = ['a', 'b', 'c'].map((t) => ({ text: t, check: `node ${t}.js` }));
+    const r = await e.call('push_step', pushArgs({ criteria: three }), f.id);
+    assert.equal(r.isError, true);
+    assert.equal(r.content, 'too many checks: 3, max 2');
+    assert.equal(await e.deps.frames.intent(f.id), undefined);
+    const two = await e.call('push_step', pushArgs({ criteria: three.slice(0, 2) }), f.id);
+    assert.equal(two.content, 'recorded');
+  }, config);
+});
+
+test('applyVerdict with by harness: verdict carries by, gate cleared, task done, judge event has by', async () => {
+  await withEnv(async (e) => {
+    const { parent, child, task } = await judgeFixture(e, { status: 'in-progress' });
+    const content = await applyVerdict(e.deps, {
+      caller: parent.id,
+      child: await e.deps.frames.get(child.id),
+      verdict: 'accept',
+      reason: 'auto-accept (harness): all 1 checks passed',
+      by: 'harness',
+    });
+    assert.equal(content, `${task.id} done`);
+    assert.deepEqual((await e.deps.frames.get(child.id)).verdict, {
+      kind: 'accept',
+      reason: 'auto-accept (harness): all 1 checks passed',
+      by: 'harness',
+    });
+    assert.equal((await e.deps.frames.get(parent.id)).awaitingVerdict, undefined);
+    assert.equal((await e.deps.tasks.get(task.id)).status, 'done');
+    const judges = await e.deps.events.read({ types: ['judge'] });
+    assert.equal(judges.length, 1);
+    assert.equal(judges[0]!.by, 'harness');
+  });
+});
+
+test('judge_step: a model verdict has no by on the record or the judge event', async () => {
+  await withEnv(async (e) => {
+    const { parent, child } = await judgeFixture(e, { status: 'in-progress' });
+    await e.call('judge_step', { child: child.id, verdict: 'accept', reason: 'fine' }, parent.id);
+    assert.equal('by' in ((await e.deps.frames.get(child.id)).verdict ?? {}), false);
+    const judges = await e.deps.events.read({ types: ['judge'] });
+    assert.equal('by' in judges[0]!, false);
   });
 });

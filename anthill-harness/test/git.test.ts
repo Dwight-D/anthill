@@ -118,3 +118,121 @@ test('commitAll: a rejecting pre-commit hook throws and leaves no commit', async
     assert.throws(() => sh(dir, 'rev-parse', '--verify', 'HEAD'));
   });
 });
+
+// ---------------------------------------------------------------- snapshot / diffTrees (ANT-91)
+
+function lsTree(dir: string, tree: string): string[] {
+  return sh(dir, 'ls-tree', '-r', '--name-only', tree).split('\n').filter(Boolean).sort();
+}
+
+test('snapshot: captures tracked-modified and untracked files, skips gitignored and excluded paths', async () => {
+  await withRepo(async (dir) => {
+    writeFileSync(join(dir, 'a.txt'), 'one');
+    writeFileSync(join(dir, '.gitignore'), '*.log\n');
+    sh(dir, 'add', '-A');
+    sh(dir, 'commit', '-q', '-m', 'init');
+    writeFileSync(join(dir, 'a.txt'), 'two');
+    writeFileSync(join(dir, 'b.txt'), 'new');
+    writeFileSync(join(dir, 'c.log'), 'ignored');
+    mkdirSync(join(dir, '.harness', 'runs'), { recursive: true });
+    writeFileSync(join(dir, '.harness', 'runs', 'r.json'), '{}');
+    const git = createGit(dir);
+    const tree = await git.snapshot!(['.harness']);
+    assert.match(tree, /^[0-9a-f]{40,64}$/);
+    assert.deepEqual(lsTree(dir, tree), ['.gitignore', 'a.txt', 'b.txt']);
+    assert.equal(sh(dir, 'cat-file', '-p', `${tree}:a.txt`), 'two');
+  });
+});
+
+test('snapshot: leaves git status, the real index and HEAD unchanged', async () => {
+  await withRepo(async (dir) => {
+    writeFileSync(join(dir, 'a.txt'), 'one');
+    sh(dir, 'add', '-A');
+    sh(dir, 'commit', '-q', '-m', 'init');
+    writeFileSync(join(dir, 'a.txt'), 'two');
+    writeFileSync(join(dir, 'b.txt'), 'new');
+    const status = sh(dir, 'status', '--porcelain');
+    const index = sh(dir, 'ls-files', '-s');
+    const head = sh(dir, 'rev-parse', 'HEAD');
+    await createGit(dir).snapshot!([]);
+    assert.equal(sh(dir, 'status', '--porcelain'), status);
+    assert.equal(sh(dir, 'ls-files', '-s'), index);
+    assert.equal(sh(dir, 'rev-parse', 'HEAD'), head);
+    assert.match(status, /\?\? b\.txt/);
+  });
+});
+
+test('snapshot: works in an empty repository with no HEAD and no index', async () => {
+  await withRepo(async (dir) => {
+    writeFileSync(join(dir, 'a.txt'), 'one');
+    const tree = await createGit(dir).snapshot!([]);
+    assert.deepEqual(lsTree(dir, tree), ['a.txt']);
+  });
+});
+
+test('diffTrees: lists stat and files for a modified and a new untracked file', async () => {
+  await withRepo(async (dir) => {
+    writeFileSync(join(dir, 'a.txt'), 'one\n');
+    sh(dir, 'add', '-A');
+    sh(dir, 'commit', '-q', '-m', 'init');
+    const git = createGit(dir);
+    const t1 = await git.snapshot!([]);
+    writeFileSync(join(dir, 'a.txt'), 'two\n');
+    writeFileSync(join(dir, 'new.txt'), 'fresh\n');
+    const t2 = await git.snapshot!([]);
+    const d = await git.diffTrees!(t1, t2);
+    assert.deepEqual([...d.files].sort(), ['a.txt', 'new.txt']);
+    assert.ok(d.stat.length >= 3, d.stat.join('\n'));
+    assert.match(d.stat[d.stat.length - 1]!, /2 files changed/);
+    assert.ok(d.stat.some((l) => l.includes('new.txt')));
+  });
+});
+
+test('diffTrees: a commit made between the snapshots does not hide changes since the baseline', async () => {
+  await withRepo(async (dir) => {
+    writeFileSync(join(dir, 'a.txt'), 'one\n');
+    sh(dir, 'add', '-A');
+    sh(dir, 'commit', '-q', '-m', 'init');
+    const git = createGit(dir);
+    const t1 = await git.snapshot!([]);
+    writeFileSync(join(dir, 'b.txt'), 'b\n');
+    sh(dir, 'add', '-A');
+    sh(dir, 'commit', '-q', '-m', 'between');
+    writeFileSync(join(dir, 'c.txt'), 'c\n');
+    const t2 = await git.snapshot!([]);
+    const d = await git.diffTrees!(t1, t2);
+    assert.deepEqual([...d.files].sort(), ['b.txt', 'c.txt']);
+  });
+});
+
+test('diffTrees: equal trees give empty stat and files', async () => {
+  await withRepo(async (dir) => {
+    writeFileSync(join(dir, 'a.txt'), 'one\n');
+    const git = createGit(dir);
+    const t1 = await git.snapshot!([]);
+    const t2 = await git.snapshot!([]);
+    assert.deepEqual(await git.diffTrees!(t1, t2), { stat: [], files: [] });
+  });
+});
+
+test('diffTrees: a workdir below the repo root reports workdir-relative paths', async () => {
+  await withRepo(async (dir) => {
+    mkdirSync(join(dir, 'sub'));
+    writeFileSync(join(dir, 'sub', 'x.txt'), 'x\n');
+    sh(dir, 'add', '-A');
+    sh(dir, 'commit', '-q', '-m', 'init');
+    const git = createGit(join(dir, 'sub'));
+    const t1 = await git.snapshot!([]);
+    writeFileSync(join(dir, 'sub', 'x.txt'), 'y\n');
+    writeFileSync(join(dir, 'outside.txt'), 'o\n');
+    const t2 = await git.snapshot!([]);
+    const d = await git.diffTrees!(t1, t2);
+    assert.deepEqual(d.files, ['x.txt']);
+  });
+});
+
+test('diffTrees: an unknown tree throws', async () => {
+  await withRepo(async (dir) => {
+    await assert.rejects(createGit(dir).diffTrees!('0'.repeat(40), '1'.repeat(40)), Error);
+  });
+});

@@ -73,7 +73,7 @@ const taskRun = (): Scripts => ({
 async function withRun(
   scripts: Scripts,
   fn: (e: { runDir: string; runsDir: string; dir: string }) => Promise<void>,
-  o: { git?: Git; withDelegate?: boolean; goal?: string } = {},
+  o: { git?: Git; withDelegate?: boolean; goal?: string; config?: HarnessConfig } = {},
 ): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'harness-status-'));
   try {
@@ -93,7 +93,7 @@ async function withRun(
     };
     const provider = new FakeProvider(popts);
     const engine = createStackEngine({
-      config: BASE,
+      config: o.config ?? BASE,
       workdir,
       provider,
       clock,
@@ -344,4 +344,48 @@ test('renderReport: ## Watchdog lists alerts and the stop line', async () => {
       ),
     );
   });
+});
+
+// ---- harness auto-accept label (ANT-91)
+
+const snapshotGit: Git = {
+  async assertRepo() {},
+  async commitAll() {
+    return 'abc1234';
+  },
+  async snapshot() {
+    return 'tree0';
+  },
+  async diffTrees() {
+    return { stat: [], files: [] };
+  },
+};
+
+/** root pushes a step with a passing check; the harness accepts it, so the root never calls judge_step. */
+const autoRun = (): Scripts => ({
+  'F-0001': bgScripts(),
+  'F-0002': [
+    approach('root approach'),
+    run({ calls: [taskCreate('Data model'), push({ task: 'T-0001', criteria: [{ text: 'node runs', check: 'node -v' }] })] }),
+    run({ calls: [call('complete_step', { outcome: 'done', summary: 'root done', assessment: 'ok' })] }),
+  ],
+  'F-0003': [
+    approach('step approach'),
+    run({ calls: [call('complete_step', { outcome: 'done', summary: 'step summary', assessment: 'criteria met' })] }),
+  ],
+});
+
+const autoConfig: HarnessConfig = { ...BASE, judge: { ...BASE.judge, autoAccept: true } };
+
+test('a harness auto-accepted step shows "accept (harness)" in status and in the report frame table', async () => {
+  await withRun(
+    autoRun(),
+    async ({ runDir }) => {
+      const r = await buildStatus(runDir);
+      assert.equal(r.frames.rows.find((f) => f.id === 'F-0003')!.verdict, 'accept (harness)');
+      const md = await renderReport(runDir);
+      assert.match(md, /^\|.*F-0003.*accept \(harness\).*\|$/m);
+    },
+    { git: snapshotGit, config: autoConfig },
+  );
 });

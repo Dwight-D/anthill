@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { DEFAULT_CONFIG, type HarnessConfig } from '../src/config.ts';
@@ -1185,5 +1185,269 @@ test('commit body falls back to the task summary when the closing task_update gi
     const body = sh(env.workdir, 'log', '-1', '--format=%B');
     assert.match(body, /Task B summary/);
     assert.doesNotMatch(body, /EARLIER-EVIDENCE/);
+  });
+});
+
+// ---------------------------------------------------------------- step evidence and auto-accept (ANT-91)
+
+const CHECK_JS = [
+  "const fs = require('fs');",
+  "console.log('CHECK-OUT-MARK');",
+  "if (!fs.existsSync('a.txt')) { console.error('CHECK-FAIL-MARK'); process.exit(1); }",
+  '',
+].join('\n');
+
+const judgeOn = (over: Partial<HarnessConfig['judge']> = {}): HarnessConfig => ({
+  ...BASE,
+  judge: { ...BASE.judge, autoAccept: true, ...over },
+});
+
+/** Commit check.js so the baseline already contains it. */
+function seedCheck(workdir: string): void {
+  writeFileSync(join(workdir, 'check.js'), CHECK_JS);
+  sh(workdir, 'add', '-A');
+  sh(workdir, 'commit', '-m', 'add check');
+}
+
+const checkedPush = (extra: Record<string, unknown> = {}): FakeCall =>
+  push({ task: 'T-0001', criteria: [{ text: 'a.txt exists', check: 'node check.js' }], ...extra });
+
+/** root: task + checked push; child writes a.txt (or runs `childTurn`); `rootRest` are the root's later runs. */
+function evidenceScripts(workdir: string, rootRest: FakeRunScript[], childWrites = true): Scripts {
+  return {
+    'F-0001': bgScripts(),
+    'F-0002': [approach('root approach'), run({ calls: [taskCreate('Task A'), checkedPush()] }), ...rootRest],
+    'F-0003': [
+      approach('step approach'),
+      run(
+        childWrites
+          ? writes('a.txt', workdir, { calls: [completeStep({ summary: 'A done', files: ['a.txt'] })] })
+          : { calls: [completeStep({ summary: 'A done' })] },
+      ),
+    ],
+  };
+}
+
+const popAppend = (env: Env): string => env.provider.calls.filter((c) => c.request.frameId === 'F-0002')[2]!.request.append;
+
+test('evidence (real repo): the pop message holds the diff stat and check result; files and events record it', async () => {
+  const holder: Scripts = {};
+  await withEnv({ scripts: holder, git: 'real' }, async (env) => {
+    seedCheck(env.workdir);
+    Object.assign(
+      holder,
+      evidenceScripts(env.workdir, [run({ calls: [judge('F-0003'), completeStep({ summary: 'root done' })] })]),
+    );
+    const rec = await env.start();
+    assert.equal(rec.status, 'done');
+    const append = popAppend(env);
+    assert.match(append, /Evidence \(gathered by the harness\)/);
+    assert.match(append, /Diff since the step began:/);
+    assert.match(append, /a\.txt/);
+    assert.match(append, /exit 0/);
+    assert.match(append, /\$ node check\.js/);
+    assert.match(append, /CHECK-OUT-MARK/);
+    assert.match(append, /Judge F-0003 first/);
+
+    const s = env.open();
+    const dir = join(s.runDir, 'evidence', 'F-0003');
+    for (const f of ['evidence.md', 'evidence.json', 'check-1.log']) assert.ok(existsSync(join(dir, f)), f);
+    assert.match(readFileSync(join(dir, 'check-1.log'), 'utf8'), /CHECK-OUT-MARK/);
+    const json = JSON.parse(readFileSync(join(dir, 'evidence.json'), 'utf8'));
+    assert.equal(json.child, 'F-0003');
+    assert.equal(json.checks[0].exit, 0);
+    assert.match(readFileSync(join(dir, 'evidence.md'), 'utf8'), /Evidence \(gathered by the harness\)/);
+
+    const ev = (await s.events.read({ types: ['evidence'] }))[0]!;
+    assert.equal(ev.child, 'F-0003');
+    assert.equal(ev.path, 'evidence/F-0003/evidence.md');
+    assert.equal(ev.checks, 1);
+    assert.equal(ev.passed, 1);
+    const ck = (await s.events.read({ types: ['check'] }))[0]!;
+    assert.equal(ck.n, 1);
+    assert.equal(ck.exit, 0);
+    assert.equal(typeof (await s.events.read({ types: ['push'] }))[1]!.baseline, 'string');
+    const child = await s.frames.get('F-0003');
+    assert.equal(child.evidence?.path, 'evidence/F-0003/evidence.md');
+    assert.ok(child.baseline?.tree);
+  });
+});
+
+test('evidence (real repo): a failing check shows exit 1 and its output tail', async () => {
+  const holder: Scripts = {};
+  await withEnv({ scripts: holder, git: 'real' }, async (env) => {
+    seedCheck(env.workdir);
+    Object.assign(
+      holder,
+      evidenceScripts(env.workdir, [run({ calls: [judge('F-0003', 'rework'), completeStep({ summary: 'root done' })] })], false),
+    );
+    await env.start();
+    const append = popAppend(env);
+    assert.match(append, /\[fail\] exit 1/);
+    assert.match(append, /CHECK-FAIL-MARK/);
+    const ck = (await env.open().events.read({ types: ['check'] }))[0]!;
+    assert.equal(ck.exit, 1);
+  });
+});
+
+test('auto-accept on (real repo): the harness accepts, commits before the parent next cycle, no judge_step is needed', async () => {
+  const holder: Scripts = {};
+  const countAtNextCycle: string[] = [];
+  await withEnv({ scripts: holder, git: 'real', config: judgeOn() }, async (env) => {
+    seedCheck(env.workdir);
+    Object.assign(
+      holder,
+      evidenceScripts(env.workdir, [
+        run(() => {
+          countAtNextCycle.push(sh(env.workdir, 'rev-list', '--count', 'HEAD'));
+          return { calls: [completeStep({ summary: 'root done' })] };
+        }),
+      ]),
+    );
+    const rec = await env.start();
+    assert.equal(rec.status, 'done');
+    assert.deepEqual(countAtNextCycle, ['3'], 'task commit exists before the parent next cycle');
+    assert.equal(sh(env.workdir, 'log', '-1', '--format=%s'), 'T-0001: Task A');
+    assert.deepEqual(sh(env.workdir, 'show', '--name-only', '--format=', 'HEAD').split('\n'), ['a.txt']);
+
+    const s = env.open();
+    const t = await s.tasks.get('T-0001');
+    assert.equal(t.status, 'done');
+    assert.equal(t.commit, sh(env.workdir, 'rev-parse', 'HEAD'));
+    const accepts = await s.events.read({ types: ['auto_accept'] });
+    assert.equal(accepts.length, 1);
+    assert.equal(accepts[0]!.child, 'F-0003');
+    assert.equal((await s.events.read({ types: ['auto_accept_refused'] })).length, 0);
+    const judges = await s.events.read({ types: ['judge'] });
+    assert.equal(judges.length, 1);
+    assert.equal(judges[0]!.by, 'harness');
+    const child = await s.frames.get('F-0003');
+    assert.equal(child.verdict?.kind, 'accept');
+    assert.equal(child.verdict?.by, 'harness');
+    assert.equal((await s.frames.get('F-0002')).awaitingVerdict, undefined);
+
+    const append = popAppend(env);
+    assert.match(append, /Accepted by the harness/);
+    assert.match(append, /No judge_step needed/);
+    assert.doesNotMatch(append, /Judge F-0003 first/);
+  });
+});
+
+test('auto-accept off (real repo): awaitingVerdict is set, push_step is refused until judge_step, no auto_accept events', async () => {
+  const holder: Scripts = {};
+  const seen: { content: string; isError: boolean }[] = [];
+  await withEnv({ scripts: holder, git: 'real' }, async (env) => {
+    seedCheck(env.workdir);
+    Object.assign(
+      holder,
+      evidenceScripts(env.workdir, [
+        run(grab(seen, [push()]), grab(seen, [judge('F-0003'), completeStep({ summary: 'root done' })])),
+      ]),
+    );
+    const rec = await env.start();
+    assert.equal(rec.status, 'done');
+    assert.equal(seen[0]!.isError, true);
+    assert.match(seen[0]!.content, /judge step F-0003 first/);
+    const s = env.open();
+    assert.equal((await s.events.read({ types: ['auto_accept'] })).length, 0);
+    assert.equal((await s.events.read({ types: ['auto_accept_refused'] })).length, 0);
+    const judges = await s.events.read({ types: ['judge'] });
+    assert.equal(judges.length, 1);
+    assert.equal('by' in judges[0]!, false);
+    assert.equal((await s.frames.get('F-0003')).verdict?.by, undefined);
+  });
+});
+
+test('auto-accept (real repo): a failing check refuses and the judge is asked', async () => {
+  const holder: Scripts = {};
+  await withEnv({ scripts: holder, git: 'real', config: judgeOn() }, async (env) => {
+    seedCheck(env.workdir);
+    Object.assign(
+      holder,
+      evidenceScripts(env.workdir, [run({ calls: [judge('F-0003', 'rework'), completeStep({ summary: 'root done' })] })], false),
+    );
+    await env.start();
+    const s = env.open();
+    assert.equal((await s.events.read({ types: ['auto_accept'] })).length, 0);
+    const refused = await s.events.read({ types: ['auto_accept_refused'] });
+    assert.equal(refused.length, 1);
+    assert.match(String(refused[0]!.reason), /check 1 failed \(exit 1\)/);
+    assert.match(popAppend(env), /Judge F-0003 first/);
+  });
+});
+
+test('auto-accept (real repo): a diff that touches a file the check names is refused', async () => {
+  const holder: Scripts = {};
+  await withEnv({ scripts: holder, git: 'real', config: judgeOn() }, async (env) => {
+    seedCheck(env.workdir);
+    holder['F-0001'] = bgScripts();
+    holder['F-0002'] = [
+      approach('root approach'),
+      run({ calls: [taskCreate('Task A'), checkedPush()] }),
+      run({ calls: [judge('F-0003'), completeStep({ summary: 'root done' })] }),
+    ];
+    holder['F-0003'] = [
+      approach('step approach'),
+      run(() => {
+        writeFileSync(join(env.workdir, 'a.txt'), 'a\n');
+        appendFileSync(join(env.workdir, 'check.js'), '// weakened\n');
+        return { calls: [completeStep({ summary: 'A done' })] };
+      }),
+    ];
+    const rec = await env.start();
+    assert.equal(rec.status, 'done');
+    const s = env.open();
+    assert.equal((await s.events.read({ types: ['auto_accept'] })).length, 0);
+    const refused = await s.events.read({ types: ['auto_accept_refused'] });
+    assert.equal(refused.length, 1);
+    assert.match(String(refused[0]!.reason), /check\.js/);
+    const judges = await s.events.read({ types: ['judge'] });
+    assert.equal(judges.length, 1);
+    assert.equal('by' in judges[0]!, false);
+    assert.match(popAppend(env), /Judge F-0003 first/);
+  });
+});
+
+test('auto-accept: plain-string criteria are refused (criteria without checks) and the judge is asked', async () => {
+  const holder: Scripts = {};
+  await withEnv({ scripts: holder, git: 'real', config: judgeOn() }, async (env) => {
+    Object.assign(holder, {
+      'F-0001': bgScripts(),
+      'F-0002': [
+        approach('root approach'),
+        run({ calls: [taskCreate('Task A'), push({ task: 'T-0001' })] }),
+        run({ calls: [judge('F-0003'), completeStep({ summary: 'root done' })] }),
+      ],
+      'F-0003': stepDone(),
+    } satisfies Scripts);
+    await env.start();
+    const s = env.open();
+    const refused = await s.events.read({ types: ['auto_accept_refused'] });
+    assert.equal(refused.length, 1);
+    assert.match(String(refused[0]!.reason), /criteria without checks/);
+    assert.ok(existsSync(join(s.runDir, 'evidence', 'F-0003', 'evidence.md')), 'diff-only evidence is still written');
+  });
+});
+
+test('evidence with a Git that has no snapshot: diff unavailable, the check still runs, auto-accept is refused', async () => {
+  const holder: Scripts = {};
+  await withEnv({ scripts: holder, config: judgeOn() }, async (env) => {
+    writeFileSync(join(env.workdir, 'check.js'), CHECK_JS);
+    Object.assign(
+      holder,
+      evidenceScripts(env.workdir, [run({ calls: [judge('F-0003'), completeStep({ summary: 'root done' })] })]),
+    );
+    const rec = await env.start();
+    assert.equal(rec.status, 'done');
+    const s = env.open();
+    const md = readFileSync(join(s.runDir, 'evidence', 'F-0003', 'evidence.md'), 'utf8');
+    assert.match(md, /unavailable/);
+    assert.match(md, /exit 0/);
+    assert.ok(existsSync(join(s.runDir, 'evidence', 'F-0003', 'check-1.log')));
+    assert.equal((await s.events.read({ types: ['check'] })).length, 1);
+    assert.equal((await s.events.read({ types: ['auto_accept'] })).length, 0);
+    const refused = await s.events.read({ types: ['auto_accept_refused'] });
+    assert.equal(refused.length, 1);
+    assert.match(String(refused[0]!.reason), /diff unavailable/);
   });
 });

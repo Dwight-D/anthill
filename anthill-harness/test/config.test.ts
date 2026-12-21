@@ -348,3 +348,47 @@ test('loadConfig merges a partial notify from a config file', () => {
     assert.equal(c.notify.timeoutSeconds, 10);
   });
 });
+
+// ---------------------------------------------------------------- judge (ANT-91)
+
+test('judge defaults: autoAccept off, caps and guard patterns', () => {
+  const j = DEFAULT_CONFIG.judge;
+  assert.equal(j.autoAccept, false);
+  assert.equal(j.checkTimeoutSeconds, 300);
+  assert.equal(j.outputTailChars, 1500);
+  assert.equal(j.diffStatMaxLines, 30);
+  assert.equal(j.maxChecks, 8);
+  assert.equal(j.shell, null);
+  for (const p of ['**/test/**', '**/*.test.*', '**/*.spec.*', '**/package.json', '**/Makefile']) {
+    assert.ok(j.guardPatterns.includes(p), p);
+  }
+});
+
+test('withDefaults fills judge for a snapshot that lacks it', () => {
+  const { judge: _j, ...old } = DEFAULT_CONFIG;
+  assert.deepEqual(withDefaults(old).judge, DEFAULT_CONFIG.judge);
+});
+
+test('judge rejects an empty shell array, unknown keys and non-positive numbers', () => {
+  const j = DEFAULT_CONFIG.judge;
+  const ok = (judge: unknown) => HarnessConfigSchema.safeParse({ ...DEFAULT_CONFIG, judge }).success;
+  assert.equal(ok(j), true);
+  assert.equal(ok({ ...j, shell: [] }), false);
+  assert.equal(ok({ ...j, shell: ['sh', '-c'] }), true);
+  assert.equal(ok({ ...j, bogus: 1 }), false);
+  assert.equal(ok({ ...j, maxChecks: 0 }), false);
+  assert.equal(ok({ ...j, checkTimeoutSeconds: 0 }), false);
+  assert.equal(ok({ ...j, checkTimeoutSeconds: 0.5 }), true);
+  assert.throws(() => withDefaults({ ...DEFAULT_CONFIG, judge: { ...j, shell: [] } }), ConfigError);
+});
+
+test('loadConfig merges a partial judge from a config file', () => {
+  withDir((dir) => {
+    const file = join(dir, 'c.json');
+    writeFileSync(file, JSON.stringify({ judge: { autoAccept: true } }));
+    const c = loadConfig({ workdir: dir, configFile: file });
+    assert.equal(c.judge.autoAccept, true);
+    assert.equal(c.judge.maxChecks, 8);
+    assert.deepEqual(c.judge.guardPatterns, DEFAULT_CONFIG.judge.guardPatterns);
+  });
+});
