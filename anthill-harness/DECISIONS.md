@@ -47,11 +47,16 @@ waiting for data).
 - **Options.** (a) The child's own summary and assessment. (b) Evidence the harness gathers:
   diff stat and the output of executable criteria the harness runs, plus the child's summary.
   (c) As (b), and accept without a model call when every criterion is executable and passes.
-- **In force: (a).** **Planned (ANT-91): (b), with (c) only when the parent wrote the check command and
-  the child did not edit the files that command depends on** (else a step can weaken its own
-  tests and pass).
-- **Implications.** Criteria become partly executable (a command per criterion where possible).
-  Auto-accept saves a judge request per step; keep it behind a config switch.
+- **In force: (b), and (c) behind the switch `judge.autoAccept` (default false)** (ANT-91). (c)
+  applies only when the parent wrote the check command of every criterion, every check passes, and
+  the child did not edit the files those commands depend on (else a step can weaken its own tests
+  and pass).
+- **Implications.** Criteria are lists with an optional check command each. At every step pop the
+  harness writes `evidence/<frame>/{evidence.md, evidence.json, check-<n>.log}` in the run
+  directory and the pop message carries the evidence block (diff stat, check exit codes and
+  output tails; caps in `judge.*`). Auto-accept saves a judge request per step. To compare, flip
+  `judge.autoAccept` and compare `metrics.json` `judging` (checks, auto-accepted, refused, model
+  verdicts) and the requests and USD of the runs.
 
 ## D4. When to descend (push a step)
 

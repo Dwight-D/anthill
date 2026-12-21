@@ -157,7 +157,7 @@ export async function buildStatus(runDir: string, opts: { events?: number } = {}
         status: f.status,
         ...(f.task ? { task: f.task } : {}),
         ...(f.outcome ? { outcome: f.outcome } : {}),
-        ...(f.verdict ? { verdict: f.verdict.kind } : {}),
+        ...(f.verdict ? { verdict: f.verdict.by ? `${f.verdict.kind} (${f.verdict.by})` : f.verdict.kind } : {}),
         maxContextTokens: f.maxContextTokens,
         requests: f.requests,
       })),

@@ -562,9 +562,18 @@ type RunTextFile = 'goal.md' | 'input.md' | 'background.md' | 'charter.md' | 'pl
   /** Breadcrumb from the background frame's complete_step; becomes the root frame's `next`. */
   rootNext?: string;
 
+/** One criterion; `check` is a shell command run in the workdir, `paths` the workdir-relative
+ *  files, directories or globs the check depends on. */
+export interface Criterion { text: string; check?: string; paths?: string[] }
 export interface StepContract {
-  criteria: string;   // how the pusher will judge the step's outcome
+  criteria: string;   // how the pusher will judge the step's outcome (the criteria list rendered as text)
   then: string;       // what the pusher does after the step returns
+  items?: Criterion[]; // the criteria as a list, when the pusher gave one
+}
+export interface EvidenceRef {
+  path: string;       // run-dir relative: evidence/F-0003/evidence.md
+  diffFiles: number | null; checks: number; passed: number; timedOut: number;
+  auto: 'off' | 'accepted' | 'refused';
 }
 export type Verdict = 'accept' | 'rework' | 'reject';
 
@@ -576,8 +585,12 @@ export type Verdict = 'accept' | 'rework' | 'reject';
   /** Set on a parent at a step child's pop; cleared by judge_step. While set, push_step
    *  and complete_step return an error (verdict gate, §5.4 B). */
   awaitingVerdict?: string;           // child frame id
-  /** Set on a step frame by its parent's judge_step. */
-  verdict?: { kind: Verdict; reason: string };
+  /** Set on a step frame by its parent's judge_step, or by the harness's auto-accept (`by: 'harness'`). */
+  verdict?: { kind: Verdict; reason: string; by?: 'harness' };
+  /** Step frames: work-tree snapshot (git tree sha) taken when the step was pushed (§5.10). */
+  baseline?: { tree: string; at: string };
+  /** Step frames: the evidence the harness gathered at the pop (§5.10). */
+  evidence?: EvidenceRef;
   /** The frame's own assessment from complete_step. */
   assessment?: string;
 
@@ -587,7 +600,8 @@ export interface Charter {
 
 /** FrameIntent with the contract fields: the push and complete members carry these fields. */
 export type FrameIntent =
-  | { kind: 'push'; brief: string; task?: string; criteria: string; next: string; then: string; refs: string[]; tier?: Tier }
+  | { kind: 'push'; brief: string; task?: string; criteria: string; items?: Criterion[]; next: string; then: string;
+      refs: string[]; tier?: Tier }
   | { kind: 'complete'; outcome: 'done' | 'partial' | 'blocked'; summary: string; files: string[];
       assessment?: string; charter?: Charter; next?: string }
   | { kind: 'fail'; reason: string }
@@ -612,6 +626,11 @@ export interface Git {
   /** Stage everything except the excluded paths and commit.
    *  Returns the new HEAD sha, or undefined when nothing is staged (no commit made). */
   commitAll(message: { subject: string; body?: string }, exclude: string[]): Promise<string | undefined>;
+  /** Tree sha of the work tree under the workdir: tracked and untracked files, except gitignored
+   *  ones and the excluded paths. Leaves HEAD, the index and the work tree untouched. */
+  snapshot?(exclude: string[]): Promise<string>;
+  /** `git diff --stat` lines (last line is the summary) and changed paths, workdir-relative. */
+  diffTrees?(from: string, to: string): Promise<{ stat: string[]; files: string[] }>;
 }
 export function createGit(workdir: string): Git;
 ```
@@ -627,9 +646,33 @@ export function createGit(workdir: string): Git;
 
 A non-zero exit of any step throws an error carrying the command and stderr.
 
+`snapshot` copies the real index to a temporary file (`GIT_INDEX_FILE`; an empty index in a
+repository without one), runs `git add -A -- .`, unstages each excluded path with
+`git rm -r --cached -q --ignore-unmatch`, and returns `git write-tree`; the temporary directory is
+removed afterwards. The real index, HEAD and the work tree are not touched. `diffTrees` runs
+`git diff --no-renames --relative --stat=200 <from> <to>` and `--name-only`; equal trees give empty
+lists. Both are optional members: a Git double without them makes evidence report the diff as
+unavailable.
+
 ### 4.4 Engine pieces
 
 ```ts
+// core/engine/evidence.ts (§5.10)
+export const CHECK_LOG_MAX_BYTES = 65536;
+export interface CheckResult { n: number; criterion: string; command: string;
+  exit: number | null; signal?: string; timedOut: boolean; ms: number; tail: string; error?: string }
+export type DiffEvidence = { stat: string[]; files: string[] } | { unavailable: string };
+export interface Evidence { child: string; diff: DiffEvidence; checks: CheckResult[]; criteria?: number; ms: number }
+export interface AutoDecision { result: 'off' | 'accepted' | 'refused'; reason: string }
+export function runCheck(command: string, o: { cwd: string; timeoutMs: number; shell: string[] | null;
+  tailChars: number; logPath: string }): Promise<Omit<CheckResult, 'n' | 'criterion' | 'command'>>;
+export function commandPaths(command: string, workdir: string): string[];
+export function isGuarded(file: string, items: Criterion[], workdir: string, patterns: string[]): string | undefined;
+export function decideAutoAccept(f: FrameRecord, e: Evidence, judge: HarnessConfig['judge'], workdir: string): AutoDecision;
+export function renderEvidence(e: Evidence, d: AutoDecision, judge: HarnessConfig['judge']): string;
+export function collectEvidence(o: { workdir: string; runDir: string; frame: FrameRecord; git: Git;
+  exclude: string[]; judge: HarnessConfig['judge']; onCheck?: (r: CheckResult) => Promise<void> }): Promise<Evidence>;
+
 // core/engine/budget.ts
 export interface BudgetLimits { cap: number; soft: number; hard: number }
 export type BudgetAction = 'none' | 'soft' | 'hard';
@@ -786,7 +829,7 @@ Let F be the bottom frame of the stack.
 
 | Result / intent | Transition |
 |---|---|
-| `end_frame` + intent `push` | Create child C: kind `step`, depth F.depth+1, tier `intent.tier ?? config.models.frame`, task = intent.task, `contract = {criteria, then}`, `next = intent.next`, head = `renderStepHead({frameId, depth, parent, brief, criteria, refs, task?})` with `refs` as absolute paths. F.next = intent.then. Linked task → `in-progress`, `frame: C`. F → `waiting`; push C on the stack. Event `push`. |
+| `end_frame` + intent `push` | Create child C: kind `step`, depth F.depth+1, tier `intent.tier ?? config.models.frame`, task = intent.task, `contract = {criteria, then, items?}`, `next = intent.next`, head = `renderStepHead({frameId, depth, parent, brief, criteria, refs, task?})` with `refs` as absolute paths. F.next = intent.then. Linked task → `in-progress`, `frame: C`. C.baseline = a work-tree snapshot (`git.snapshot`, §5.10). F → `waiting`; push C on the stack. Event `push` (with `baseline`). |
 | `end_frame` + intent `complete` | F's summary = intent.summary; outcome = intent.outcome; files = intent.files; assessment = intent.assessment. Linked task: `done` → stays `in-progress`, Evidence += summary, Log += "completed by <F.id>; awaiting verdict"; `partial` → stays `in-progress`, Log += "partial: <first line>"; `blocked` → status `blocked`, Log += summary first line. Pop F (§5.5). |
 | `end_frame` + intent `fail` | summary = "failed: " + reason; outcome `failed`; linked task → `blocked`, Log += reason. Pop F. |
 | `end_frame` + intent `escalate` | F → `escalated`; run → `escalated`; event `escalation`; release lock; exit 3. |
@@ -816,8 +859,9 @@ commits).
    maxContextTokens, requests, cycles}`.
 2. Remove F from the stack. If the stack is empty, F was the background or
    root frame: continue at §5.2 step 3 or §5.3 step 2.
-3. Parent P: status `running`; P.pending = `{kind:'pop', child: F.id}`;
-   when F is a step frame, P.awaitingVerdict = F.id. Continue at §5.4 B
+3. When F is a step frame, the harness gathers its evidence (§5.10) and may auto-accept it.
+4. Parent P: status `running`; P.pending = `{kind:'pop', child: F.id}`;
+   when F is a step frame without a verdict, P.awaitingVerdict = F.id. Continue at §5.4 B
    with P. P's next cycle starts from P's anchor.
 
 **What the parent retains after a pop.** Exactly: the conversation up to P's
@@ -825,7 +869,7 @@ anchor (the system prompt, P's ancestors' heads and approaches, P's head, P's
 approach), followed by one new user message, the cycle message, whose
 "Last step result" section holds F's id, task id, outcome, the first line of
 F's brief and the criteria P set at push, F's summary
-(≤ `distill.summaryMaxTokens`), F's assessment, and file list, and whose
+(≤ `distill.summaryMaxTokens`), F's assessment, file list and, for a step frame, the evidence block (§5.10), and whose
 "Next" section holds P's own breadcrumb (the `then` P gave at push). Nothing else from F, and
 nothing from P's previous cycle (its tool calls, reads, or reasoning), is in
 P's context. Durable facts from that cycle are in tasks, notes and the plan,
@@ -881,8 +925,9 @@ When a task reaches `done`, the harness — deterministic engine code, never
 the agent — commits the workdir changes on the current branch:
 
 1. Trigger point: the end of every cycle, for tasks returned by
-   `TaskStore.uncommitted()`. A task reaches `done` either through the
-   parent's `judge_step` verdict `accept` on the step that worked it, or
+   `TaskStore.uncommitted()`. A task reaches `done` through the
+   parent's `judge_step` verdict `accept` on the step that worked it, through the harness's
+   auto-accept (§5.10; committed at the pop, before the parent's next cycle), or
    through `task_update`. Commits run only between model runs.
 2. Message: subject `<T-id>: <title>`; body = the first line of the
    accepted step's summary (judge_step path), else the first line of the
@@ -900,6 +945,61 @@ the agent — commits the workdir changes on the current branch:
 When several tasks reach `done` in one cycle, the first commit (in
 closed-at order) holds all changes; the others are `commit_skipped`.
 Agents never commit, push or switch branches (system prompt, §6.4).
+
+### 5.10 Step evidence and auto-accept
+
+The parent judges a popped step on evidence the harness gathers, next to the child's own report.
+`push_step` criteria may each carry a check command (a test, a build, a grep); the pusher writes
+it, and a step frame has no tool that edits its own contract.
+
+**Baseline.** At push the harness snapshots the work tree (`git.snapshot`, excluding `.harness`,
+the runs directory and the notify outbox) and stores `child.baseline = {tree, at}`. A snapshot
+failure logs `error {where: 'evidence'}`; the run continues without a baseline.
+
+**Evidence at pop** (`finishPop`, idempotent, rerun on resume). For a step frame with a parent and
+no `evidence` record:
+1. Diff: snapshot again and `git.diffTrees(baseline, now)`: stat lines and changed files. A missing
+   baseline, a Git without `snapshot`/`diffTrees`, or a git error gives `unavailable (<reason>)`.
+2. Checks: each `contract.items[i].check`, in order, sequentially, in the workdir, for every
+   outcome. Each runs with `judge.shell` (default: the platform shell), stdin closed, `CI=1`, a
+   timeout of `judge.checkTimeoutSeconds` (the process tree is killed on timeout). Output goes to
+   `evidence/<frame>/check-<n>.log` (last 64 KiB); the evidence keeps the last
+   `judge.outputTailChars` characters. Event `check {child, n, exit, timedOut, ms}` after each.
+3. Decision (`decideAutoAccept`), below.
+4. Write `evidence/<frame>/evidence.md` (the block the parent reads), `evidence.json`
+   (structured), set `child.evidence`, event `evidence`.
+5. On `accepted`: events `auto_accept` and `judge {by: 'harness'}`; the verdict `accept` is set
+   with `by: 'harness'` (same effects on the task as `judge_step`), and the task is committed at
+   once (§5.9). On `refused` with the switch on: event `auto_accept_refused {child, reason}`.
+6. The parent's `awaitingVerdict` is set only when the child has no verdict.
+An unexpected failure in 1-4 is logged as `error {where: 'evidence'}`; a run never fails on
+evidence. A kill between steps reruns from the first missing record.
+
+**Auto-accept rule** (`decideAutoAccept`). With `judge.autoAccept` true (default false) a step is
+accepted without a model call when all hold; the first failing condition is the refusal reason:
+outcome `done`; every criterion is given in the list form and carries a check; the diff is
+available; every check exited 0 within its timeout; no changed file is guarded. A file is guarded
+when it matches, for any criterion, an entry of its `paths`, or a command token that names an
+existing file or directory inside the workdir (a directory guards everything below it), or a
+glob of `judge.guardPatterns` (default: test directories, `*.test.*`, `*.spec.*`, `*_test.*`,
+`test_*.py`, `package.json`, `Makefile`). So a step cannot weaken the checks that judge it and
+still pass unreviewed.
+
+**Evidence block** (the body of `evidence.md`, appended to the pop message):
+```
+Evidence (gathered by the harness):
+Diff since the step began: <summary line | no changes | unavailable (<reason>)>
+<at most judge.diffStatMaxLines file lines, then "... +K more files">
+Checks: <none (no criterion carries a check) | k of m criteria carry a check>
+- [pass|fail|timeout] exit <x|none>, <s.s> s - <criterion first line>
+  $ <command>
+  <output tail, indented>
+Auto-accept: <off | accepted: <reason> | refused: <reason>>
+```
+The block is capped by config (`diffStatMaxLines`, `outputTailChars`, `maxChecks` checks per
+push), so the judge's context stays small; every measurement is also in `evidence/`, `events.jsonl`
+and `metrics.json` (`judging`, §7.10). Trade-off: a cheap judge (or none) against the guard on
+weakened checks; decision D3 in `DECISIONS.md` records the switch and how to compare.
 
 ---
 
@@ -919,11 +1019,11 @@ semantics differ.
 
 | Tool | Args | Ends frame | Effect |
 |---|---|---|---|
-| `push_step` | `brief: string` (≤ `distill.briefMaxTokens`), `criteria: string` (≤ `briefMaxTokens`; how you will judge the step's outcome), `next: string` (≤ `BREADCRUMB_MAX_TOKENS`; the child's first moves), `then: string` (≤ `BREADCRUMB_MAX_TOKENS`; what you do after it returns: push a further step, or complete), `task?: string`, `refs?: string[]` (paths of notes, tasks, reports the child should read), `tier?: 'small' \| 'medium' \| 'large'` (the child's model tier; default `config.models.frame`) | yes | Records intent `push`. Errors: verdict gate (§5.4 B); depth would exceed `limits.maxDepth`; task unknown or `done`; a text over its cap; a ref that does not exist; caller is a delegate. A ref is an absolute path, a path relative to the run directory, or a path relative to the workdir (first that exists); the child's head lists it as an absolute path. |
+| `push_step` | `brief: string` (≤ `distill.briefMaxTokens`), `criteria: string | {text, check?, paths?}[]` (the list rendered ≤ `briefMaxTokens`; how you will judge the step's outcome; `check` is a command the harness runs at the pop, `paths` the files it depends on; at most `judge.maxChecks` checks), `next: string` (≤ `BREADCRUMB_MAX_TOKENS`; the child's first moves), `then: string` (≤ `BREADCRUMB_MAX_TOKENS`; what you do after it returns: push a further step, or complete), `task?: string`, `refs?: string[]` (paths of notes, tasks, reports the child should read), `tier?: 'small' \| 'medium' \| 'large'` (the child's model tier; default `config.models.frame`) | yes | Records intent `push`. Errors: verdict gate (§5.4 B); more checks than `judge.maxChecks`; depth would exceed `limits.maxDepth`; task unknown or `done`; a text over its cap; a ref that does not exist; caller is a delegate. A ref is an absolute path, a path relative to the run directory, or a path relative to the workdir (first that exists); the child's head lists it as an absolute path. |
 | `complete_step` | `outcome: 'done'\|'partial'\|'blocked'`, `summary: string` (≤ `summaryMaxTokens`; background frame: ≤ `backgroundMaxTokens`), `files?: string[]`, `assessment?: string` (≤ `summaryMaxTokens`; each success criterion met / not met, with evidence), `charter?: {intent: string, criteria: string[], values: string[], baseline?: string, scope?: string}` (rendered ≤ `planMaxTokens`), `next?: string` (≤ `BREADCRUMB_MAX_TOKENS`) | yes | Records intent `complete`. Errors: verdict gate; root or step frame without `assessment`; background frame without `charter` (with at least one criterion) or without `next`; `charter` or `next` from a non-background frame. Root frame: only `outcome: 'done'` accepted (others error: "use fail_step"). |
 | `fail_step` | `reason: string` (≤ `summaryMaxTokens`) | yes | Records intent `fail`. |
 | `escalate` | `question: string`, `context: string`, `options?: string[]` | yes | Creates `E-NNNN`, records intent `escalate`. Used for a decision only the user can make, and when the frame is blocked by the harness or its environment (§6.4). |
-| `judge_step` | `child: string`, `verdict: 'accept'\|'rework'\|'reject'`, `reason: string` (≤ `summaryMaxTokens`; judged against the criteria you set) | no | Only for the caller's `awaitingVerdict` child (else error). Sets child.verdict, clears awaitingVerdict. Linked task: `accept` + child outcome `done` → status `done` (committed at cycle end, §5.9); `accept` + other outcome → status unchanged, Log += "accepted <outcome>: <reason first line>"; `rework` → `in-progress`, Log += "rework: <reason first line>"; `reject` → `blocked`, Log += "rejected: <reason first line>". Event `judge`. Returns the task's new one-line status (or "recorded" when no task). |
+| `judge_step` | `child: string`, `verdict: 'accept'\|'rework'\|'reject'`, `reason: string` (≤ `summaryMaxTokens`; judged against the criteria you set) | no | Only for the caller's `awaitingVerdict` child (else error). Sets child.verdict (the auto-accept sets it with `by: 'harness'`, §5.10), clears awaitingVerdict. Linked task: `accept` + child outcome `done` → status `done` (committed at cycle end, §5.9); `accept` + other outcome → status unchanged, Log += "accepted <outcome>: <reason first line>"; `rework` → `in-progress`, Log += "rework: <reason first line>"; `reject` → `blocked`, Log += "rejected: <reason first line>". Event `judge`. Returns the task's new one-line status (or "recorded" when no task). |
 | `task_create` | `title`, `summary`, `description`, `acceptance`, `priority?`, `order?`, `parent?` | no | Creates `T-NNNN`; returns id and path. |
 | `task_update` | `id`, `status?`, `title?`, `summary?`, `priority?`, `order?`, `acceptance?`, `evidence?` (appended), `log?` (appended) | no | Updates; returns the new one-line status. Error: a step frame sets `status: done` (a step's task becomes done when its parent accepts it with `judge_step`; the root may set done directly). |
 | `task_list` | `status?: TaskStatus[]`, `parent?` | no | Table `id | status | priority | order | title`, ≤ 100 rows, then "+N more". |
@@ -980,11 +1080,14 @@ specific text so it is byte-identical across runs) states:
   completed task itself.
 - Escalate when the goal cannot proceed without a user decision, or when you are blocked. Blocked means the harness lacks a capability you need, a harness bug, or a technical restriction (environment, tooling) stops you; then stop all work and escalate and do not work around it. A feature missing from the target project is not a blocker: you may change the target within your mission.
 - Each frame is a checkpoint. When your work narrows to a subgoal, push it
-  with a self-contained brief, the criteria you will judge it by, the
-  child's first moves (`next`), and what you will do after it returns
+  with a self-contained brief, the criteria you will judge it by (a list;
+  attach a check command to each criterion a command can verify: a test, a
+  build, a grep), the child's first moves (`next`), and what you will do after it returns
   (`then`). Reference the notes, tasks and reports it needs with `refs`.
-- When a step returns, judge it against the criteria you set (`judge_step`)
-  before you push or complete. Accept only what meets them; send back
+- When a step returns, judge it against the criteria you set and the harness
+  evidence in the step result (diff stat, check results); the step's report is
+  its own claim (`judge_step`) before you push or complete. A step the harness
+  auto-accepted needs no `judge_step`. Accept only what meets them; send back
   (`rework`) what is close; reject what is wrong. Then fold the result into
   tasks and the plan, and follow your breadcrumb: push the next step, or
   complete.
@@ -1025,6 +1128,7 @@ containing `*` so the directory never shows up in the workdir's git status.
   watch.json                live watchdog snapshot, rewritten on every check (§8.1)
   events.jsonl
   frames/F-0001/{frame.json, head.md, approach.md, summary.md}
+  evidence/F-0002/{evidence.md, evidence.json, check-<n>.log}   step evidence (§5.10)
   tasks/T-0001-<slug>.md
   notes/<slug>.md
   escalations/E-0001.md
@@ -1111,8 +1215,12 @@ One JSON object per line, `{ts, type, frame?, ...}`. Types and fields:
 | `budget_soft` / `budget_hard` | `contextTokens`, `threshold` |
 | `cap_exceeded` | `contextTokens`, `cap` |
 | `cycle_end` | `reason`, `intent`, `maxContextTokens`, `requests` |
-| `push` | `child`, `task`, `refs` |
-| `judge` | `child`, `task`, `verdict` |
+| `push` | `child`, `task`, `refs`, `baseline?` (the snapshot tree sha) |
+| `judge` | `child`, `task`, `verdict`, `by?` (`harness` for an auto-accept) |
+| `check` | `child`, `n`, `exit`, `timedOut`, `ms` (one per criterion check run at a pop, §5.10) |
+| `evidence` | `child`, `path` (run-dir relative), `diffFiles`, `checks`, `passed`, `timedOut`, `ms`, `auto` (`off`, `accepted`, `refused`) |
+| `auto_accept` | `child`, `task`, `checks` (the harness accepted the step without a judge call) |
+| `auto_accept_refused` | `child`, `reason` (only with `judge.autoAccept` on) |
 | `charter` | `criteria` (count), `chars` |
 | `pop` | `outcome`, `maxContextTokens`, `requests`, `cycles` |
 | `delegate` | `child`, `tier`, `outcome` |
@@ -1164,6 +1272,11 @@ in `config.prices` (§12) and rounded to 6 decimals; a model without a price cou
 listed in `unpriced`. `provider_report.costUsd` is never summed into metrics. Runs written
 before a feature existed (no `provider_report`, partial output counts) still produce a report;
 their snapshots are completed with the current defaults.
+
+`judging` (from events): `autoAccept` (the run's config), `steps` (`evidence` events), `checks`,
+`passed`, `timedOut` (summed from `evidence`), `checkSeconds` (sum of `check.ms`), `autoAccepted`
+(`auto_accept`), `autoRefused` (`auto_accept_refused`), `modelVerdicts` (`judge` events without
+`by`). The text report has one `judging:` line and `runs.jsonl` carries the block.
 
 ### 7.9 Render formats (`core/engine/render.ts`)
 
@@ -1241,7 +1354,7 @@ never enter it.
 ## Last step result
 <one of:
   "None (first cycle)."
-  "Step <C.id> (task <T-id|none>) outcome: <outcome>; max context <tokens>.\nYou pushed it to: <first line of C's brief>\nCriteria you set:\n<C.contract.criteria>\nIts report:\n<summary>\nIts assessment:\n<C.assessment | none (stopped by the harness)>\nFiles: <files|none>"
+  "Step <C.id> (task <T-id|none>) outcome: <outcome>; max context <tokens>.\nYou pushed it to: <first line of C's brief>\nCriteria you set:\n<C.contract.criteria>\nIts report:\n<summary>\nIts assessment:\n<C.assessment | none (stopped by the harness)>\nFiles: <files|none>[\n<evidence block, §5.10>][\nAccepted by the harness (auto-accept): <reason>. No judge_step needed.]"
   "Your last cycle ended without push_step, complete_step, fail_step or escalate. End this cycle with one of them."
   "User answer to <E-id> (<question first line>):\n<answer>"
   "The run was resumed after an interruption. Check task status before continuing."
@@ -1279,7 +1392,8 @@ Last assistant text: <last 800 chars of result.lastText>
 
 Cycle-message size is bounded by the caps: plan ≤ 3k, summary ≤ 1.5k,
 assessment ≤ 1.5k, criteria ≤ 3k, breadcrumb ≤ 0.4k, task table ≤ 40 rows,
-notes ≤ 30 lines (≈ 13k tokens worst case).
+notes ≤ 30 lines, evidence block ≤ `diffStatMaxLines` lines + `maxChecks` x `outputTailChars`
+characters (≈ 13k tokens worst case plus the evidence block).
 
 ---
 
@@ -1684,6 +1798,12 @@ snapshot.
     "frameRetries": 3, "budgetUsd": null, "budgetTokens": null, "hardStop": false, "tickSeconds": 15
   },
   "notify": { "outbox": null, "command": null, "timeoutSeconds": 10 },
+  "judge": {
+    "autoAccept": false, "checkTimeoutSeconds": 300, "outputTailChars": 1500,
+    "diffStatMaxLines": 30, "maxChecks": 8, "shell": null,
+    "guardPatterns": ["**/test/**", "**/tests/**", "**/__tests__/**", "**/*.test.*", "**/*.spec.*",
+      "**/*_test.*", "**/test_*.py", "**/package.json", "**/Makefile"]
+  },
   "claude": { "cliPath": null }
 }
 ```
@@ -1699,6 +1819,13 @@ accepts `null` (rule off).
 argv array (at least one element, no shell) or null; `timeoutSeconds` (positive, fractions
 allowed) bounds one command run. Both channels are off by default. The run's snapshot fixes
 `notify` at `run` time.
+
+`judge` (§5.10): `autoAccept` (boolean, default false) lets the harness accept a step whose
+criteria all carry passing checks without a judge call; `checkTimeoutSeconds` (positive) bounds one
+check; `outputTailChars` caps the output tail kept per check in the evidence; `diffStatMaxLines`
+caps the diff stat lines shown; `maxChecks` caps the checks one `push_step` may carry; `shell` is
+an argv array (command appended as the last argument) or null for the platform shell;
+`guardPatterns` are globs of paths whose change refuses an auto-accept.
 
 `logDir` (string or null): when set, run directories (and `runs.jsonl`) live under it instead of
 `runsDir`; a relative value resolves against the workdir. `prices` maps a model key to USD per
