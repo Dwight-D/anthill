@@ -467,10 +467,10 @@ test('withDefaults gives a snapshot whose descent lacks steer the default true',
   assert.deepEqual(c.descent, { mode: 'eager', pushAtFraction: 0.3, steer: true });
 });
 
-test('delegation defaults: implementChars 12000, ingestChars 80000, steer true', () => {
+test('delegation defaults: implementChars 12000, ingestChars 80000, steer false', () => {
   withDir((dir) => {
-    assert.deepEqual(loadConfig({ workdir: dir }).delegation, { implementChars: 12000, ingestChars: 80000, steer: true });
-    assert.deepEqual(DEFAULT_CONFIG.delegation, { implementChars: 12000, ingestChars: 80000, steer: true });
+    assert.deepEqual(loadConfig({ workdir: dir }).delegation, { implementChars: 12000, ingestChars: 80000, steer: false });
+    assert.deepEqual(DEFAULT_CONFIG.delegation, { implementChars: 12000, ingestChars: 80000, steer: false });
   });
 });
 
@@ -490,5 +490,5 @@ test('delegation: thresholds accept positive integers and null; anything else is
 test('delegation: a config without the block gets the defaults; a partial block fills the rest', () => {
   const { delegation: _d, ...old } = DEFAULT_CONFIG;
   assert.deepEqual(withDefaults(old).delegation, DEFAULT_CONFIG.delegation);
-  assert.deepEqual(withDefaults({ ...old, delegation: { ingestChars: null } }).delegation, { implementChars: 12000, ingestChars: null, steer: true });
+  assert.deepEqual(withDefaults({ ...old, delegation: { ingestChars: null } }).delegation, { implementChars: 12000, ingestChars: null, steer: false });
 });

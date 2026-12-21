@@ -4,6 +4,7 @@ import { delegateLimits } from '../engine/budget.ts';
 import { renderFreshHead, renderFreshResult } from '../engine/render.ts';
 import type { Tier, ToolDef, ToolResult } from '../provider.ts';
 import type { Criterion, FrameRecord } from '../store/frame-store.ts';
+import { createMapStore } from '../store/map-store.ts';
 import { defineTool, fail, firstLine, limitsOf, ok, resolveRef, wrap, type ToolDeps } from './deps.ts';
 import { BREADCRUMB_MAX_TOKENS, criterionSchema, gate, overCap, renderCriteria } from './frame-tools.ts';
 
@@ -16,6 +17,7 @@ interface HandoffArgs {
   next?: string;
   then?: string;
   refs?: string[];
+  concepts?: string[];
 }
 
 const DESCRIPTION =
@@ -25,7 +27,8 @@ const DESCRIPTION =
   'With a task the child\'s work is judged (judge_step, with the harness evidence) and committed as that task on accept; give criteria. ' +
   'Without a task it returns a summary only: no judging, no commit. ' +
   'Use fresh, no task, tier small for bulk reading, searching and summarising: it keeps your context lean. ' +
-  'criteria may be a list; give a criterion a check command when a command can verify it.';
+  'criteria may be a list; give a criterion a check command when a command can verify it. ' +
+  'concepts names entries of your concept map: their summaries and pointers go into the child\'s brief.';
 
 /**
  * The `handoff` tool (§6.2): `context inherit` records a push intent (the engine attaches an
@@ -45,6 +48,7 @@ export function handoffTool(deps: ToolDeps): ToolDef {
       next: z.string().min(1).optional(),
       then: z.string().min(1).optional(),
       refs: z.array(z.string()).optional(),
+      concepts: z.array(z.string()).optional(),
     },
     endsFrame: true,
     handler: wrap(deps, 'handoff', async (a: HandoffArgs, ctx): Promise<ToolResult> => {
@@ -97,6 +101,11 @@ export function handoffTool(deps: ToolDeps): ToolDef {
       const resolved = refs.map((r) => resolveRef(ctx.runDir, workdir, r));
       const missing = refs.filter((_, i) => resolved[i] === undefined);
       if (missing.length > 0) return fail(`refs not found: ${missing.join(', ')}`);
+      const concepts = a.concepts ?? [];
+      if (concepts.length > 0) {
+        const unknown = await createMapStore(ctx.runDir).unknown(concepts);
+        if (unknown.length > 0) return fail(`unknown concepts: ${unknown.join(', ')}`);
+      }
 
       if (inherit) {
         await deps.frames.setIntent(ctx.frameId, {
@@ -109,6 +118,7 @@ export function handoffTool(deps: ToolDeps): ToolDef {
           then: a.then as string,
           refs,
           ...(a.tier ? { tier: a.tier } : {}),
+          ...(concepts.length > 0 ? { concepts } : {}),
         });
         return ok('recorded');
       }
@@ -132,12 +142,16 @@ async function runFreshChild(
   }
   const stamp = deps.stamp ?? (() => isoSeconds(systemClock.now()));
   let taskInfo: { id: string; title: string; path: string; summary: string; acceptance: string } | undefined;
+  let taskConcepts: string[] | undefined;
   if (a.task) {
     const t = await deps.tasks.get(a.task);
+    taskConcepts = t.concepts;
     taskInfo = { id: t.id, title: t.title, path: await deps.tasks.path(t.id), summary: t.summary, acceptance: t.acceptance };
   }
+  const conceptNames = [...new Set([...(a.concepts ?? []), ...(taskConcepts ?? [])])];
   const head = renderFreshHead({
     brief: a.brief,
+    ...(conceptNames.length > 0 ? { concepts: await createMapStore(ctx.runDir).describe(conceptNames) } : {}),
     refs: c.refs,
     ...(a.next ? { next: a.next } : {}),
     ...(c.criteriaText ? { criteria: c.criteriaText } : {}),
@@ -149,6 +163,7 @@ async function runFreshChild(
       depth: caller.depth + 1,
       parent: caller.id,
       tier: a.tier ?? config.models.frame,
+      role: 'worker',
       status: 'running',
       cycles: 0,
       nudges: 0,
@@ -169,6 +184,7 @@ async function runFreshChild(
     parent: caller.id,
     depth: child.depth,
     tier: child.tier,
+    role: 'worker',
     cap: delegateLimits(config.budget).cap,
     task: a.task,
   });

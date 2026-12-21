@@ -30,12 +30,13 @@ import { createRunStore, type RunRecord, type RunStore } from '../store/run-stor
 import { createTaskStore, type Task, type TaskStore } from '../store/task-store.ts';
 import { firstLine, resolveRef, type FreshRunner, type ToolDeps } from '../tools/deps.ts';
 import { applyVerdict } from '../tools/frame-tools.ts';
-import { frameToolset } from '../tools/toolsets.ts';
+import { createMapStore } from '../store/map-store.ts';
+import { frameToolset, leadToolset } from '../tools/toolsets.ts';
 import { collectEvidence, decideAutoAccept, renderEvidence, type Evidence } from './evidence.ts';
 import { budgetLimits } from './budget.ts';
 import { createFrameRunner, type FrameRunner, type RunResult } from './frame-runner.ts';
 import { parsePlan, planBackground, planCharter } from './plan-charter.ts';
-import { frameSystem, headTurnSuffix } from './prompts.ts';
+import { frameSystem, headTurnSuffix, headTurnSuffixLead, LEAD_SYSTEM } from './prompts.ts';
 import { createNotifier, resumeCommand, watchNotice, type NoticeBody, type Notifier } from './notify.ts';
 import { createWatchdog, formatWatchValue, type WatchAlert, type Watchdog } from './watchdog.ts';
 import { isThrottled, waitOutThrottle } from './throttle.ts';
@@ -93,6 +94,8 @@ interface Session {
   events: EventLog;
   render: RenderDeps;
   tools: ToolDef[];
+  /** The toolset of lead frames (LEAD_SPEC §2). */
+  leadTools: ToolDef[];
   runner: FrameRunner;
   lock: RunLock;
   watchdog: Watchdog;
@@ -181,6 +184,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       evidence: (c, p) => gatherEvidence(session, c, p),
     };
     const tools = frameToolset(toolDeps);
+    const leadTools = leadToolset(toolDeps);
     const runner = createFrameRunner({ provider: deps.provider, events, runDir, budget: config.budget, descent: config.descent, delegation: config.delegation });
     activeRunner = runner;
     const session: Session = {
@@ -191,6 +195,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       events,
       render: { runDir, run, frames, tasks, notes, escalations },
       tools,
+      leadTools,
       runner,
       lock,
       watchdog,
@@ -231,6 +236,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     kind,
     depth,
     tier,
+    role: config.lead.tiers.includes(tier) ? 'lead' : 'worker',
     status: 'pending',
     cycles: 0,
     nudges: 0,
@@ -247,6 +253,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       parent: f.parent,
       depth: f.depth,
       tier: f.tier,
+      ...(f.role ? { role: f.role } : {}),
       cap: config.budget.cap,
       task: f.task,
     });
@@ -300,6 +307,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
           workdir,
           frameId: id,
           cap: config.budget.cap,
+          lead: config.lead.tiers.includes(config.models.frame),
           ...(run.charterSource === 'plan' ? { survey: `${s.runDir}/input.md` } : {}),
         }),
     );
@@ -319,12 +327,12 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
   ): Omit<FrameRequest, 'outputGuard'> {
     return {
       frameId: f.id,
-      system: frameSystem(config.descent),
+      system: f.role === 'lead' ? LEAD_SYSTEM : frameSystem(config.descent),
       ...(p.anchorAt ? { anchorAt: p.anchorAt } : {}),
       model: f.tier,
       cwd: workdir,
-      tools: s.tools,
-      builtins: [...ALL_BUILTINS],
+      tools: f.role === 'lead' ? s.leadTools : s.tools,
+      builtins: f.role === 'lead' ? [] : [...ALL_BUILTINS],
       ...(p.continuation ? { continuation: p.continuation } : {}),
       prefix: p.prefix,
       append: p.append,
@@ -362,12 +370,13 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       const continuation = attempt === 0 ? parentCont : undefined;
       const fresh = await s.frames.get(f.id);
       const prefix: Msg[] = [{ role: 'user', text: await renderPrefix(s.frames, fresh) }];
+      const suffix = fresh.role === 'lead' ? headTurnSuffixLead() : headTurnSuffix(config.descent);
       const req = request(s, fresh, {
         ...(continuation ? { continuation } : {}),
         prefix,
         // With a continuation the parent's conversation holds the ancestors; the head is appended.
         // Without one, the prefix already ends with F's head.
-        append: continuation ? head + headTurnSuffix(config.descent) : headTurnSuffix(config.descent).trimStart(),
+        append: continuation ? head + suffix : suffix.trimStart(),
         maxTurns: 1,
       });
       let result: RunResult;
@@ -614,6 +623,12 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
         const t = await s.tasks.get(intent.task);
         task = { id: t.id, title: t.title, path: await s.tasks.path(t.id), summary: t.summary, acceptance: t.acceptance };
       }
+      const taskConcepts = task ? ((await s.tasks.get(task.id)).concepts ?? []) : [];
+      const conceptNames = [...new Set([...(intent.concepts ?? []), ...taskConcepts])];
+      const map = createMapStore(s.runDir);
+      const unknownNames = new Set(await map.unknown(conceptNames));
+      const known = conceptNames.filter((n) => !unknownNames.has(n));
+      const conceptsText = known.length > 0 ? await map.describe(known) : undefined;
       child = await s.frames.create(
         {
           ...blankFrame('step', f.depth + 1, intent.tier ?? config.models.frame),
@@ -634,6 +649,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
             brief: intent.brief,
             criteria: intent.criteria,
             refs,
+            ...(conceptsText ? { concepts: conceptsText } : {}),
             ...(task ? { task } : {}),
           }),
       );

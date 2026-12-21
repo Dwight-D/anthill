@@ -1,12 +1,15 @@
 import type { Clock } from '../clock.ts';
 import { delegateLimits } from '../engine/budget.ts';
 import { createFrameRunner, type RunResult } from '../engine/frame-runner.ts';
-import { DELEGATE_NUDGE, DELEGATE_SYSTEM } from '../engine/prompts.ts';
+import { DELEGATE_NUDGE, DELEGATE_SYSTEM, INQUIRY_SYSTEM } from '../engine/prompts.ts';
 import { renderAutoSummary } from '../engine/render.ts';
-import { ALL_BUILTINS, type AgentProvider, type Msg } from '../provider.ts';
+import { ALL_BUILTINS, type AgentProvider, type Builtin, type Msg } from '../provider.ts';
 import type { Outcome } from '../store/frame-store.ts';
 import type { FreshOutcome, FreshRunner, ToolDeps } from './deps.ts';
-import { delegateToolset } from './toolsets.ts';
+import { delegateToolset, inquiryToolset } from './toolsets.ts';
+
+/** Built-ins of an inquiry child (LEAD_SPEC §4): it reads, it does not change anything. */
+export const INQUIRY_BUILTINS: readonly Builtin[] = ['read', 'glob', 'grep', 'shell'];
 
 export interface FreshRunnerOptions {
   provider: AgentProvider;
@@ -26,7 +29,7 @@ interface Resolved {
  * resolved to. Creates no frame and appends no frame_start/delegate event (the handoff tool does).
  */
 export function createFreshRunner(deps: ToolDeps, opts: FreshRunnerOptions): FreshRunner {
-  return async (created, head, ctx): Promise<FreshOutcome> => {
+  return async (created, head, ctx, mode = 'delegate'): Promise<FreshOutcome> => {
     const { config } = deps;
     const limits = delegateLimits(config.budget);
     const runner = createFrameRunner({
@@ -40,14 +43,15 @@ export function createFreshRunner(deps: ToolDeps, opts: FreshRunnerOptions): Fre
       runner.interrupt().catch(() => undefined);
     };
     ctx.signal.addEventListener('abort', onAbort, { once: true });
-    const tools = delegateToolset(deps);
+    const inquiry = mode === 'inquiry';
+    const tools = inquiry ? inquiryToolset(deps) : delegateToolset(deps);
     const request = (append: string, prefix: Msg[], continuation?: RunResult['continuation']) => ({
       frameId: created.id,
-      system: DELEGATE_SYSTEM,
+      system: inquiry ? INQUIRY_SYSTEM : DELEGATE_SYSTEM,
       model: created.tier,
       cwd: opts.workdir,
       tools,
-      builtins: [...ALL_BUILTINS],
+      builtins: [...(inquiry ? INQUIRY_BUILTINS : ALL_BUILTINS)],
       ...(continuation ? { continuation } : {}),
       prefix,
       append,

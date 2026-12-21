@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import type { z } from 'zod';
 import type { HarnessConfig } from '../../config.ts';
+import { isoSeconds, systemClock } from '../clock.ts';
 import { budgetLimits, type BudgetLimits } from '../engine/budget.ts';
 import { outputGuard, type OutputGuard } from '../engine/spill.ts';
 import type { ToolContext, ToolDef, ToolResult } from '../provider.ts';
@@ -22,7 +23,13 @@ export interface FreshOutcome {
 }
 
 /** Runs a fresh child's provider loop (the child frame exists; `head` is its head text). */
-export type FreshRunner = (child: FrameRecord, head: string, ctx: ToolContext) => Promise<FreshOutcome>;
+export type FreshRunner = (
+  child: FrameRecord,
+  head: string,
+  ctx: ToolContext,
+  /** `inquiry`: a read-only worker (read, glob, grep, shell) with the inquiry `report` tool (LEAD_SPEC §4). */
+  mode?: 'delegate' | 'inquiry',
+) => Promise<FreshOutcome>;
 
 /** Stores and settings every harness tool handler works against. */
 export interface ToolDeps {
@@ -110,5 +117,8 @@ export function resolveRef(runDir: string, workdir: string, ref: string): string
   }
   return undefined;
 }
+
+/** ISO timestamp from the tool dependencies' clock (the engine's), else system time. */
+export const isoStamp = (deps: ToolDeps): string => (deps.stamp ?? (() => isoSeconds(systemClock.now())))();
 
 export const firstLine = (s: string): string => s.split('\n', 1)[0] ?? '';

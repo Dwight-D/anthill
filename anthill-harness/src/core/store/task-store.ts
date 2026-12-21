@@ -13,6 +13,8 @@ export interface Task {
   priority: 'high' | 'normal' | 'low';
   order: number;
   parent?: string;
+  /** Concept-map entries (names) the task's brief carries (LEAD_SPEC §6). */
+  concepts?: string[];
   frame?: string;
   /** Set by the commit step (§5.9): a commit sha, or 'none' when there was nothing to commit. */
   commit?: string;
@@ -34,6 +36,7 @@ export interface TaskStore {
       priority?: Task['priority'];
       order?: number;
       parent?: string;
+      concepts?: string[];
     },
     by: string,
   ): Promise<Task>;
@@ -70,6 +73,7 @@ function render(t: Task): { data: Record<string, unknown>; body: string } {
     priority: t.priority,
     order: t.order,
     parent: t.parent,
+    concepts: t.concepts && t.concepts.length > 0 ? t.concepts : undefined,
     frame: t.frame,
     commit: t.commit,
     'created-at': t.createdAt,
@@ -97,6 +101,7 @@ function parseTask(data: Record<string, unknown>, body: string): Task {
     priority: (str('priority') ?? 'normal') as Task['priority'],
     order: Number(data.order ?? 0),
     parent: str('parent'),
+    ...(Array.isArray(data.concepts) && data.concepts.length > 0 ? { concepts: data.concepts.map(String) } : {}),
     frame: str('frame'),
     commit: str('commit'),
     createdAt: String(data['created-at']),
@@ -170,6 +175,7 @@ export function createTaskStore(runDir: string, clock: Clock): TaskStore {
           priority: t.priority ?? 'normal',
           order: t.order ?? existing.reduce((m, x) => Math.max(m, x.order), 0) + 1,
           parent: t.parent,
+          ...(t.concepts && t.concepts.length > 0 ? { concepts: t.concepts } : {}),
           createdAt: now,
           updatedAt: now,
           description: t.description,

@@ -90,6 +90,16 @@ export const HarnessConfigSchema = z
         steer: z.boolean(),
       })
       .strict(),
+    /** Lead frames (LEAD_SPEC §2, §8): frames on a tier in `tiers` start as leads (no built-in
+     *  tools, the map/inquire/decide tools); all others, and fresh children, are workers. */
+    lead: z
+      .object({
+        tiers: z.array(tier),
+        inquiryTiers: z.object({ glance: tier, survey: tier, study: tier }).strict(),
+        reportMaxTokens: posInt,
+        mapViewMaxTokens: posInt,
+      })
+      .strict(),
     /** Where the charter comes from (DECISIONS D8): auto pins a plan's acceptance items without a
      *  background frame; survey always runs the background frame. */
     charter: z.object({ mode: z.enum(['auto', 'survey']) }).strict(),
@@ -199,7 +209,13 @@ export const DEFAULT_CONFIG: HarnessConfig = {
     ],
   },
   descent: { mode: 'lazy', pushAtFraction: 0.45, steer: true },
-  delegation: { implementChars: 12000, ingestChars: 80000, steer: true },
+  delegation: { implementChars: 12000, ingestChars: 80000, steer: false },
+  lead: {
+    tiers: ['large'],
+    inquiryTiers: { glance: 'small', survey: 'small', study: 'medium' },
+    reportMaxTokens: 1500,
+    mapViewMaxTokens: 4000,
+  },
   charter: { mode: 'auto' },
   stepHeadTurn: false,
   throttle: { retrySeconds: 300, maxWaitSeconds: null },

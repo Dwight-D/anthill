@@ -4,11 +4,13 @@ import type { Tier, TokenCounts } from '../provider.ts';
 import { readTextIfExists } from '../fsutil.ts';
 import { createEventLog, type HarnessEvent } from '../store/event-log.ts';
 import { createFrameStore, type FrameKind, type FrameRecord, type FrameStatus, type Outcome } from '../store/frame-store.ts';
+import { mapSize } from '../store/map-store.ts';
 import { createRunStore, type RunStatus } from '../store/run-store.ts';
 import { createTaskStore, type TaskStatus } from '../store/task-store.ts';
 import { fmt } from './status.ts';
 
 const TIERS: Tier[] = ['small', 'medium', 'large'];
+const DEPTHS = ['glance', 'survey', 'study'] as const;
 
 export interface MetricsTotals {
   requests: number;
@@ -50,6 +52,10 @@ export interface FrameMetrics {
   id: string;
   kind: FrameKind;
   tier: Tier;
+  /** lead | worker; absent on frames written without roles. */
+  role?: 'lead' | 'worker';
+  /** Inquiry children: the depth they were commissioned at. */
+  inquiry?: 'glance' | 'survey' | 'study';
   model: string;
   task?: string;
   parent?: string;
@@ -68,6 +74,13 @@ export interface FrameMetrics {
    *  this child; null when the log lacks the paths (runs written before `tool_call.path`). */
   reReads?: number | null;
   children: FrameMetrics[];
+}
+
+export interface LeadMetrics {
+  frames: { lead: number; worker: number };
+  inquiries: Record<'glance' | 'survey' | 'study', { count: number; usd: number }>;
+  map: { concepts: number; relations: number; kinds: number };
+  decisions: number;
 }
 
 export interface MetricsReport {
@@ -91,6 +104,8 @@ export interface MetricsReport {
   tasks: Record<TaskStatus, number>;
   /** Frame counts by kind. */
   frameKinds: Record<FrameKind, number>;
+  /** Lead frames (LEAD_SPEC §9): roles, inquiries by depth, the concept map and decisions. */
+  lead: LeadMetrics;
   /** Step evidence and judging (HARNESS_SPEC §5.10), derived from events. */
   judging: {
     autoAccept: boolean;
@@ -297,6 +312,8 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
       id: f.id,
       kind: f.kind,
       tier: f.tier,
+      ...(f.role ? { role: f.role } : {}),
+      ...(f.inquiry ? { inquiry: f.inquiry } : {}),
       model: models[f.tier],
       ...(f.task ? { task: f.task } : {}),
       ...(f.parent ? { parent: f.parent } : {}),
@@ -334,8 +351,19 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
   const top = roots.sort(byId).map(build);
 
   const byTier: Record<Tier, MetricsTotals> = { small: zeroTotals(), medium: zeroTotals(), large: zeroTotals() };
+  const leadFrames = { lead: 0, worker: 0 };
+  const inquiries: LeadMetrics['inquiries'] = {
+    glance: { count: 0, usd: 0 },
+    survey: { count: 0, usd: 0 },
+    study: { count: 0, usd: 0 },
+  };
   const visit = (fm: FrameMetrics): void => {
     addInto(byTier[fm.tier], fm.own);
+    if (fm.role) leadFrames[fm.role] += 1;
+    if (fm.inquiry) {
+      inquiries[fm.inquiry].count += 1;
+      inquiries[fm.inquiry].usd = round6(inquiries[fm.inquiry].usd + fm.own.usd);
+    }
     fm.children.forEach(visit);
   };
   top.forEach(visit);
@@ -357,6 +385,7 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
   for (const t of tasks) taskCounts[t.status] += 1;
   const frameKinds: Record<FrameKind, number> = { background: 0, root: 0, step: 0, delegate: 0 };
   for (const f of frames) frameKinds[f.kind] += 1;
+  const map = await mapSize(runDir);
   const goalText = (await readTextIfExists(`${runDir}/goal.md`)) ?? '';
   const evidenceEvents = events.filter((e) => e.type === 'evidence');
   const judging: MetricsReport['judging'] = {
@@ -390,6 +419,12 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
     capViolations: events.filter((e) => e.type === 'cap_exceeded').length,
     tasks: taskCounts,
     frameKinds,
+    lead: {
+      frames: leadFrames,
+      inquiries,
+      map: { concepts: map.concepts, relations: map.relations, kinds: map.kinds },
+      decisions: map.decisions,
+    },
     judging,
   };
 }
@@ -429,6 +464,8 @@ export function formatMetrics(r: MetricsReport): string {
     if (f.own.pushSteers > 0) parts.push(`push steers ${f.own.pushSteers}`);
     if (f.own.producedChars > 0 || f.own.ingestedChars > 0) parts.push(`produced ${fmt(f.own.producedChars)} chars, ingested ${fmt(f.own.ingestedChars)} chars`);
     if (f.own.delegationSteers > 0) parts.push(`delegation steers ${f.own.delegationSteers}`);
+    if (f.role === 'lead') parts.unshift('role lead');
+    if (f.inquiry) parts.unshift(`inquiry ${f.inquiry}`);
     if (parts.length > 0) out.push(`${ind}    ${parts.join('; ')}`);
     const fork: string[] = [];
     const known = (v: number | null): string => (v === null ? '?' : fmt(v));
@@ -446,6 +483,13 @@ export function formatMetrics(r: MetricsReport): string {
     out.push(`  ${t} ${tok(b)}; produced ${fmt(b.producedChars)} chars, ingested ${fmt(b.ingestedChars)} chars, delegation steers ${b.delegationSteers}`);
   }
   out.push(`total: ${tok(r.total)}`);
+  const l = r.lead;
+  if (l.frames.lead > 0 || l.map.concepts > 0 || l.decisions > 0 || DEPTHS.some((d) => l.inquiries[d].count > 0)) {
+    out.push(
+      `lead: frames lead ${l.frames.lead}, worker ${l.frames.worker}; inquiries ${DEPTHS.map((d) => `${d} ${l.inquiries[d].count} ${usd(l.inquiries[d].usd)}`).join(', ')}; ` +
+        `map ${l.map.concepts} concepts, ${l.map.relations} relations, ${l.map.kinds} kinds; decisions ${l.decisions}`,
+    );
+  }
   const j = r.judging;
   out.push(
     `judging: autoAccept ${j.autoAccept ? 'on' : 'off'}; evidence for ${j.steps} steps; checks ${j.checks} (${j.passed} passed, ${j.timedOut} timed out, ${j.checkSeconds} s); ` +
@@ -485,6 +529,7 @@ export function summaryLine(r: MetricsReport, extra: { commit?: string | null } 
     ingestedChars: r.total.ingestedChars,
     tasksDone: r.tasks.done,
     capViolations: r.capViolations,
+    lead: r.lead,
     judging: r.judging,
     harnessCommit: extra.commit ?? null,
   };

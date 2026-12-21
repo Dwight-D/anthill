@@ -1097,9 +1097,27 @@ weakened checks; decision D3 in `DECISIONS.md` records the switch and how to com
 
 ### 6.1 Built-ins
 
-Frames and fresh children get the six coding built-ins (`read`, `write`, `edit`,
-`shell`, `glob`, `grep`). The Claude provider maps them to `Read`, `Write`,
+Worker frames and fresh children get the six coding built-ins (`read`, `write`, `edit`,
+`shell`, `glob`, `grep`). Lead frames get none (`builtins: []`); inquiry children get `read`,
+`glob`, `grep`, `shell`. The Claude provider maps them to `Read`, `Write`,
 `Edit`, `Bash`, `Glob`, `Grep` and exposes no other built-in (R§5, R§8b).
+
+### 6.1a Roles and the lead toolset (`LEAD_SPEC.md`)
+
+A frame has a role, set when it starts from its tier: tiers in config `lead.tiers` (default
+`["large"]`) start as **lead**, all others as **worker**; fresh children are always workers. The
+role is stored in `frame.json` (`role`) and logged on `frame_start`. A lead frame's request has
+`builtins: []`, the system prompt `LEAD_SYSTEM` and the lead toolset: the frame toolset (§6.2) plus
+`map_note`, `map_relate`, `map_kind`, `map_view`, `inquire` and `decide`. A worker frame keeps the
+frame toolset and the six built-ins. `lead.tiers: []` makes every frame a worker. Each role's tool
+list is identical across its frames (cache prefix). The lead's concept map is `<run>/map.json`
+(rendered to `map.md`), its decisions `<run>/decisions.md`, and each inquiry's full report
+`<run>/inquiries/<id>.md`. `handoff` and `task_create` accept `concepts` (map entry names): their
+summaries and pointers enter the child's brief. `inquire` runs an off-stack fresh child (kind
+`delegate`, `inquiry` set to its depth) on the tier `lead.inquiryTiers[depth]` with the read-only
+built-ins and an inquiry `report` tool (`answer`, `concepts`, `relations`); the harness merges the
+proposed entries into the map. `metrics` reports roles, inquiries by depth with USD, map size and
+decisions.
 
 ### 6.2 Frame toolset (background, root, step frames)
 
@@ -2017,7 +2035,9 @@ with `harness metrics`.
 `ingestChars` (positive integer or null, default 80000) are the per-cycle thresholds of produced
 code and ingested tool-result chars past which the harness steers a large-tier frame once per kind
 to hand work to a cheaper tier (§8); null turns that threshold off. `steer` (boolean, default
-true) false turns both off.
+false) false turns both off. `lead` (`LEAD_SPEC.md` §8): `tiers` (tiers whose frames start as
+leads, default `["large"]`), `inquiryTiers` (`glance`, `survey`, `study` to a tier; default small,
+small, medium), `reportMaxTokens` (1500), `mapViewMaxTokens` (4000).
 
 `notify` (§8.2): `outbox` is a file path (relative: against the workdir) or null; `command` is an
 argv array (at least one element, no shell) or null; `timeoutSeconds` (positive, fractions
