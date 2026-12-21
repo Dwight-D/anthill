@@ -72,7 +72,13 @@ waiting for data).
 - **Evidence.** Per-frame overhead dominates small tasks: demo plan, harness $1.53 / 7.2 min /
   61 requests vs plain Claude Code $0.99 / 2.6 min / 24 requests (2026-12-21). Under (b) a small
   task is one frame with no pushes.
-- **Implications.** The harness serves small and large goals with one flow. The descent
+  Measured under (b), 2026-12-21: demo plan $0.59 / 2.4 min / 16 requests, 9/9, peak context
+  35k, the root did all five tasks itself on opus with no pushes; a two-file goal $0.14 / 6
+  requests (vs $0.23 / 15 under (a)). Not yet measured: a goal large enough to cross
+  `descent.pushAtFraction`, where tier handoffs should appear (ladder rung 2-3).
+- **Implications.** Under (b) a frame that does several tasks itself must set each done before
+  starting the next; the harness commits a task the moment it is set done (one commit per task).
+  The harness serves small and large goals with one flow. The descent
   thresholds are tuning knobs (config).
 
 ## D5. The head turn (checkpoint contract)
