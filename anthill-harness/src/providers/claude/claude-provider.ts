@@ -5,6 +5,7 @@ import {
   type AgentEvent,
   type AgentProvider,
   type DoneReason,
+  type ProviderReport,
   type FrameRequest,
   type FrameRun,
   type ProviderCapabilities,
@@ -222,19 +223,21 @@ class ClaudeRun implements FrameRun {
     }
     if (fatal) throw fatal;
     if (done?.type === 'done' && done.reason === 'error' && this.rejected) throw new ContinuationRejected(done.error ?? 'resume rejected');
+    for (const ev of mapper.drain()) yield ev;
     yield done ?? (this.interrupted ? { type: 'done', reason: 'interrupted' } : { type: 'done', reason: 'error', error: 'the query ended without a result' });
   }
 
   private rejected = false;
 
   private async finish(
-    r: { reason: DoneReason; error?: string; rejected: boolean; sessionId?: string },
+    r: { reason: DoneReason; error?: string; rejected: boolean; sessionId?: string; report?: ProviderReport },
     mapper: EventMapper,
   ): Promise<AgentEvent> {
-    if (this.interrupted) return { type: 'done', reason: 'interrupted' };
+    const rep = r.report ? { report: r.report } : {};
+    if (this.interrupted) return { type: 'done', reason: 'interrupted', ...rep };
     if (r.rejected) {
       this.rejected = true;
-      return { type: 'done', reason: 'error', ...(r.error ? { error: r.error } : {}) };
+      return { type: 'done', reason: 'error', ...(r.error ? { error: r.error } : {}), ...rep };
     }
     const clean = r.reason === 'end_frame' || r.reason === 'end_turn';
     let continuation;
@@ -252,6 +255,7 @@ class ClaudeRun implements FrameRun {
       reason: r.reason,
       ...(continuation ? { continuation } : {}),
       ...(r.error ? { error: r.error } : {}),
+      ...rep,
     };
   }
 }

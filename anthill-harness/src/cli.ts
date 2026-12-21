@@ -2,8 +2,9 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildHarness } from './app.ts';
-import { ConfigError, loadConfig, parseConfig, type HarnessConfig } from './config.ts';
+import { ConfigError, loadConfig, runsDirFor, withDefaults, type HarnessConfig } from './config.ts';
 import type { Clock } from './core/clock.ts';
+import { buildMetrics, formatMetrics } from './core/engine/metrics.ts';
 import { buildStatus, fmt, formatStatus, latestRunDir } from './core/engine/status.ts';
 import { RunLockHeld } from './core/fsutil.ts';
 import { createGit, NotAGitRepo, type Git } from './core/git.ts';
@@ -17,10 +18,14 @@ export const USAGE = `anthill-harness <command>
 
 Commands:
   run <goal-text | plan-file> [--workdir <dir>] [--config <file>] [--cap <tokens>] [--frame-tier small|medium|large]
+                [--log-dir <dir>]
                                                         drive a goal to done
-  status [<run-id>] [--workdir <dir>] [--config <file>] [--json] [--events <n>]
+  status [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>] [--json] [--events <n>]
                                                         show a run (read-only)
-  resume [<run-id>] [--workdir <dir>] [--config <file>] [--answer <text>]  resume an interrupted or escalated run
+  metrics [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>] [--json]
+                                                        frame tree with tokens, tool calls and USD (read-only)
+  resume [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>] [--answer <text>]
+                                                        resume an interrupted or escalated run
 
 Exit codes: 0 done, 1 failed, 2 usage/config error, 3 escalated, 4 interrupted, 5 provider integrity error.
 `;
@@ -48,12 +53,13 @@ interface Parsed {
   flags: Map<string, string | true>;
 }
 
-const VALUE_FLAGS = new Set(['workdir', 'config', 'cap', 'frame-tier', 'answer', 'events']);
+const VALUE_FLAGS = new Set(['workdir', 'config', 'cap', 'frame-tier', 'answer', 'events', 'log-dir']);
 const BOOL_FLAGS = new Set(['json']);
 const COMMAND_FLAGS: Record<string, string[]> = {
-  run: ['workdir', 'config', 'cap', 'frame-tier'],
-  status: ['workdir', 'config', 'json', 'events'],
-  resume: ['workdir', 'config', 'answer'],
+  run: ['workdir', 'config', 'cap', 'frame-tier', 'log-dir'],
+  status: ['workdir', 'config', 'json', 'events', 'log-dir'],
+  metrics: ['workdir', 'config', 'json', 'log-dir'],
+  resume: ['workdir', 'config', 'answer', 'log-dir'],
 };
 
 export function parseArgs(command: string, argv: string[]): Parsed {
@@ -131,6 +137,7 @@ export async function main(argv: string[], deps: CliDeps = {}): Promise<number> 
   try {
     if (command === 'run') return await runCommand(rest, deps, out, err, cwd);
     if (command === 'status') return await statusCommand(rest, deps, out, cwd);
+    if (command === 'metrics') return await metricsCommand(rest, deps, out, cwd);
     if (command === 'resume') return await resumeCommand(rest, deps, out, err, cwd);
     if (command === undefined || command === '--help' || command === '-h' || command === 'help') {
       out(USAGE);
@@ -165,13 +172,19 @@ function configFileOpt(p: Parsed): { configFile?: string } {
   return f ? { configFile: f } : {};
 }
 
-function configFor(p: Parsed, workdir: string, deps: CliDeps): HarnessConfig {
+/** `--log-dir` as a config flag, resolved against the CLI cwd. */
+function logDirFlag(p: Parsed, cwd: string): { logDir?: string } {
+  const v = str(p, 'log-dir');
+  return v ? { logDir: resolve(cwd, v) } : {};
+}
+
+function configFor(p: Parsed, workdir: string, deps: CliDeps, cwd: string): HarnessConfig {
   const cap = intFlag(p, 'cap');
   const tier = str(p, 'frame-tier');
   if (tier !== undefined && tier !== 'small' && tier !== 'medium' && tier !== 'large') {
     throw new UsageError(`option --frame-tier must be small, medium or large, got "${tier}"`);
   }
-  const flags: Record<string, unknown> = {};
+  const flags: Record<string, unknown> = { ...logDirFlag(p, cwd) };
   if (cap !== undefined) flags.budget = { cap };
   if (tier !== undefined) flags.models = { frame: tier };
   if (deps.provider) flags.provider = deps.provider.id;
@@ -235,7 +248,7 @@ async function runCommand(
   if (p.positionals.length !== 1) throw new UsageError('run needs exactly one argument: a goal text or a plan file');
   const arg = p.positionals[0]!;
   const workdir = resolve(cwd, str(p, 'workdir') ?? '.');
-  const config = configFor(p, workdir, deps);
+  const config = configFor(p, workdir, deps, cwd);
   const isFile = existsSync(resolve(cwd, arg)) && statSync(resolve(cwd, arg)).isFile();
   let runDirOf: () => string | undefined = () => undefined;
   const harness = await buildHarness(config, {
@@ -262,11 +275,22 @@ async function statusCommand(argv: string[], _deps: CliDeps, out: (t: string) =>
   const p = parseArgs('status', argv);
   if (p.positionals.length > 1) throw new UsageError('status takes at most one run id');
   const workdir = resolve(cwd, str(p, 'workdir') ?? '.');
-  const runsDir = resolve(workdir, loadConfig({ workdir, ...configFileOpt(p) }).runsDir);
+  const runsDir = runsDirFor(loadConfig({ workdir, ...configFileOpt(p), flags: logDirFlag(p, cwd) }), workdir);
   const runDir = await pickRunDir(runsDir, p.positionals[0]);
   const events = intFlag(p, 'events');
   const report = await buildStatus(runDir, events !== undefined ? { events } : {});
   out(p.flags.has('json') ? JSON.stringify(report, null, 2) + '\n' : formatStatus(report));
+  return EXIT.done;
+}
+
+async function metricsCommand(argv: string[], _deps: CliDeps, out: (t: string) => void, cwd: string): Promise<number> {
+  const p = parseArgs('metrics', argv);
+  if (p.positionals.length > 1) throw new UsageError('metrics takes at most one run id');
+  const workdir = resolve(cwd, str(p, 'workdir') ?? '.');
+  const runsDir = runsDirFor(loadConfig({ workdir, ...configFileOpt(p), flags: logDirFlag(p, cwd) }), workdir);
+  const runDir = await pickRunDir(runsDir, p.positionals[0]);
+  const report = await buildMetrics(runDir);
+  out(p.flags.has('json') ? JSON.stringify(report, null, 2) + '\n' : formatMetrics(report));
   return EXIT.done;
 }
 
@@ -291,11 +315,14 @@ async function resumeCommand(
   const p = parseArgs('resume', argv);
   if (p.positionals.length > 1) throw new UsageError('resume takes at most one run id');
   const searchDir = resolve(cwd, str(p, 'workdir') ?? '.');
-  const runsDir = resolve(searchDir, loadConfig({ workdir: searchDir, ...configFileOpt(p) }).runsDir);
+  const runsDir = runsDirFor(
+    loadConfig({ workdir: searchDir, ...configFileOpt(p), flags: logDirFlag(p, cwd) }),
+    searchDir,
+  );
   const runDir = await pickRunDir(runsDir, p.positionals[0]);
   const record = await createRunStore(runDir, deps.clock ?? systemClock).load();
   // the snapshot is the config of the run; parse again so a corrupt snapshot is a config error
-  const config = parseConfig(record.config);
+  const config = withDefaults(record.config);
   if (!deps.provider && config.provider !== 'claude') {
     throw new ConfigError(`provider "${config.provider}" is not available on the command line; only "claude" is`);
   }

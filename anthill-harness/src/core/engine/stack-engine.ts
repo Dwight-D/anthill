@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { copyFile, readFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
-import type { HarnessConfig } from '../../config.ts';
+import { runsDirFor, type HarnessConfig } from '../../config.ts';
 import { systemClock, isoSeconds, type Clock } from '../clock.ts';
 import { RunLock } from '../fsutil.ts';
 import { createGit, type Git } from '../git.ts';
@@ -70,6 +70,8 @@ export interface StackEngineDeps {
   delegateTool?: (deps: ToolDeps) => ToolDef;
   /** Renders `report.md` at run end (§7.8). */
   renderReport?: (runDir: string) => Promise<string>;
+  /** Called after `run_end` is logged: writes `metrics.json` and the `runs.jsonl` summary line. */
+  recordMetrics?: (runDir: string) => Promise<void>;
   /** Called for every event appended to the log (progress output). */
   onEvent?: (e: HarnessEvent) => void;
 }
@@ -567,6 +569,12 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       maxContextTokens: frames.reduce((m, f) => Math.max(m, f.maxContextTokens), 0),
       capViolations,
     });
+    if (!deps.recordMetrics) return;
+    try {
+      await deps.recordMetrics(s.runDir);
+    } catch (e) {
+      await s.events.append({ type: 'error', message: (e as Error).message, where: 'metrics' });
+    }
   }
 
   async function writeReport(s: Session): Promise<void> {
@@ -584,7 +592,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     const pending = await s.tasks.uncommitted();
     if (pending.length === 0) return;
     const exclude = ['.harness'];
-    const rel = relative(workdir, resolve(deps.runsDir ?? resolve(workdir, config.runsDir))).replace(/\\/g, '/');
+    const rel = relative(workdir, resolve(deps.runsDir ?? runsDirFor(config, workdir))).replace(/\\/g, '/');
     if (rel && !rel.startsWith('..') && !isAbsolute(rel) && rel !== '.harness' && !rel.startsWith('.harness/')) {
       exclude.push(rel);
     }
@@ -713,7 +721,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       const fileText = input.kind === 'file' ? await readFile(source, 'utf8') : undefined;
       const heading = fileText?.split('\n').find((l) => l.startsWith('# '));
       const slugSource = input.kind === 'text' ? input.source : (heading?.slice(2) ?? basename(source));
-      const runsDir = deps.runsDir ?? resolve(workdir, config.runsDir);
+      const runsDir = deps.runsDir ?? runsDirFor(config, workdir);
       let id = runId(clock, slugSource);
       for (let n = 2; existsSync(join(runsDir, id)); n++) id = `${runId(clock, slugSource)}-${n}`;
       const runDir = join(runsDir, id);

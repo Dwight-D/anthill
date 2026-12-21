@@ -12,11 +12,12 @@ Node 24 or later; Claude subscription login (no API key).
 
 ## Usage
 
-    npm run harness -- run <goal-text | plan-file> [--workdir <dir>] [--config <file>] [--cap <tokens>] [--frame-tier small|medium|large]
-    npm run harness -- status [<run-id>] [--workdir <dir>] [--json] [--events <n>]
-    npm run harness -- resume [<run-id>] [--workdir <dir>] [--answer <text>]
+    npm run harness -- run <goal-text | plan-file> [--workdir <dir>] [--config <file>] [--cap <tokens>] [--frame-tier small|medium|large] [--log-dir <dir>]
+    npm run harness -- status [<run-id>] [--workdir <dir>] [--log-dir <dir>] [--json] [--events <n>]
+    npm run harness -- metrics [<run-id>] [--workdir <dir>] [--log-dir <dir>] [--json]
+    npm run harness -- resume [<run-id>] [--workdir <dir>] [--log-dir <dir>] [--answer <text>]
 
-`run` needs a git repository as workdir. Run state lives in `<workdir>/.harness/runs/<run-id>/`.
+`run` needs a git repository as workdir. Run state lives in `<workdir>/.harness/runs/<run-id>/`, or in `<dir>/<run-id>/` with `--log-dir <dir>` (config key `logDir`). `metrics` prints the frame tree with tokens, tool calls and USD; every finished run writes `metrics.json` and appends a line to `runs.jsonl` in the runs directory.
 Exit codes: 0 done, 1 failed, 2 usage/config error, 3 escalated, 4 interrupted, 5 provider
 integrity error. Configuration: `HARNESS_SPEC.md` §12.
 
@@ -24,6 +25,7 @@ integrity error. Configuration: `HARNESS_SPEC.md` §12.
 
     npm run demo                    # default cap 300 000
     npm run demo -- --cap 120000    # lower cap, exercises soft/hard handling
+    npm run demo -- --log-dir <dir> # run directories under <dir>
 
 `demo/run-demo.ts` copies `demo/fixture/` (the `ledger` CLI) to a temp directory, commits it,
 runs the harness on `demo/PLAN.md` with the real Claude provider, checks the nine acceptance

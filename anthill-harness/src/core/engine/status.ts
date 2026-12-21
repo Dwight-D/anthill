@@ -2,6 +2,7 @@ import { readdir } from 'node:fs/promises';
 import { systemClock } from '../clock.ts';
 import { readTextIfExists } from '../fsutil.ts';
 import type { Tier } from '../provider.ts';
+import { buildMetrics } from './metrics.ts';
 import { createEscalationStore } from '../store/escalation-store.ts';
 import { createEventLog, type HarnessEvent } from '../store/event-log.ts';
 import { createFrameStore, type FrameRecord } from '../store/frame-store.ts';
@@ -246,11 +247,29 @@ export async function renderReport(runDir: string): Promise<string> {
       `| ${f.id} | ${f.kind} | ${f.tier} | ${f.task ?? ''} | ${f.outcome ?? f.status} | ${f.verdict ?? ''} | ${f.maxContextTokens} | ${f.requests} |`,
     );
   }
-  out.push('', '## Usage by tier', '| tier | requests | input | cache read | cache write | output |', '|---|---|---|---|---|---|');
+  const m = await buildMetrics(runDir);
+  out.push(
+    '',
+    '## Usage by tier',
+    '| tier | model | requests | input | cache read | cache write | output | usd |',
+    '|---|---|---|---|---|---|---|---|',
+  );
   for (const t of TIERS) {
-    const u = r.usage[t];
-    out.push(`| ${t} | ${u.requests} | ${u.input} | ${u.cacheRead} | ${u.cacheWrite} | ${u.output} |`);
+    const u = m.byTier[t];
+    out.push(
+      `| ${t} | ${m.prices[t].model} | ${u.requests} | ${u.tokens.input} | ${u.tokens.cacheRead} | ${u.tokens.cacheWrite} | ${u.tokens.output} | ${u.usd.toFixed(2)} |`,
+    );
   }
+  const g = m.total;
+  out.push(
+    `| total | | ${g.requests} | ${g.tokens.input} | ${g.tokens.cacheRead} | ${g.tokens.cacheWrite} | ${g.tokens.output} | ${g.usd.toFixed(2)} |`,
+  );
+  const pr = (t: Tier): string => {
+    const p = m.prices[t].price;
+    return `${t} ${p ? [p.input, p.output, p.cacheRead, p.cacheWrite].join('/') : '?'}`;
+  };
+  out.push('', `Prices ($/MTok input/output/cache read/cache write): ${TIERS.map(pr).join('; ')}`);
+  if (m.unpriced.length > 0) out.push(`Unpriced models: ${m.unpriced.join(', ')}`);
   out.push(
     '',
     '## Context',

@@ -58,6 +58,7 @@ export function buildQueryOptions(a: BuildOptionsArgs): Options {
     toolAliases: { TodoWrite: mcpToolName(server, 'task_create'), Agent: mcpToolName(server, 'delegate') },
     env: scrubbedEnv(a.env),
     hooks: a.hooks,
+    includePartialMessages: true,
     maxTurns: req.maxTurns,
     abortController: a.abortController,
     ...(opts.cliPath ? { pathToClaudeCodeExecutable: opts.cliPath } : {}),
