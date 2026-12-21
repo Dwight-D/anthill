@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-21 ANT-87 — done: Delivered; controller live check: budgetTokens 15000 + hardStop stopped the run at 15506 (exit 4, resumable), harness watch printed the alert and STOP and exited 4, report.md has the Watchdog section
 - 2026-12-21 ANT-86 — done: Delivered; controller check: metrics prints the frame tree on the 2026-12-21 demo run; a live run under E:\Dev\harness-runs\logs matched SDK transcripts exactly for output tokens and USD after fixing mid-stream tool-result flush
 - 2026-12-21 ANT-74 — done: MVP: demo PASS at cap 300k, max frame context 30 950
 - 2026-12-21 ANT-82 — done: demo PASS 9/9 at cap 300k; steps on sonnet, root on opus; max frame context 30 950
