@@ -42,7 +42,8 @@ test('live smoke: head turn, two steps, delegate, rewind cache, EXP-3 replay', {
       JSON.stringify({
         models: { frame: 'small', background: 'small' },
         tiers: { claude: { small: 'haiku', medium: 'haiku', large: 'haiku' } },
-        budget: { cap: CAP },
+        // a small cap needs proportionate limits: cap - hard must hold one tool result + 8000
+        budget: { cap: CAP, softRatio: 0.6, hardRatio: 0.75, delegateCap: 40000, maxToolResultTokens: 4000, spillPreviewTokens: 1000 },
       }),
     );
 
