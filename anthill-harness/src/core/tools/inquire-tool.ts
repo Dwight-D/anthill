@@ -2,11 +2,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { delegateLimits } from '../engine/budget.ts';
 import { renderInquiryHead } from '../engine/render.ts';
-import type { ToolContext, ToolDef, ToolResult } from '../provider.ts';
+import type { Tier, ToolContext, ToolDef, ToolResult } from '../provider.ts';
 import type { FrameRecord, InquiryProposal } from '../store/frame-store.ts';
 import type { MergeResult } from '../store/map-store.ts';
 import { estimateTokens } from '../tokens.ts';
-import { defineTool, fail, isoStamp, ok, wrap, type ToolDeps } from './deps.ts';
+import { defineTool, fail, isoStamp, ok, wrap, type FreshOutcome, type ToolDeps } from './deps.ts';
 import { mapOf } from './map-tools.ts';
 
 type Depth = 'glance' | 'survey' | 'study';
@@ -104,46 +104,12 @@ export function inquireTool(deps: ToolDeps): ToolDef {
         ...(given.length > 0 ? { concepts: await map.describe(given) } : {}),
       });
       const tier = deps.config.lead.inquiryTiers[depth];
-      let child = await deps.frames.create(
-        {
-          kind: 'delegate',
-          depth: caller.depth + 1,
-          parent: caller.id,
-          tier,
-          role: 'worker',
-          inquiry: depth,
-          status: 'running',
-          cycles: 0,
-          nudges: 0,
-          consecutiveOverflows: 0,
-          maxContextTokens: 0,
-          requests: 0,
-        },
+      const { child, r } = await runReadOnlyChild(deps, ctx as ToolContext, caller, {
         head,
-      );
-      await deps.events.append({
-        type: 'frame_start',
-        frame: child.id,
-        kind: 'delegate',
-        parent: caller.id,
-        depth: child.depth,
         tier,
-        role: 'worker',
-        inquiry: depth,
-        cap: delegateLimits(deps.config.budget).cap,
+        mode: 'inquiry',
+        extra: { inquiry: depth },
       });
-      const r = await deps.runFresh(child, head, ctx as ToolContext, 'inquiry');
-      const status: FrameRecord['status'] =
-        r.outcome === 'done' || r.outcome === 'partial' || r.outcome === 'blocked' ? 'done' : r.outcome;
-      child = await deps.frames.update(child.id, {
-        status,
-        outcome: r.outcome,
-        files: [],
-        requests: r.requests,
-        maxContextTokens: r.maxContextTokens,
-        endedAt: isoStamp(deps),
-      });
-      await deps.frames.setSummary(child.id, r.summary);
       const intent = await deps.frames.intent(child.id);
       const proposal = intent?.kind === 'report' ? intent.proposal : undefined;
       let merged: MergeResult | undefined;
@@ -164,6 +130,62 @@ export function inquireTool(deps: ToolDeps): ToolDef {
       return ok(renderResult(child.id, depth, tier, r.summary, merged), { endFrame: false });
     }),
   });
+}
+
+/**
+ * A read-only fresh child (inquiry or look): creates the frame, logs `frame_start`, runs the child,
+ * records the result and its summary. Shared by `inquire` and `descend` with way look.
+ */
+export async function runReadOnlyChild(
+  deps: ToolDeps,
+  ctx: ToolContext,
+  caller: FrameRecord,
+  o: { head: string | ((id: string) => string); tier: Tier; mode: 'inquiry' | 'look'; extra: Partial<FrameRecord> },
+): Promise<{ child: FrameRecord; r: FreshOutcome }> {
+  if (!deps.runFresh) throw new Error('fresh runner is not available');
+  let child = await deps.frames.create(
+    {
+      kind: 'delegate',
+      depth: caller.depth + 1,
+      parent: caller.id,
+      tier: o.tier,
+      role: 'worker',
+      ...o.extra,
+      status: 'running',
+      cycles: 0,
+      nudges: 0,
+      consecutiveOverflows: 0,
+      maxContextTokens: 0,
+      requests: 0,
+    },
+    o.head,
+  );
+  const head = await deps.frames.head(child.id);
+  await deps.events.append({
+    type: 'frame_start',
+    frame: child.id,
+    kind: 'delegate',
+    parent: caller.id,
+    depth: child.depth,
+    tier: o.tier,
+    role: 'worker',
+    ...(o.extra.inquiry ? { inquiry: o.extra.inquiry } : {}),
+    ...(o.extra.descent ? { way: o.extra.descent.way } : {}),
+    cap: delegateLimits(deps.config.budget).cap,
+  });
+  const r = await deps.runFresh(child, head, ctx, o.mode);
+  const status: FrameRecord['status'] =
+    r.outcome === 'done' || r.outcome === 'partial' || r.outcome === 'blocked' ? 'done' : r.outcome;
+  child = await deps.frames.update(child.id, {
+    status,
+    outcome: r.outcome,
+    files: [],
+    requests: r.requests,
+    maxContextTokens: r.maxContextTokens,
+    endedAt: isoStamp(deps),
+  });
+  await deps.frames.setSummary(child.id, r.summary);
+  return { child, r };
 }
 
 function renderResult(id: string, depth: Depth, tier: string, answer: string, m: MergeResult | undefined): string {

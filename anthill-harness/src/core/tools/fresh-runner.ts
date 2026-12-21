@@ -1,12 +1,12 @@
 import type { Clock } from '../clock.ts';
 import { delegateLimits } from '../engine/budget.ts';
 import { createFrameRunner, type RunResult } from '../engine/frame-runner.ts';
-import { DELEGATE_NUDGE, DELEGATE_SYSTEM, INQUIRY_SYSTEM } from '../engine/prompts.ts';
-import { renderAutoSummary } from '../engine/render.ts';
+import { DELEGATE_NUDGE, DELEGATE_SYSTEM, INQUIRY_SYSTEM, LOOK_NUDGE, LOOK_SYSTEM } from '../engine/prompts.ts';
+import { renderAnswer, renderAutoSummary } from '../engine/render.ts';
 import { ALL_BUILTINS, type AgentProvider, type Builtin, type Msg } from '../provider.ts';
 import type { Outcome } from '../store/frame-store.ts';
 import type { FreshOutcome, FreshRunner, ToolDeps } from './deps.ts';
-import { delegateToolset, inquiryToolset } from './toolsets.ts';
+import { delegateToolset, inquiryToolset, lookToolset } from './toolsets.ts';
 
 /** Built-ins of an inquiry child (LEAD_SPEC §4): it reads, it does not change anything. */
 export const INQUIRY_BUILTINS: readonly Builtin[] = ['read', 'glob', 'grep', 'shell'];
@@ -43,11 +43,12 @@ export function createFreshRunner(deps: ToolDeps, opts: FreshRunnerOptions): Fre
       runner.interrupt().catch(() => undefined);
     };
     ctx.signal.addEventListener('abort', onAbort, { once: true });
-    const inquiry = mode === 'inquiry';
-    const tools = inquiry ? inquiryToolset(deps) : delegateToolset(deps);
+    const look = mode === 'look';
+    const inquiry = mode === 'inquiry' || look;
+    const tools = look ? lookToolset(deps) : inquiry ? inquiryToolset(deps) : delegateToolset(deps);
     const request = (append: string, prefix: Msg[], continuation?: RunResult['continuation']) => ({
       frameId: created.id,
-      system: inquiry ? INQUIRY_SYSTEM : DELEGATE_SYSTEM,
+      system: look ? LOOK_SYSTEM : inquiry ? INQUIRY_SYSTEM : DELEGATE_SYSTEM,
       model: created.tier,
       cwd: opts.workdir,
       tools,
@@ -66,6 +67,7 @@ export function createFreshRunner(deps: ToolDeps, opts: FreshRunnerOptions): Fre
     };
     const fromReport = async (): Promise<Resolved | undefined> => {
       const intent = await deps.frames.intent(created.id);
+      if (intent?.kind === 'answer') return { outcome: 'done', summary: renderAnswer(intent), files: [] };
       return intent?.kind === 'report'
         ? { outcome: intent.outcome, summary: intent.summary, files: intent.files }
         : undefined;
@@ -84,7 +86,7 @@ export function createFreshRunner(deps: ToolDeps, opts: FreshRunnerOptions): Fre
               { role: 'user', text: head },
               { role: 'assistant', text: result.lastText || '(no reply)' },
             ];
-        const nudge = await runner.run(created, request(DELEGATE_NUDGE, prefix, result.continuation), limits);
+        const nudge = await runner.run(created, request(look ? LOOK_NUDGE : DELEGATE_NUDGE, prefix, result.continuation), limits);
         tally(nudge);
         resolved = nudge.reason === 'end_frame' ? await fromReport() : undefined;
         result = { ...nudge, filesTouched: [...result.filesTouched, ...nudge.filesTouched] };

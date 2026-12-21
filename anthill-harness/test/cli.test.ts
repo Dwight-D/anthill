@@ -65,11 +65,13 @@ function runNames(dir: string): string[] {
     .sort();
 }
 
-async function withCli(scripts: Scripts, fn: (c: Cli) => Promise<void>): Promise<void> {
+async function withCli(scripts: Scripts, fn: (c: Cli) => Promise<void>, opts: { questions?: boolean } = {}): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'harness-cli-'));
   try {
     const workdir = join(dir, 'work');
     mkdirSync(workdir);
+    // These tests script plan tools; the product default is questions mode, so the workdir config selects plan.
+    if (!opts.questions) writeFileSync(join(workdir, 'harness.config.json'), JSON.stringify({ lead: { mode: 'plan', map: true } }));
     const runsDir = join(workdir, '.harness', 'runs');
     const used: Record<string, number> = {};
     const popts = {
@@ -286,6 +288,7 @@ test('run --workdir overrides the current directory', async () => {
   await withCli(happy(), async (c) => {
     const other = join(c.dir, 'other');
     mkdirSync(other);
+    writeFileSync(join(other, 'harness.config.json'), JSON.stringify({ lead: { mode: 'plan', map: true } }));
     assert.equal(await c.go(['run', 'Build the widget now', '--workdir', other]), 0);
     assert.deepEqual(c.runDirs(), []);
     const rec = await createRunStore(join(other, '.harness', 'runs', readdirSync(join(other, '.harness', 'runs'))[0]!), fixedClock()).load();
@@ -396,7 +399,7 @@ test('resume refuses a done run (exit 2)', async () => {
 test('buildHarness wires the engine with an injected provider and runs a goal to done', async () => {
   await withCli(happy(), async (c) => {
     const h = await buildHarness(
-      { ...DEFAULT_CONFIG, provider: 'fake' },
+      { ...DEFAULT_CONFIG, provider: 'fake', lead: { ...DEFAULT_CONFIG.lead, mode: 'plan', map: true } },
       {
         workdir: c.workdir,
         provider: c.provider,
@@ -424,7 +427,7 @@ test('buildHarness exposes the delegate tool to the frames', async () => {
   };
   await withCli(scripts, async (c) => {
     const h = await buildHarness(
-      { ...DEFAULT_CONFIG, provider: 'fake' },
+      { ...DEFAULT_CONFIG, provider: 'fake', lead: { ...DEFAULT_CONFIG.lead, mode: 'plan', map: true } },
       { workdir: c.workdir, provider: c.provider, git: okGit, clock: fixedClock('2026-12-20T22:40:00.000Z', 1000), retryDelayMs: 0 },
     );
     const rec = await h.engine.start({ kind: 'text', source: 'Build the widget now' });
@@ -435,7 +438,7 @@ test('buildHarness exposes the delegate tool to the frames', async () => {
 });
 
 test('createProvider: fake is not creatable from config (ProviderUnavailable)', async () => {
-  await assert.rejects(createProvider({ ...DEFAULT_CONFIG, provider: 'fake' }), ProviderUnavailable);
+  await assert.rejects(createProvider({ ...DEFAULT_CONFIG, provider: 'fake', lead: { ...DEFAULT_CONFIG.lead, mode: 'plan', map: true } }), ProviderUnavailable);
 });
 
 // ---------------------------------------------------------------- --config on status and resume (ANT-80)
@@ -813,4 +816,27 @@ test('run in another directory is allowed when the harness own directory differs
     mkdirSync(own);
     assert.equal(await c.go(['run', 'Build the widget now'], { harnessDir: own }), 0);
   });
+});
+
+// ---------------------------------------------------------------- default (questions) mode
+
+test('run under the default questions mode: state, descend, answer reach done through the CLI', async () => {
+  const scripts: Scripts = {
+    'F-0001': [
+      approach('root approach'),
+      once('state', { want: 'Improve the widget', facts: ['nothing measured yet'], open: ['what is cheap to measure?'] }),
+      once('descend', { question: 'What is cheapest to measure?', use: 'pick a baseline', way: 'try' }),
+      once('state', { want: 'Improve the widget', facts: ['nothing measured yet', 'timing is cheap'], open: [] }),
+      once('answer', { facts: ['widget improved'] }),
+    ],
+    'F-0002': [approach('child approach'), once('answer', { facts: ['timing is cheap'] })],
+  };
+  await withCli(
+    scripts,
+    async (c) => {
+      assert.equal(await c.go(['run', 'Improve the widget now']), 0, c.stderr() + c.stdout());
+      assert.match(c.stdout(), /status done/);
+    },
+    { questions: true },
+  );
 });

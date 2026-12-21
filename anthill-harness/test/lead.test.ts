@@ -20,6 +20,9 @@ import { frameToolset, inquiryToolset, leadToolset } from '../src/core/tools/too
 
 // ---------------------------------------------------------------- helpers
 
+// Plan-mode baseline: these tests cover LEAD_SPEC 1-7 (the default is questions mode).
+const PLAN: HarnessConfig = { ...DEFAULT_CONFIG, lead: { ...DEFAULT_CONFIG.lead, mode: 'plan', map: true } };
+
 const runInput: Omit<RunRecord, 'createdAt' | 'updatedAt'> = {
   schema: 1,
   id: '20261221-100000-goal',
@@ -59,7 +62,7 @@ async function withEnv(
 ): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'harness-lead-'));
   try {
-    const config = o.config ?? DEFAULT_CONFIG;
+    const config = o.config ?? PLAN;
     const clock = fixedClock('2026-12-21T10:00:00.000Z', 1000);
     const run = createRunStore(dir, clock);
     await run.create({ ...runInput, config });
@@ -338,7 +341,7 @@ test('map tools: relate, kind and view through the tools', async () => {
 });
 
 test('map tools: map_view is capped at lead.mapViewMaxTokens', async () => {
-  const config: HarnessConfig = { ...DEFAULT_CONFIG, lead: { ...DEFAULT_CONFIG.lead, mapViewMaxTokens: 150 } };
+  const config: HarnessConfig = { ...PLAN, lead: { ...PLAN.lead, mapViewMaxTokens: 150 } };
   await withEnv(
     async (e) => {
       const f = await e.frame();
@@ -438,7 +441,7 @@ test('inquire: a worker child on the tier for its depth, inquiry mode, answer pl
 test('inquire: tiers by depth from lead.inquiryTiers, default depth survey', async () => {
   const seen: { child: FrameRecord; head: string; mode: string | undefined }[] = [];
   let deps!: ToolDeps;
-  const config: HarnessConfig = { ...DEFAULT_CONFIG, lead: { ...DEFAULT_CONFIG.lead, inquiryTiers: { glance: 'small', survey: 'medium', study: 'large' } } };
+  const config: HarnessConfig = { ...PLAN, lead: { ...PLAN.lead, inquiryTiers: { glance: 'small', survey: 'medium', study: 'large' } } };
   await withEnv(
     async (e) => {
       deps = e.deps;
@@ -497,7 +500,7 @@ test('inquire: a failed inquiry merges nothing', async () => {
 test('inquire: a fresh child cannot inquire; the frame limit applies', async () => {
   const seen: { child: FrameRecord; head: string; mode: string | undefined }[] = [];
   let deps!: ToolDeps;
-  const config: HarnessConfig = { ...DEFAULT_CONFIG, limits: { ...DEFAULT_CONFIG.limits, maxFrames: 2 } };
+  const config: HarnessConfig = { ...PLAN, limits: { ...DEFAULT_CONFIG.limits, maxFrames: 2 } };
   await withEnv(
     async (e) => {
       deps = e.deps;
@@ -514,7 +517,7 @@ test('inquire: a fresh child cannot inquire; the frame limit applies', async () 
 });
 
 test('inquiry report tool: answer over lead.reportMaxTokens is an error; proposal stored as the intent', async () => {
-  const config: HarnessConfig = { ...DEFAULT_CONFIG, lead: { ...DEFAULT_CONFIG.lead, reportMaxTokens: 50 } };
+  const config: HarnessConfig = { ...PLAN, lead: { ...PLAN.lead, reportMaxTokens: 50 } };
   await withEnv(
     async (e) => {
       const tools = new Map(inquiryToolset(e.deps).map((t) => [t.name, t]));

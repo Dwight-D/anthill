@@ -1,6 +1,6 @@
 # Descent as a line of questions
 
-Status: **agreed with the user 2026-12-21, to be built.** Replaces `LEAD_SPEC.md` §13 and gives a
+Status: **agreed with the user 2026-12-21, built in ANT-107** (mapping: `HARNESS_SPEC.md` §6.1b). Replaces `LEAD_SPEC.md` §13 and gives a
 first answer to §12.
 Sources: the user's direction (2026-12-21), the planning probe
 (`analysis/2026-12-21-planning-probe.md`), `DECISIONS.md` D4 and D11.

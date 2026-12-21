@@ -1119,6 +1119,33 @@ built-ins and an inquiry `report` tool (`answer`, `concepts`, `relations`); the 
 proposed entries into the map. `metrics` reports roles, inquiries by depth with USD, map size and
 decisions.
 
+### 6.1b Questions mode (`DESCENT_SPEC.md`)
+
+With `lead.mode: "questions"` (default) a frame *uses questions* when it is a lead, or when a
+`descend` opened it (`descent` set on its record). Such frames get the question toolset instead of
+the lead or frame toolset: `state`, `descend`, `answer`, `fail_step`, `escalate`, plus the `map_*`
+tools when `lead.map`; roles and built-ins stay tied to tiers (a lead has none, a try or make child
+on a worker tier has all six). Look children have `answer` only and the read-only built-ins.
+Each list is identical for every frame of a run.
+
+- **No background frame.** A run whose root is a lead has no background frame and no charter: the
+  engine moves from phase `background` straight to `main`; the root head holds the goal (and the
+  input file text for a file goal) and the Harness lines.
+- **The line.** The frame record carries `state` (`want`, `facts`, `open`, `now`, `newest`,
+  `version`), `descent` (`question`, `use`, `way`), `answer` and `restateDue`. The breadcrumb is each
+  level's want and newest facts joined with ` > `. A child's head holds the line, its question, what
+  the answer is used for, the expected way, scope and refs; never the parent's open questions. A
+  descent child does not inherit its parent's conversation.
+- **Descend.** `look` runs a fresh read-only worker inside the tool and ends the cycle; `try` and
+  `make` push an on-stack child (a record-and-attach like `handoff` inherit).
+- **Restatement.** `restateDue` is set on the parent when a child returns, and cleared by `state`;
+  `descend` is refused while it is set.
+- **Make commit.** A `make` answer commits the work tree (`<frame id>: <question first line>`) and
+  adds `commit <sha>` to the answer's pointers; `try` and `look` never commit.
+- **Run record.** `<run>/line.md` is an append-only journal of every state, descent and return.
+  Events: `state`, `descent`, `answer`. Metrics add per-frame `way`, `facts`, `openQuestions`,
+  `restatements` and lead `descents` by way.
+
 ### 6.2 Frame toolset (background, root, step frames)
 
 One identical list for every frame (keeps the system+tools cache prefix
@@ -1998,6 +2025,12 @@ snapshot.
   "notify": { "outbox": null, "command": null, "timeoutSeconds": 10 },
   "descent": { "mode": "lazy", "pushAtFraction": 0.45, "steer": true },
   "delegation": { "implementChars": 12000, "ingestChars": 80000, "steer": true },
+  "lead": {
+    "tiers": ["large"],
+    "inquiryTiers": { "glance": "small", "survey": "small", "study": "medium" },
+    "reportMaxTokens": 1500, "mapViewMaxTokens": 4000,
+    "mode": "questions", "map": false, "openQuestions": true, "maxFacts": 7
+  },
   "charter": { "mode": "auto" },
   "stepHeadTurn": false,
   "judge": {
@@ -2037,7 +2070,13 @@ code and ingested tool-result chars past which the harness steers a large-tier f
 to hand work to a cheaper tier (§8); null turns that threshold off. `steer` (boolean, default
 false) false turns both off. `lead` (`LEAD_SPEC.md` §8): `tiers` (tiers whose frames start as
 leads, default `["large"]`), `inquiryTiers` (`glance`, `survey`, `study` to a tier; default small,
-small, medium), `reportMaxTokens` (1500), `mapViewMaxTokens` (4000).
+small, medium), `reportMaxTokens` (1500), `mapViewMaxTokens` (4000), `mode` (`"questions"`
+default: a line of questions, `DESCENT_SPEC.md`, §6.1b; `"plan"`: the architect of `LEAD_SPEC.md`
+§1-7), `map` (boolean, default false: offer the `map_*` tools; with `mode: "plan"` the baseline is
+`map: true`), `openQuestions` (boolean, default true: frames keep open questions; false removes
+them from the frame and its rendering) and `maxFacts` (positive integer, default 7: most facts a
+frame state or an answer holds; more is refused with a request to merge). A stored `run.json`
+snapshot without `lead.mode` resumes as `mode: "plan"`, `map: true`.
 
 `notify` (§8.2): `outbox` is a file path (relative: against the workdir) or null; `command` is an
 argv array (at least one element, no shell) or null; `timeoutSeconds` (positive, fractions

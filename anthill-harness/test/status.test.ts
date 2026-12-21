@@ -19,6 +19,7 @@ import { run, text, type FakeCall, type FakeRunScript } from '../src/providers/f
 
 const BASE: HarnessConfig = {
   ...DEFAULT_CONFIG,
+  lead: { ...DEFAULT_CONFIG.lead, mode: 'plan', map: true },
   provider: 'fake',
   budget: { ...DEFAULT_CONFIG.budget, cap: 50000 },
 };

@@ -39,6 +39,7 @@ const OFF: HarnessConfig['watchdog'] = {
 function cfg(w: Partial<HarnessConfig['watchdog']>, cap = 50000): HarnessConfig {
   return {
     ...DEFAULT_CONFIG,
+    lead: { ...DEFAULT_CONFIG.lead, mode: 'plan', map: true },
     provider: 'fake',
     budget: { ...DEFAULT_CONFIG.budget, cap },
     watchdog: { ...OFF, ...w },

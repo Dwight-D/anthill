@@ -4,6 +4,7 @@ import { completeStepTool, escalateTool, failStepTool, judgeStepTool } from './f
 import { decideTool } from './decide-tool.ts';
 import { handoffTool } from './handoff-tool.ts';
 import { inquireTool, inquiryReportTool } from './inquire-tool.ts';
+import { answerTool, descendTool, stateTool } from './question-tools.ts';
 import { mapKindTool, mapNoteTool, mapRelateTool, mapViewTool } from './map-tools.ts';
 import { noteTool } from './note-tools.ts';
 import { planWriteTool } from './plan-tools.ts';
@@ -42,13 +43,31 @@ export function delegateToolset(deps: ToolDeps): ToolDef[] {
 export function leadToolset(deps: ToolDeps): ToolDef[] {
   return [
     ...frameToolset(deps),
-    mapNoteTool(deps),
-    mapRelateTool(deps),
-    mapKindTool(deps),
-    mapViewTool(deps),
+    ...(deps.config.lead.map ? mapTools(deps) : []),
     inquireTool(deps),
     decideTool(deps),
   ];
+}
+
+function mapTools(deps: ToolDeps): ToolDef[] {
+  return [mapNoteTool(deps), mapRelateTool(deps), mapKindTool(deps), mapViewTool(deps)];
+}
+
+/** The toolset of frames on a line of questions (DESCENT_SPEC): state, descend, answer, fail_step, escalate, plus the map when `lead.map`. */
+export function questionToolset(deps: ToolDeps): ToolDef[] {
+  return [
+    stateTool(deps),
+    descendTool(deps),
+    answerTool(deps),
+    failStepTool(deps),
+    escalateTool(deps),
+    ...(deps.config.lead.map ? mapTools(deps) : []),
+  ];
+}
+
+/** The toolset of look children: `answer` only. */
+export function lookToolset(deps: ToolDeps): ToolDef[] {
+  return [answerTool(deps)];
 }
 
 /** The toolset of inquiry children (LEAD_SPEC §4): the inquiry `report` only. */

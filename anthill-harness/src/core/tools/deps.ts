@@ -27,8 +27,8 @@ export type FreshRunner = (
   child: FrameRecord,
   head: string,
   ctx: ToolContext,
-  /** `inquiry`: a read-only worker (read, glob, grep, shell) with the inquiry `report` tool (LEAD_SPEC §4). */
-  mode?: 'delegate' | 'inquiry',
+  /** `inquiry`: a read-only worker (read, glob, grep, shell) with the inquiry `report` tool (LEAD_SPEC §4). `look`: the same read-only worker with the `answer` tool (DESCENT_SPEC). */
+  mode?: 'delegate' | 'inquiry' | 'look',
 ) => Promise<FreshOutcome>;
 
 /** Stores and settings every harness tool handler works against. */
@@ -42,6 +42,8 @@ export interface ToolDeps {
   events: EventLog;
   /** Called after a non-step frame sets a task done: the harness commits it at once (D2, §5.9). */
   onTaskDone?: () => Promise<void>;
+  /** The run directory; tools prefer it over `ToolContext.runDir`, which a provider may leave empty. */
+  runDir?: string;
   /** ISO timestamp for records the tools write (the engine's clock). Default: system time. */
   stamp?: () => string;
   /** Runs a fresh child's provider loop; injected via StackEngineDeps.freshRunner. */

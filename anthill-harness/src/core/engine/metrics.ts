@@ -3,7 +3,7 @@ import { systemClock } from '../clock.ts';
 import type { Tier, TokenCounts } from '../provider.ts';
 import { readTextIfExists } from '../fsutil.ts';
 import { createEventLog, type HarnessEvent } from '../store/event-log.ts';
-import { createFrameStore, type FrameKind, type FrameRecord, type FrameStatus, type Outcome } from '../store/frame-store.ts';
+import { createFrameStore, type Way, type FrameKind, type FrameRecord, type FrameStatus, type Outcome } from '../store/frame-store.ts';
 import { mapSize } from '../store/map-store.ts';
 import { createRunStore, type RunStatus } from '../store/run-store.ts';
 import { createTaskStore, type TaskStatus } from '../store/task-store.ts';
@@ -56,6 +56,12 @@ export interface FrameMetrics {
   role?: 'lead' | 'worker';
   /** Inquiry children: the depth they were commissioned at. */
   inquiry?: 'glance' | 'survey' | 'study';
+  /** Frames opened by descend: the way the question was expected to be answered. */
+  way?: Way;
+  /** Questions mode: facts and open questions in the frame's state; state calls that followed a return. */
+  facts?: number;
+  openQuestions?: number;
+  restatements?: number;
   model: string;
   task?: string;
   parent?: string;
@@ -79,6 +85,9 @@ export interface FrameMetrics {
 export interface LeadMetrics {
   frames: { lead: number; worker: number };
   inquiries: Record<'glance' | 'survey' | 'study', { count: number; usd: number }>;
+  /** Descents by way: count and subtree USD. */
+  descents: Record<Way, { count: number; usd: number }>;
+  restatements: number;
   map: { concepts: number; relations: number; kinds: number };
   decisions: number;
 }
@@ -314,6 +323,11 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
       tier: f.tier,
       ...(f.role ? { role: f.role } : {}),
       ...(f.inquiry ? { inquiry: f.inquiry } : {}),
+      ...(f.descent ? { way: f.descent.way } : {}),
+      ...(f.state ? { facts: f.state.facts.length, openQuestions: f.state.open.length } : {}),
+      ...(f.state || f.descent
+        ? { restatements: (byFrame.get(f.id) ?? []).filter((e) => e.type === 'state' && e.restated === true).length }
+        : {}),
       model: models[f.tier],
       ...(f.task ? { task: f.task } : {}),
       ...(f.parent ? { parent: f.parent } : {}),
@@ -357,7 +371,18 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
     survey: { count: 0, usd: 0 },
     study: { count: 0, usd: 0 },
   };
+  const descents: LeadMetrics['descents'] = {
+    look: { count: 0, usd: 0 },
+    try: { count: 0, usd: 0 },
+    make: { count: 0, usd: 0 },
+  };
+  let restatements = 0;
   const visit = (fm: FrameMetrics): void => {
+    restatements += fm.restatements ?? 0;
+    if (fm.way) {
+      descents[fm.way].count += 1;
+      descents[fm.way].usd = round6(descents[fm.way].usd + fm.total.usd);
+    }
     addInto(byTier[fm.tier], fm.own);
     if (fm.role) leadFrames[fm.role] += 1;
     if (fm.inquiry) {
@@ -422,6 +447,8 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
     lead: {
       frames: leadFrames,
       inquiries,
+      descents,
+      restatements,
       map: { concepts: map.concepts, relations: map.relations, kinds: map.kinds },
       decisions: map.decisions,
     },
@@ -429,6 +456,7 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
   };
 }
 
+const WAYS: Way[] = ['look', 'try', 'make'];
 const hms = (s: number): string => {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
@@ -464,6 +492,8 @@ export function formatMetrics(r: MetricsReport): string {
     if (f.own.pushSteers > 0) parts.push(`push steers ${f.own.pushSteers}`);
     if (f.own.producedChars > 0 || f.own.ingestedChars > 0) parts.push(`produced ${fmt(f.own.producedChars)} chars, ingested ${fmt(f.own.ingestedChars)} chars`);
     if (f.own.delegationSteers > 0) parts.push(`delegation steers ${f.own.delegationSteers}`);
+    if (f.facts !== undefined) parts.unshift(`facts ${f.facts}, open ${f.openQuestions ?? 0}, restatements ${f.restatements ?? 0}`);
+    if (f.way) parts.unshift(`descent ${f.way}`);
     if (f.role === 'lead') parts.unshift('role lead');
     if (f.inquiry) parts.unshift(`inquiry ${f.inquiry}`);
     if (parts.length > 0) out.push(`${ind}    ${parts.join('; ')}`);
@@ -488,6 +518,11 @@ export function formatMetrics(r: MetricsReport): string {
     out.push(
       `lead: frames lead ${l.frames.lead}, worker ${l.frames.worker}; inquiries ${DEPTHS.map((d) => `${d} ${l.inquiries[d].count} ${usd(l.inquiries[d].usd)}`).join(', ')}; ` +
         `map ${l.map.concepts} concepts, ${l.map.relations} relations, ${l.map.kinds} kinds; decisions ${l.decisions}`,
+    );
+  }
+  if (l.restatements > 0 || WAYS.some((w) => l.descents[w].count > 0)) {
+    out.push(
+      `descents: ${WAYS.map((w) => `${w} ${l.descents[w].count} ${usd(l.descents[w].usd)}`).join(', ')}; restatements ${l.restatements}`,
     );
   }
   const j = r.judging;

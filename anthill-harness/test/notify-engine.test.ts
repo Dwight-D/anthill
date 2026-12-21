@@ -84,6 +84,7 @@ async function withRun(
         : patch.command;
     const config: HarnessConfig = {
       ...DEFAULT_CONFIG,
+      lead: { ...DEFAULT_CONFIG.lead, mode: 'plan', map: true },
       provider: 'fake',
       budget: { ...DEFAULT_CONFIG.budget, cap: patch.cap ?? 50000 },
       watchdog: { ...DEFAULT_CONFIG.watchdog, ...patch.watchdog },

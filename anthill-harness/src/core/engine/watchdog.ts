@@ -20,6 +20,8 @@ export const CHECK_TYPES: ReadonlySet<string> = new Set([
   'pop',
   'judge',
   'delegate',
+  'descent',
+  'answer',
   'budget_hard',
   'run_end',
 ]);
@@ -257,6 +259,13 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
         break;
       case 'delegate':
         if (typeof e.child === 'string') endFrame(e.child);
+        break;
+      case 'descent':
+        lastStep = { type: 'push', ...(frame ? { frame } : {}), at: e.ts };
+        break;
+      case 'answer':
+        // a look child answers inside its parent's tool call and never pops
+        if (frame && typeof e.parent === 'string') endFrame(frame);
         break;
       case 'watchdog':
         if (replaying) {

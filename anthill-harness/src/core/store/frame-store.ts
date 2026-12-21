@@ -17,6 +17,32 @@ export type FrameStatus =
   | 'escalated';
 export type Outcome = 'done' | 'partial' | 'blocked' | 'failed' | 'overflow' | 'exhausted';
 
+/** How a question is expected to be answered (DESCENT_SPEC). */
+export type Way = 'look' | 'try' | 'make';
+/** A frame's stated want, facts and open questions. `newest` holds the facts new in this version (at most 2). */
+export interface FrameState {
+  want: string;
+  facts: string[];
+  open: string[];
+  now?: string;
+  newest: string[];
+  version: number;
+  at: string;
+}
+/** The question a descent child was opened for. */
+export interface Descent {
+  question: string;
+  use: string;
+  way: Way;
+}
+/** What a frame on a line of questions returns. */
+export interface Answer {
+  facts: string[];
+  pointers: string[];
+  reframe?: string;
+  way?: Way;
+}
+
 export interface FrameRecord {
   id: string;
   parent?: string;
@@ -53,6 +79,14 @@ export interface FrameRecord {
   evidence?: EvidenceRef;
   /** The frame's own assessment from complete_step. */
   assessment?: string;
+  /** Questions mode: the frame's stated want, facts and open questions. */
+  state?: FrameState;
+  /** Questions mode: set on a child opened by descend. */
+  descent?: Descent;
+  /** Questions mode: the answer the frame returned. */
+  answer?: Answer;
+  /** Questions mode: set on a parent when a child returned; descend is refused until state clears it. Holds the child id. */
+  restateDue?: string;
   createdAt: string;
   endedAt?: string;
 }
@@ -115,6 +149,8 @@ export type FrameIntent =
     }
   | { kind: 'fail'; reason: string }
   | { kind: 'escalate'; escalation: string }
+  | { kind: 'descend'; question: string; use: string; way: Way; tier?: Tier; scope?: string; refs: string[]; line: string; child?: string }
+  | { kind: 'answer'; facts: string[]; pointers: string[]; reframe?: string; way?: Way }
   /** Fresh handoff children: the result recorded by the `report` tool. */
   | { kind: 'report'; outcome: 'done' | 'partial' | 'blocked' | 'failed'; summary: string; files: string[]; proposal?: InquiryProposal };
 
