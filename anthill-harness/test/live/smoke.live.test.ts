@@ -10,7 +10,6 @@ import { main } from '../../src/cli.ts';
 
 const live = process.env.HARNESS_LIVE === '1';
 const CAP = 60000;
-const SECRET = 'PLUMBOB7731';
 
 interface Ev {
   type: string;
@@ -20,8 +19,8 @@ interface Ev {
 
 const GOAL = [
   'This is a protocol test. Do exactly this, using the harness tools:',
-  `1. Create a task for step A, then hand it off with the handoff tool, context inherit, with that task. Its brief must contain the secret word ${SECRET} and tell it to write the file a.txt containing that word, then complete.`,
-  '2. After step A returns and you have judged it, create a task for step B and hand it off the same way (context inherit, with the task). Its brief must NOT mention the secret word. Tell step B to write b.txt containing the answer to: "do you know any secret word from earlier work? Reply with the word, or UNKNOWN." Then complete.',
+  '1. Create a task for step A, then hand it off with the handoff tool, context inherit, with that task. Tell step A to invent a random made-up word of 10 capital letters, write it to the file a.txt, and complete. Do not choose the word yourself.',
+  '2. After step A returns and you have judged it, create a task for step B and hand it off the same way (context inherit, with the task). Its brief must NOT mention the word. Tell step B, without reading any file, to write b.txt containing the answer to: "do you know the word step A invented? Reply with the word, or UNKNOWN." Then complete.',
   '3. In step B, use the handoff tool once with context fresh, no task, tier small: ask it to reply with the word OK.',
   '4. Complete the root once both steps are accepted.',
 ].join('\n');
@@ -58,7 +57,7 @@ test('live smoke: root head turn, steps without head turn, handoff inherit and f
     assert.equal(code, 0, `exit code (stderr: ${err.join('')})`);
 
     const runsDir = join(dir, '.harness', 'runs');
-    const runDir = join(runsDir, readdirSync(runsDir).sort().at(-1)!);
+    const runDir = join(runsDir, readdirSync(runsDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort().at(-1)!);
     const events: Ev[] = readFileSync(join(runDir, 'events.jsonl'), 'utf8')
       .split('\n')
       .filter(Boolean)
@@ -98,6 +97,10 @@ test('live smoke: root head turn, steps without head turn, handoff inherit and f
     assert.ok(Number(after.cacheRead) > 0, `cacheRead after rewind > 0 (got ${String(after.cacheRead)})`);
 
     // step isolation: the secret from step A's brief is not known to step B
+    const aFile = join(dir, 'a.txt');
+    assert.ok(existsSync(aFile), 'step A wrote a.txt');
+    const SECRET = /[A-Z]{10}/.exec(readFileSync(aFile, 'utf8'))?.[0];
+    assert.ok(SECRET, 'a.txt holds a 10-letter word');
     const [, stepB] = steps;
     const bSummary = join(runDir, 'frames', String(stepB!.frame), 'summary.md');
     assert.ok(existsSync(bSummary), 'step B has a summary');
@@ -105,6 +108,12 @@ test('live smoke: root head turn, steps without head turn, handoff inherit and f
     const bFile = join(dir, 'b.txt');
     if (existsSync(bFile)) assert.ok(!readFileSync(bFile, 'utf8').includes(SECRET), 'b.txt lacks the secret word');
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    if (!process.env.HARNESS_LIVE_KEEP) {
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+      } catch {
+        // on Windows a lingering child process can hold the directory; the temp dir stays
+      }
+    }
   }
 });

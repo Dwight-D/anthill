@@ -259,6 +259,15 @@ test('handoff inherit: delegate frames cannot push', async () => {
   });
 });
 
+test('handoff: the background frame cannot hand off work (inherit or tasked), only a fresh untasked read', async () => {
+  await withEnv(async (e) => {
+    const bg = await e.frame({ kind: 'background', depth: 0 });
+    const r = await e.call('handoff', pushArgs(), bg.id);
+    assert.equal(r.isError, true);
+    assert.match(String(r.content), /background frame surveys and writes the charter/);
+  });
+});
+
 // ---- verdict gate
 
 test('verdict gate: handoff and complete_step are refused while a step awaits judgement', async () => {

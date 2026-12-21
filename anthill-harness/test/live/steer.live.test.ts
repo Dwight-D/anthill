@@ -65,7 +65,7 @@ test('live steer: a steer lands inside a running turn; the init probe is positiv
     assert.equal(code, 0, `exit code (stderr: ${err.join('')})`);
 
     const runsDir = join(dir, '.harness', 'runs');
-    const runDir = join(runsDir, readdirSync(runsDir).sort().at(-1)!);
+    const runDir = join(runsDir, readdirSync(runsDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort().at(-1)!);
     const events: Ev[] = readFileSync(join(runDir, 'events.jsonl'), 'utf8')
       .split('\n')
       .filter(Boolean)
@@ -98,6 +98,12 @@ test('live steer: a steer lands inside a running turn; the init probe is positiv
       'the agent acts after the steer in the same turn',
     );
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    if (!process.env.HARNESS_LIVE_KEEP) {
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+      } catch {
+        // on Windows a lingering child process can hold the directory; the temp dir stays
+      }
+    }
   }
 });
