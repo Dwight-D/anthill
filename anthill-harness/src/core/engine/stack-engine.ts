@@ -34,6 +34,7 @@ import { frameToolset } from '../tools/toolsets.ts';
 import { collectEvidence, decideAutoAccept, renderEvidence, type Evidence } from './evidence.ts';
 import { budgetLimits } from './budget.ts';
 import { createFrameRunner, type FrameRunner, type RunResult } from './frame-runner.ts';
+import { parsePlan, planBackground, planCharter } from './plan-charter.ts';
 import { frameSystem, headTurnSuffix } from './prompts.ts';
 import { createNotifier, resumeCommand, watchNotice, type NoticeBody, type Notifier } from './notify.ts';
 import { createWatchdog, formatWatchValue, type WatchAlert, type Watchdog } from './watchdog.ts';
@@ -239,6 +240,22 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     await frameStart(s, f);
   }
 
+  /** Charter from a plan file's acceptance items, no model call (HARNESS_SPEC §5.2a). */
+  async function charterFromPlan(s: Session, run: RunRecord): Promise<boolean> {
+    if (run.config.charter.mode !== 'auto' || run.input.kind !== 'file') return false;
+    const inputPath = `${s.runDir}/input.md`;
+    const text = await s.run.readText('input.md');
+    if (text === undefined || text === null) return false;
+    const charter = planCharter(parsePlan(text), inputPath);
+    if (!charter) return false;
+    const rendered = renderCharter(charter);
+    await s.run.writeText('background.md', planBackground(inputPath));
+    await s.run.writeText('charter.md', rendered);
+    await s.events.append({ type: 'charter', source: 'plan', criteria: charter.criteria.length, chars: rendered.length });
+    await s.run.update({ phase: 'main', charterSource: 'plan' });
+    return true;
+  }
+
   async function startRoot(s: Session, run: RunRecord): Promise<void> {
     const goal = (await s.run.readText('goal.md')) ?? '';
     const charter = (await s.run.readText('charter.md')) ?? '';
@@ -254,6 +271,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
           workdir,
           frameId: id,
           cap: config.budget.cap,
+          ...(run.charterSource === 'plan' ? { survey: `${s.runDir}/input.md` } : {}),
         }),
     );
     await s.run.update({ rootFrame: f.id, stack: [f.id] });
@@ -735,8 +753,8 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       await s.run.writeText('background.md', summary);
       const charter = renderCharter(intent.charter);
       await s.run.writeText('charter.md', charter);
-      await s.events.append({ type: 'charter', criteria: intent.charter.criteria.length, chars: charter.length });
-      await s.run.update({ phase: 'main', ...(intent.next ? { rootNext: intent.next } : {}) });
+      await s.events.append({ type: 'charter', source: 'survey', criteria: intent.charter.criteria.length, chars: charter.length });
+      await s.run.update({ phase: 'main', charterSource: 'survey', ...(intent.next ? { rootNext: intent.next } : {}) });
       return;
     }
     await endRun(s, 'failed', summary || 'background frame failed');
@@ -850,7 +868,10 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
 
   async function advance(s: Session, run: RunRecord): Promise<void> {
     if (run.phase === 'background') {
-      if (!run.backgroundFrame) return startBackground(s, run);
+      if (!run.backgroundFrame) {
+        if (await charterFromPlan(s, run)) return;
+        return startBackground(s, run);
+      }
       return finishBackground(s, await s.frames.get(run.backgroundFrame));
     }
     if (run.phase === 'main') {

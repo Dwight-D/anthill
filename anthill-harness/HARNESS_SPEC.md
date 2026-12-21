@@ -210,6 +210,7 @@ anthill-harness/
         spill.ts                outputGuard(): spill oversized tool output to a file
         render.ts               renderRootHead, renderStepHead, renderBackgroundHead,
                                 renderDelegateHead, renderPrefix, renderCycle, renderAutoSummary
+        plan-charter.ts         parsePlan(), planCharter(), planBackground(): the charter from a plan file (§5.2a)
         prompts.ts              FRAME_SYSTEM, DELEGATE_SYSTEM, HEAD_TURN_SUFFIX, WRAP_UP texts
         frame-runner.ts         runs one provider call for one frame; events → log + budget
         stack-engine.ts         the run state machine (§5)
@@ -574,6 +575,8 @@ type RunTextFile = 'goal.md' | 'input.md' | 'background.md' | 'charter.md' | 'pl
 // RunRecord: additional field
   /** Breadcrumb from the background frame's complete_step; becomes the root frame's `next`. */
   rootNext?: string;
+  /** Where charter.md came from; set when it is written. */
+  charterSource?: 'plan' | 'survey';
 
 /** One criterion; `check` is a shell command run in the workdir, `paths` the workdir-relative
  *  files, directories or globs the check depends on. */
@@ -775,10 +778,37 @@ records, so a killed process resumes from the last transition (§10).
    - File: copy the file to `input.md`; `goal.md` =
      `Drive the plan in <runDir>/input.md (copied from <original path>) to done.`
      followed by a blank line and the file's first `# ` heading line, if any.
-3. `run.json`: `status: running`, `phase: background`, config snapshot.
+3. `run.json`: `status: running`, `phase: background`, config snapshot. Phase `background` is
+   resolved by §5.2a, else §5.2.
 4. Event `run_start`.
 
+### 5.2a Charter from the plan (no model call)
+
+Applies when `config.charter.mode` is `auto` (default), the input is a file, and the file carries
+at least one acceptance item. Deterministic code (`plan-charter.ts`, core, no provider) builds the
+charter; no background frame runs (DECISIONS D8: the frame costs about $0.05 and 28 s per run).
+`charter.mode` `survey` runs §5.2 for every input; a text goal or a plan without acceptance items
+runs §5.2.
+
+Parsing (`parsePlan`): BOM and CRLF tolerated; fenced code blocks ignored. The first level-1
+heading is the title; later level-1 and level-2 headings are sections. Acceptance items are the
+list items under an `Acceptance:` marker line (also `**Acceptance**:`, `Acceptance criteria:`),
+under a `## Acceptance` section, or under a deeper `Acceptance` heading; bullets (`-`, `*`, `+`)
+and numbered items; deeper-indented lines continue an item. An item is tagged with its section
+(else the title, else `Plan`). A marker with an empty list counts as none.
+
+Charter (`planCharter`): `intent` = title and opening paragraph; `criteria` = every acceptance
+item, verbatim, as `[<section>] <text>`, in document order (no size cap); `values` = the plan file
+is the specification; `scope` = the section headings (a section without items is marked).
+
+Steps: write `background.md` (`planBackground`: states that no survey ran and the root surveys the
+project itself), `charter.md` (`renderCharter`), event `charter {source: plan, criteria, chars}`;
+`run.json`: `phase: main`, `charterSource: plan`; continue at §5.3. The step is idempotent: a
+resume in phase `background` without a frame recomputes it.
+
 ### 5.2 Background frame
+
+Runs when §5.2a does not apply.
 
 1. Create frame `background` (depth 0, tier `config.models.background`, no
    parent), head = `renderBackgroundHead({goal, workdir, runDir, inputPath?, backgroundMaxTokens?})`: the goal, the workdir path,
@@ -798,14 +828,15 @@ records, so a killed process resumes from the last transition (§10).
 2. Execute it as a frame (§5.4). It may push steps and delegate.
 3. On pop with outcome `done` or `partial`: write its summary to
    `background.md`, `renderCharter(charter)` to `charter.md` (event
-   `charter`), and `next` to `run.json.rootNext`; `phase: main`; continue at
+   `charter`), and `next` to `run.json.rootNext`; `phase: main`, `charterSource: survey`; continue at
    §5.3. On any other outcome: run `failed` with the frame's summary.
 
 ### 5.3 Root frame
 
 1. Create frame `root` (depth 0, tier `config.models.frame`, `next` =
    `run.json.rootNext`), head = `renderRootHead({goal, charter, background, runDir,
-   workdir, frameId, cap})` over `goal.md`, `charter.md`, `background.md`.
+   workdir, frameId, cap, survey?})` over `goal.md`, `charter.md`, `background.md`. `survey` is
+   `<runDir>/input.md` when `run.json.charterSource` is `plan`.
 2. Execute it as a frame (§5.4). On root pop:
    - `complete_step` outcome `done` → run `done`; write `report.md` (§7.8),
      including the root's assessment against the goal definition;
@@ -1293,7 +1324,7 @@ One JSON object per line, `{ts, type, frame?, ...}`. Types and fields:
 | `evidence` | `child`, `path` (run-dir relative), `diffFiles`, `checks`, `passed`, `timedOut`, `ms`, `auto` (`off`, `accepted`, `refused`) |
 | `auto_accept` | `child`, `task`, `checks` (the harness accepted the step without a judge call) |
 | `auto_accept_refused` | `child`, `reason` (only with `judge.autoAccept` on) |
-| `charter` | `criteria` (count), `chars` |
+| `charter` | `source` (`plan` or `survey`), `criteria` (count), `chars` |
 | `pop` | `outcome`, `maxContextTokens`, `requests`, `cycles` |
 | `delegate` | `child`, `tier`, `outcome` |
 | `watchdog` | `rule`, `scope` (`frame` or `run`), `value`, `threshold` (one per rule and frame until the value drops below the threshold; `frame` is the active frame for a run-scoped rule) |
@@ -1370,7 +1401,7 @@ appear in heads or prefixes.
 <scope>
 ```
 
-`renderRootHead({goal, charter, background, runDir, workdir, frameId, cap})`:
+`renderRootHead({goal, charter, background, runDir, workdir, frameId, cap, survey?})`:
 ```
 # Goal
 <goal.md>
@@ -1380,6 +1411,11 @@ appear in heads or prefixes.
 
 # Background (distilled)
 <background.md>
+
+# Survey            (only when survey is set: charter taken from the plan file)
+Root frame: no background survey ran; the goal definition above was taken from the plan file <survey>.
+Survey the project yourself before working: read the plan file and the code it names, narrowly,
+and record what later work needs as notes.
 
 # Harness
 Run directory: <runDir>  Workdir: <workdir>
@@ -1881,6 +1917,7 @@ snapshot.
   },
   "notify": { "outbox": null, "command": null, "timeoutSeconds": 10 },
   "descent": { "mode": "lazy", "pushAtFraction": 0.45 },
+  "charter": { "mode": "auto" },
   "stepHeadTurn": false,
   "judge": {
     "autoAccept": false, "checkTimeoutSeconds": 300, "outputTailChars": 1500,
@@ -1898,6 +1935,9 @@ snapshot.
 frame; `budgetUsd` and `budgetTokens` the run budget (churn tokens); `hardStop` makes a budget
 breach interrupt the run; `tickSeconds` the timer period. Every threshold except `windowSeconds`
 accepts `null` (rule off).
+
+`charter` (DECISIONS D8): `mode` `auto` (default) takes the charter from a plan file's acceptance
+items without a background frame (§5.2a); `survey` always runs the background frame (§5.2).
 
 `descent` (DECISIONS D4): `mode` `lazy` (default) or `eager` selects the frame system prompt and
 head-turn suffix (§6.4) and the root's first-cycle instruction; `pushAtFraction` (0 to 1,
@@ -1954,7 +1994,8 @@ monthly reports", in five deliverables with acceptance criteria:
 **Run.** `npm run demo` (`demo/run-demo.ts`): copies the fixture to a fresh
 temp directory, `git init` + initial commit there, runs
 `anthill-harness run <tmp>/PLAN.md --workdir <tmp>` with the default config,
-then runs the checks below and prints a frame table (id, kind, tier, task,
+then runs the checks below (under the default config the plan's acceptance items form the
+charter and no background frame runs, §5.2a) and prints a frame table (id, kind, tier, task,
 outcome, max context) and PASS/FAIL per check. `npm run demo -- --cap 120000`
 runs the same with a lower cap to exercise soft/hard handling.
 
@@ -2070,10 +2111,11 @@ Decided by the user, 2026-12-21.
 
 - **Operating model.** `VISION.md` describes the operating model; this
   build implements its first milestone.
-- **Goal definition.** The background frame produces a charter (intent,
-  criteria, values, baseline, scope) pinned in the root head. A plan file is
-  an aligned definition, and its acceptance criteria are restated in the
-  charter. For a text goal the agent escalates only when no observable
+- **Goal definition.** A charter (intent, criteria, values, baseline, scope)
+  is pinned in the root head. From a plan file with acceptance items the
+  harness builds it deterministically, keeping every item verbatim, with no
+  background frame (§5.2a, `charter.mode` `auto`); otherwise the background
+  frame produces it (§5.2). For a text goal the agent escalates only when no observable
   criteria can be derived; otherwise it proceeds on its own charter.
 - **Judgement.** A parent judges every popped step (`judge_step`), whatever
   its outcome. A task is `done`, and committed, only on `accept`.

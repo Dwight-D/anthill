@@ -256,7 +256,7 @@ Vision terms and their counterparts in the build spec (`HARNESS_SPEC.md`).
 | Past agent | The level above, resumed from its checkpoint | Parent frame's next cycle from its anchor |
 | Judgement / verdict | The past agent's review against its criteria | `judge_step` verdict |
 | Folding into state | Recording the accepted result | Task status and evidence, `plan.md`, notes |
-| Goal definition | Intent, criteria, values, baseline, scope | Background frame output; `charter.md` |
+| Goal definition | Intent, criteria, values, baseline, scope | Background frame output, or the plan file's acceptance items (D8); `charter.md` |
 | Agenda item (top level) | The pinned goal definition | Root head "Goal definition" section |
 | Survey / probe | Exploration that narrows the next step | Step frame or `delegate` doing read-only work |
 | Task list | Findings turned into units of work | Task store (`tasks/T-NNNN-*.md`) |
