@@ -32,6 +32,12 @@ waiting for data).
   9/9, cost $1.53 vs $1.72 all-opus.
 - **Implications.** The parent's brief must be a spec for medium steps. Tier share is visible
   in `harness metrics` (by tier).
+- **The frame model stays large (user, 2026-12-21).** Judgement and strategy are what the
+  harness exists for; a cheaper frame or judge model is not a cost lever. Cost is cut only by
+  what the large frame hands to cheaper tiers. Spark mission cost split (run 20261221-120628,
+  $7.21): large-tier output $3.01, cache writes $2.62, cache reads $0.96, so the lever is the
+  large frame producing code and ingesting files itself, addressed by a delegation strategy
+  (ANT-101).
 
 ## D2. Who marks a task done
 
