@@ -1,8 +1,7 @@
 ---
 title: 'Harness delegation strategy: opus judges, cheaper tiers implement'
 value: 'Largest measured cost lever: opus output and ingestion were $5.63 of $7.21 on the Spark mission, without lowering judgement quality'
-status: validation
-stage: deliver
+status: done
 dispatch: proposed
 priority: normal
 reporter: worker
@@ -16,6 +15,7 @@ claimed-at: "2026-12-21T15:04:52Z"
 claimed-by: task-loop:ANT-101
 session: 01dcc8f6-790c-4203-aae5-773474a31c7a
 delivered-at: "2026-12-21T15:13:13Z"
+closed-at: "2026-12-21T15:39:55Z"
 ---
 
 ## Description
@@ -129,3 +129,4 @@ a69f0d4 (fix round 1)
 - 2026-12-21T15:11:37Z stage run-tests by task-loop:ANT-101
 - 2026-12-21T15:13:13Z stage deliver by task-loop:ANT-101
 - 2026-12-21T15:13:13Z deliver by task-loop:ANT-101
+- 2026-12-21T15:39:55Z close --done by worker:01dcc8f6: Delegation steer built and merged (off by default via ANT-104); Spark rerun dropped on the user's call: reactive steer rejected in favour of lead frames (ANT-104)
