@@ -521,7 +521,7 @@ test('nudge: a cycle ending without a frame tool gets a nudge cycle', async () =
     const rec = await env.start();
     assert.equal(rec.status, 'done');
     const second = env.provider.calls.filter((c) => c.request.frameId === 'F-0001')[2]!.request.append;
-    assert.match(second, /ended without handoff, complete_step, fail_step or escalate/);
+    assert.match(second, /ended without handoff \(context inherit\), complete_step, fail_step or escalate/);
   });
 });
 
@@ -1042,7 +1042,7 @@ test('commit step: a failing commit is logged, the run continues, and the next c
     assert.equal(rec.status, 'done');
     const s = env.open();
     assert.equal((await s.events.read({ types: ['commit_failed'] })).length, 1);
-    assert.equal((await s.events.read({ types: ['commit'] })).length, 1);
+    assert.equal((await s.events.read({ types: ['commit'] })).length, 2);
     assert.ok(git.calls.length >= 2);
     const t = await s.tasks.get('T-0001');
     assert.equal(t.status, 'done');

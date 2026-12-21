@@ -405,7 +405,7 @@ test('renderCycle: last-step-result sentences for resumed, nudge and overflow_re
     const nudge = await result({ kind: 'nudge', reason: 'no_frame_tool' });
     assert.ok(
       nudge.includes(
-        'Your last cycle ended without handoff, complete_step, fail_step or escalate. End this cycle with one of them.',
+        'Your last cycle ended without handoff (context inherit), complete_step, fail_step or escalate. End this cycle with one of them.',
       ),
     );
     const toolError = await result({ kind: 'nudge', reason: 'tool_error' });
@@ -418,7 +418,7 @@ test('renderCycle: last-step-result sentences for resumed, nudge and overflow_re
     const overflow = section(await renderCycle(d, o), 'Last step result');
     assert.ok(
       overflow.includes(
-        'Your last cycle hit the context limit and was stopped. Auto-summary:\nAUTO SUMMARY TEXT\nDo less per cycle: delegate reading, push smaller steps.',
+        'Your last cycle hit the context limit and was stopped. Auto-summary:\nAUTO SUMMARY TEXT\nDo less per cycle: hand off reading (fresh, small), hand off smaller steps.',
       ),
     );
   });
