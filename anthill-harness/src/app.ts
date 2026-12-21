@@ -1,5 +1,10 @@
-import type { HarnessConfig } from './config.ts';
+import { execFile } from 'node:child_process';
+import { appendFile, mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runsDirFor, type HarnessConfig } from './config.ts';
 import type { Clock } from './core/clock.ts';
+import { buildMetrics, summaryLine } from './core/engine/metrics.ts';
 import { renderReport } from './core/engine/status.ts';
 import { createStackEngine, type StackEngine } from './core/engine/stack-engine.ts';
 import type { Git } from './core/git.ts';
@@ -8,6 +13,14 @@ import type { HarnessEvent } from './core/store/event-log.ts';
 import { delegateTool } from './core/tools/delegate-tool.ts';
 import type { ClaudeProvider } from './providers/claude/claude-provider.ts';
 import { createProvider } from './providers/index.ts';
+
+/** The harness source's git commit (HEAD), or null when it is not a checkout. */
+function harnessCommit(): Promise<string | null> {
+  const cwd = dirname(fileURLToPath(import.meta.url));
+  return new Promise((resolve) => {
+    execFile('git', ['rev-parse', 'HEAD'], { cwd }, (err, stdout) => resolve(err ? null : stdout.trim() || null));
+  });
+}
 
 export interface HarnessOptions {
   /** The directory the agents work in (a git repository). */
@@ -47,6 +60,13 @@ export async function buildHarness(config: HarnessConfig, opts: HarnessOptions):
     delegateTool: (deps) =>
       delegateTool(deps, { provider, workdir: opts.workdir, ...(opts.clock ? { clock: opts.clock } : {}) }),
     renderReport,
+    recordMetrics: async (runDir) => {
+      const report = await buildMetrics(runDir);
+      await writeFile(join(runDir, 'metrics.json'), JSON.stringify(report, null, 2) + '\n', 'utf8');
+      const dir = opts.runsDir ?? runsDirFor(config, opts.workdir);
+      await mkdir(dir, { recursive: true });
+      await appendFile(join(dir, 'runs.jsonl'), JSON.stringify(summaryLine(report, { commit: await harnessCommit() })) + '\n', 'utf8');
+    },
   });
   if (provider.id === 'claude') (provider as ClaudeProvider).bindRunDir(() => engine.runDir);
   return { engine, provider, close: () => provider.close() };

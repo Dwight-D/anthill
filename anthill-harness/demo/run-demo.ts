@@ -24,6 +24,14 @@ function parseCap(argv: string[]): number | undefined {
   return n;
 }
 
+function parseLogDir(argv: string[]): string | undefined {
+  const i = argv.indexOf('--log-dir');
+  if (i === -1) return undefined;
+  const v = argv[i + 1];
+  if (!v || v.startsWith('--')) throw new Error('--log-dir needs a directory');
+  return resolve(process.cwd(), v);
+}
+
 function git(cwd: string, ...args: string[]): string {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`);
@@ -53,6 +61,7 @@ interface Check {
 
 async function main(): Promise<number> {
   const cap = parseCap(process.argv.slice(2));
+  const logDir = parseLogDir(process.argv.slice(2));
   const workdir = await mkdtemp(join(tmpdir(), 'harness-demo-'));
   await cp(join(here, 'fixture'), workdir, { recursive: true });
   await cp(join(here, 'PLAN.md'), join(workdir, 'PLAN.md'));
@@ -65,10 +74,10 @@ async function main(): Promise<number> {
   if (baseline.status !== 0) throw new Error(`fixture tests fail before the run:\n${baseline.stdout}${baseline.stderr}`);
   console.log(`demo workdir ${workdir}`);
 
-  const runArgs = ['run', join(workdir, 'PLAN.md'), '--workdir', workdir, ...(cap ? ['--cap', String(cap)] : [])];
+  const runArgs = ['run', join(workdir, 'PLAN.md'), '--workdir', workdir, ...(cap ? ['--cap', String(cap)] : []), ...(logDir ? ['--log-dir', logDir] : [])];
   const run = await runCli(runArgs, workdir, true);
 
-  const runsDir = join(workdir, '.harness', 'runs');
+  const runsDir = logDir ?? join(workdir, '.harness', 'runs');
   const runDir = await latestRunDir(runsDir);
   if (!runDir) {
     console.log('FAIL no run directory was created');
@@ -158,7 +167,7 @@ async function main(): Promise<number> {
   );
 
   // 7
-  const st = await runCli(['status', runId, '--workdir', workdir], workdir, false);
+  const st = await runCli(['status', runId, '--workdir', workdir, ...(logDir ? ['--log-dir', logDir] : [])], workdir, false);
   add(7, 'status exits 0 and reports status done', st.code === 0 && /status done/.test(st.stdout), `exit ${st.code}`);
 
   // 8

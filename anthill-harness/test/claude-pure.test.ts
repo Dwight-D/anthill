@@ -105,6 +105,10 @@ test('buildQueryOptions applies the isolation options', () => {
   assert.equal('resume' in o, false);
 });
 
+test('buildQueryOptions requests partial messages (stream events)', () => {
+  assert.equal(opts().includePartialMessages, true);
+});
+
 test('buildQueryOptions scrubs credentials and forces the safety env', () => {
   const env = opts().env ?? {};
   for (const k of SCRUBBED_ENV_KEYS) assert.equal(k in env, false, k);
@@ -164,15 +168,6 @@ test('EventMapper maps text, tool_call (builtin and mcp), tool_result and usage'
     { type: 'text', text: 'hello' },
     { type: 'tool_call', id: 't1', name: 'shell', builtin: 'shell', input: { command: 'ls' } },
     { type: 'tool_call', id: 't2', name: 'echo', input: { msg: 'x' } },
-    {
-      type: 'usage',
-      requestId: 'req_1',
-      inputTokens: 10,
-      cacheReadTokens: 100,
-      cacheWriteTokens: 5,
-      outputTokens: 3,
-      contextTokens: 118,
-    },
   ]);
   assert.equal(m.sessionId, 'S1');
   const u = m.map({
@@ -186,18 +181,159 @@ test('EventMapper maps text, tool_call (builtin and mcp), tool_result and usage'
     },
   });
   assert.deepEqual(u.events, [
+    {
+      type: 'usage',
+      requestId: 'req_1',
+      inputTokens: 10,
+      cacheReadTokens: 100,
+      cacheWriteTokens: 5,
+      outputTokens: 3,
+      contextTokens: 118,
+    },
     { type: 'tool_result', id: 't1', name: 'shell', chars: 4, isError: false },
     { type: 'tool_result', id: 't2', name: 'echo', chars: 2, isError: true },
   ]);
 });
 
-test('EventMapper emits usage once per request id', () => {
+test('EventMapper emits usage once per request id, when the request ends', () => {
   const m = new EventMapper(() => false);
   const first = m.map(assistant('req_1', [{ type: 'text', text: 'a' }], usage));
   const second = m.map(assistant('req_1', [{ type: 'tool_use', id: 't', name: 'Read', input: {} }], usage));
-  assert.equal(first.events.filter((e) => e.type === 'usage').length, 1);
+  assert.equal(first.events.filter((e) => e.type === 'usage').length, 0);
   assert.equal(second.events.filter((e) => e.type === 'usage').length, 0);
   assert.equal(second.events.filter((e) => e.type === 'tool_call').length, 1);
+  const user = m.map(toolResultMsg());
+  assert.equal(user.events.filter((e) => e.type === 'usage').length, 1);
+  const later = m.map(assistant('req_1', [{ type: 'text', text: 'late' }], usage));
+  assert.equal(later.events.filter((e) => e.type === 'usage').length, 0);
+  assert.equal(m.drain().filter((e) => e.type === 'usage').length, 0);
+});
+
+const toolResultMsg = () => ({
+  type: 'user',
+  parent_tool_use_id: null,
+  message: { content: [{ type: 'tool_result', tool_use_id: 't', content: 'r' }] },
+});
+const usageOf = (events: { type: string }[]) => events.filter((e) => e.type === 'usage') as unknown as Array<Record<string, unknown>>;
+
+test('EventMapper records the final output count when usage grows across partial messages', () => {
+  const m = new EventMapper(() => false);
+  const u = (output: number) => ({ ...usage, output_tokens: output });
+  const a = m.map(assistant('req_1', [{ type: 'text', text: 'a' }], u(3)));
+  const b = m.map(assistant('req_1', [{ type: 'text', text: 'b' }], u(40)));
+  assert.equal(usageOf(a.events).length, 0);
+  assert.equal(usageOf(b.events).length, 0);
+  const out = usageOf(m.map(toolResultMsg()).events);
+  assert.equal(out.length, 1);
+  assert.equal(out[0]!.requestId, 'req_1');
+  assert.equal(out[0]!.outputTokens, 40);
+  assert.equal(usageOf(m.map(assistant('req_1', [{ type: 'text', text: 'c' }], u(41))).events).length, 0);
+});
+
+const streamEv = (event: unknown, extra: Record<string, unknown> = {}) => ({
+  type: 'stream_event',
+  parent_tool_use_id: null,
+  event,
+  ...extra,
+});
+
+test('EventMapper takes the final count from stream events and emits at message_stop', () => {
+  const m = new EventMapper(() => false);
+  const start = m.map(
+    streamEv({
+      type: 'message_start',
+      message: {
+        id: 'req_2',
+        usage: { input_tokens: 2, cache_read_input_tokens: 100, cache_creation_input_tokens: 5, output_tokens: 8 },
+      },
+    }),
+  );
+  assert.equal(usageOf(start.events).length, 0);
+  const a = m.map(assistant('req_2', [{ type: 'text', text: 'x' }], { ...usage, input_tokens: 2, output_tokens: 8 }));
+  assert.equal(usageOf(a.events).length, 0);
+  const delta = m.map(streamEv({ type: 'message_delta', usage: { output_tokens: 458 } }));
+  assert.equal(usageOf(delta.events).length, 0);
+  const stop = usageOf(m.map(streamEv({ type: 'message_stop' })).events);
+  assert.equal(stop.length, 1);
+  assert.equal(stop[0]!.requestId, 'req_2');
+  assert.equal(stop[0]!.outputTokens, 458);
+  assert.equal(stop[0]!.inputTokens, 2);
+  assert.equal(stop[0]!.contextTokens, 565);
+  assert.equal(usageOf(m.drain()).length, 0);
+});
+
+test('EventMapper: a tool result that arrives mid-stream does not emit the streaming request early', () => {
+  const m = new EventMapper(() => false);
+  m.map(streamEv({ type: 'message_start', message: { id: 'req_3', usage: { input_tokens: 4, output_tokens: 6 } } }));
+  m.map(assistant('req_3', [{ type: 'tool_use', id: 'tu_1', name: 'mcp__harness__note', input: {} }], { ...usage, input_tokens: 4, output_tokens: 6 }));
+  assert.equal(usageOf(m.map(toolResultMsg()).events).length, 0);
+  m.map(streamEv({ type: 'message_delta', usage: { output_tokens: 643 } }));
+  const stop = usageOf(m.map(streamEv({ type: 'message_stop' })).events);
+  assert.equal(stop.length, 1);
+  assert.equal(stop[0]!.requestId, 'req_3');
+  assert.equal(stop[0]!.outputTokens, 643);
+});
+
+test('EventMapper: a new request id flushes the previous one; result and drain flush the rest', () => {
+  const m = new EventMapper(() => false);
+  m.map(assistant('req_1', [{ type: 'text', text: 'a' }], usage));
+  const next = usageOf(m.map(assistant('req_2', [{ type: 'text', text: 'b' }], usage)).events);
+  assert.deepEqual(next.map((e) => e.requestId), ['req_1']);
+  const res = m.map({ type: 'result', subtype: 'success', session_id: 'S1' });
+  assert.deepEqual(usageOf(res.events).map((e) => e.requestId), ['req_2']);
+  assert.ok(res.result);
+
+  const d = new EventMapper(() => false);
+  d.map(assistant('req_3', [{ type: 'text', text: 'c' }], usage));
+  assert.deepEqual(usageOf(d.drain()).map((e) => e.requestId), ['req_3']);
+  assert.deepEqual(d.drain(), []);
+});
+
+test('EventMapper ignores stream events of subagents', () => {
+  const m = new EventMapper(() => false);
+  const sub = { parent_tool_use_id: 'toolu_x' };
+  assert.deepEqual(m.map(streamEv({ type: 'message_start', message: { id: 'req_s', usage } }, sub)).events, []);
+  assert.deepEqual(m.map(streamEv({ type: 'message_delta', usage: { output_tokens: 9 } }, sub)).events, []);
+  assert.deepEqual(m.map(streamEv({ type: 'message_stop' }, sub)).events, []);
+  assert.deepEqual(m.drain(), []);
+});
+
+test('EventMapper result report maps usage, cost and per-model usage', () => {
+  const m = new EventMapper(() => false);
+  const r = m.map({
+    type: 'result',
+    subtype: 'success',
+    session_id: 'S1',
+    usage: { input_tokens: 1, cache_read_input_tokens: 2, cache_creation_input_tokens: 3, output_tokens: 4 },
+    total_cost_usd: 0.25,
+    modelUsage: {
+      'claude-opus-4-5': {
+        inputTokens: 10,
+        outputTokens: 20,
+        cacheReadInputTokens: 30,
+        cacheCreationInputTokens: 40,
+        costUSD: 0.2,
+      },
+    },
+  }).result;
+  assert.deepEqual(r?.report?.totals, { input: 1, cacheRead: 2, cacheWrite: 3, output: 4 });
+  assert.equal(r?.report?.costUsd, 0.25);
+  assert.deepEqual(r?.report?.models?.['claude-opus-4-5'], {
+    input: 10,
+    output: 20,
+    cacheRead: 30,
+    cacheWrite: 40,
+    costUsd: 0.2,
+  });
+});
+
+test('EventMapper result report omits absent fields and is absent without any', () => {
+  const m = new EventMapper(() => false);
+  assert.equal(m.map({ type: 'result', subtype: 'success', session_id: 'S1' }).result?.report, undefined);
+  const r = m.map({ type: 'result', subtype: 'success', total_cost_usd: 1.5 }).result;
+  assert.equal(r?.report?.costUsd, 1.5);
+  assert.equal(r?.report?.totals, undefined);
+  assert.equal(r?.report?.models, undefined);
 });
 
 test('EventMapper excludes subagent messages', () => {

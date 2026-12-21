@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   ConfigError,
   DEFAULT_CONFIG,
@@ -10,6 +10,8 @@ import {
   loadConfig,
   mergeConfig,
   parseConfig,
+  runsDirFor,
+  withDefaults,
 } from '../src/config.ts';
 
 function tmp(): string {
@@ -192,4 +194,61 @@ test('headroom rule is checked on budget.cap only, not delegateCap', () => {
   withDir((dir) => {
     assert.doesNotThrow(() => loadConfig({ workdir: dir, flags: { budget: { delegateCap: 10000 } } }));
   });
+});
+
+test('logDir defaults to null and the default price table covers haiku, sonnet, opus', () => {
+  withDir((dir) => {
+    const c = loadConfig({ workdir: dir });
+    assert.equal(c.logDir, null);
+    assert.deepEqual(c.prices, {
+      haiku: { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
+      sonnet: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+      opus: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+    });
+  });
+});
+
+test('prices: overriding one field keeps the rest of the row; a new model key is accepted', () => {
+  withDir((dir) => {
+    const c = loadConfig({
+      workdir: dir,
+      flags: { prices: { opus: { input: 5 }, 'my-model': { input: 1, output: 2, cacheRead: 0.5, cacheWrite: 3 } } },
+    });
+    assert.deepEqual(c.prices.opus, { input: 5, output: 20, cacheRead: 0.2, cacheWrite: 5 });
+    assert.deepEqual(c.prices.sonnet, { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 });
+    assert.deepEqual(c.prices['my-model'], { input: 1, output: 2, cacheRead: 0.5, cacheWrite: 3 });
+  });
+});
+
+test('prices: a negative price and an unknown price field are a ConfigError', () => {
+  withDir((dir) => {
+    assert.throws(() => loadConfig({ workdir: dir, flags: { prices: { opus: { input: -1 } } } }), ConfigError);
+    assert.throws(() => loadConfig({ workdir: dir, flags: { prices: { opus: { bogus: 1 } } } }), ConfigError);
+  });
+});
+
+test('logDir: empty string is a ConfigError; a string is accepted', () => {
+  withDir((dir) => {
+    assert.throws(() => loadConfig({ workdir: dir, flags: { logDir: '' } }), ConfigError);
+    assert.equal(loadConfig({ workdir: dir, flags: { logDir: 'logs' } }).logDir, 'logs');
+  });
+});
+
+test('runsDirFor: default, relative and absolute logDir; logDir wins over runsDir', () => {
+  const wd = resolve('some', 'work');
+  assert.equal(runsDirFor(DEFAULT_CONFIG, wd), resolve(wd, '.harness/runs'));
+  assert.equal(runsDirFor({ ...DEFAULT_CONFIG, runsDir: 'out/runs' }, wd), resolve(wd, 'out/runs'));
+  assert.equal(runsDirFor({ ...DEFAULT_CONFIG, logDir: 'logs' }, wd), resolve(wd, 'logs'));
+  const abs = resolve('elsewhere', 'logs');
+  assert.equal(runsDirFor({ ...DEFAULT_CONFIG, logDir: abs }, wd), abs);
+  assert.equal(runsDirFor({ ...DEFAULT_CONFIG, runsDir: 'out/runs', logDir: abs }, wd), abs);
+});
+
+test('withDefaults parses a snapshot that lacks logDir and prices', () => {
+  const { logDir: _l, prices: _p, ...old } = DEFAULT_CONFIG;
+  const c = withDefaults(old);
+  assert.equal(c.logDir, null);
+  assert.deepEqual(c.prices, DEFAULT_CONFIG.prices);
+  assert.deepEqual(c, DEFAULT_CONFIG);
+  assert.throws(() => withDefaults({ budget: { cap: 'x' } }), ConfigError);
 });

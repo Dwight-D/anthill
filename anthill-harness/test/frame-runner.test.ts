@@ -9,6 +9,7 @@ import {
   ProviderIntegrityError,
   type AgentProvider,
   type FrameRequest,
+  type ProviderReport,
   type FrameRun,
   type ToolDef,
 } from '../src/core/provider.ts';
@@ -355,4 +356,74 @@ test('soft observed after hard in one run: no steer, no footer, no budget_soft e
       assert.equal((await events.read({ types: ['budget_hard'] })).length, 1);
     },
   );
+});
+
+function reportingProvider(report?: ProviderReport): AgentProvider {
+  return {
+    id: 'reporting',
+    capabilities: { nativeContinuation: false, promptCache: false, steer: false },
+    runFrame: (): FrameRun => ({
+      async *[Symbol.asyncIterator]() {
+        yield {
+          type: 'usage',
+          requestId: 'r1',
+          inputTokens: 1,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          outputTokens: 2,
+          contextTokens: 3,
+        } as const;
+        yield { type: 'done', reason: 'end_turn', ...(report ? { report } : {}) } as const;
+      },
+      interrupt: async () => {},
+    }),
+    close: async () => {},
+  };
+}
+
+test('a done with a report logs exactly one provider_report event', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-runner-'));
+  try {
+    const events = createEventLog(dir, fixedClock());
+    const runner = createFrameRunner({
+      provider: reportingProvider({
+        totals: { input: 10, cacheRead: 20, cacheWrite: 30, output: 40 },
+        costUsd: 0.5,
+      }),
+      events,
+      runDir: dir,
+      budget: DEFAULT_CONFIG.budget,
+    });
+    await runner.run(frame, req(), limits);
+    const reports = await events.read({ types: ['provider_report'] });
+    assert.equal(reports.length, 1);
+    const e = reports[0]!;
+    assert.equal(e.frame, 'F-0001');
+    assert.equal(e.resumed, false);
+    assert.equal(e.input, 10);
+    assert.equal(e.cacheRead, 20);
+    assert.equal(e.cacheWrite, 30);
+    assert.equal(e.output, 40);
+    assert.equal(e.costUsd, 0.5);
+    assert.equal('models' in e, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a done without a report logs no provider_report', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-runner-'));
+  try {
+    const events = createEventLog(dir, fixedClock());
+    const runner = createFrameRunner({
+      provider: reportingProvider(),
+      events,
+      runDir: dir,
+      budget: DEFAULT_CONFIG.budget,
+    });
+    await runner.run(frame, req(), limits);
+    assert.equal((await events.read({ types: ['provider_report'] })).length, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

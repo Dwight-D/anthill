@@ -4,11 +4,17 @@ import { z } from 'zod';
 
 const tier = z.enum(['small', 'medium', 'large']);
 const posInt = z.number().int().positive();
+const usdPerMTok = z.number().nonnegative();
+const priceSchema = z
+  .object({ input: usdPerMTok, output: usdPerMTok, cacheRead: usdPerMTok, cacheWrite: usdPerMTok })
+  .strict();
 
 export const HarnessConfigSchema = z
   .object({
     provider: z.enum(['claude', 'fake']),
     runsDir: z.string().min(1),
+    logDir: z.string().min(1).nullable(),
+    prices: z.record(z.string(), priceSchema),
     models: z.object({ frame: tier, background: tier }).strict(),
     tiers: z
       .object({
@@ -62,10 +68,19 @@ export const HarnessConfigSchema = z
   });
 
 export type HarnessConfig = z.infer<typeof HarnessConfigSchema>;
+/** USD per million tokens. */
+export type Price = { input: number; output: number; cacheRead: number; cacheWrite: number };
+export type PriceTable = Record<string, Price>;
 
 export const DEFAULT_CONFIG: HarnessConfig = {
   provider: 'claude',
   runsDir: '.harness/runs',
+  logDir: null,
+  prices: {
+    haiku: { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
+    sonnet: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+    opus: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+  },
   models: { frame: 'large', background: 'large' },
   tiers: { claude: { small: 'haiku', medium: 'sonnet', large: 'opus' } },
   budget: {
@@ -148,4 +163,15 @@ export function parseConfig(value: unknown): HarnessConfig {
     throw new ConfigError(`invalid config: ${msg}`);
   }
   return r.data;
+}
+
+/** The directory holding run directories: `logDir` when set, else `runsDir`, resolved against the workdir. */
+export function runsDirFor(config: HarnessConfig, workdir: string): string {
+  return resolve(workdir, config.logDir ?? config.runsDir);
+}
+
+/** Parse a stored config snapshot, filling keys added after the snapshot was written. */
+export function withDefaults(snapshot: unknown): HarnessConfig {
+  const base = structuredClone(DEFAULT_CONFIG) as unknown as Json;
+  return parseConfig(isObject(snapshot) ? mergeConfig(base, snapshot) : snapshot);
 }

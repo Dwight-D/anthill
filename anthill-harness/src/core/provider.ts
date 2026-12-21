@@ -61,6 +61,22 @@ export type DoneReason =
   | 'interrupted' // interrupt() was called
   | 'error'; // provider/transport error
 
+export interface TokenCounts {
+  input: number;
+  cacheRead: number;
+  cacheWrite: number;
+  output: number;
+}
+
+export interface ProviderReport {
+  /** This run's main-conversation totals as the provider counts them. */
+  totals?: TokenCounts;
+  /** Provider cost estimate; lifecycle is provider-defined (Claude: cumulative over the session,
+   *  a forked session starts from its origin's saved total). Recorded, never summed by the core. */
+  costUsd?: number;
+  models?: Record<string, TokenCounts & { costUsd?: number }>;
+}
+
 export type AgentEvent =
   | { type: 'text'; text: string }
   | { type: 'tool_call'; id: string; name: string; builtin?: Builtin; input: unknown }
@@ -82,6 +98,7 @@ export type AgentEvent =
        *  supports native continuation and the run reached a clean end). */
       continuation?: Continuation;
       error?: string;
+      report?: ProviderReport;
     };
 
 export interface FrameRun extends AsyncIterable<AgentEvent> {

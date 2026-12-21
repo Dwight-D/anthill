@@ -1,0 +1,372 @@
+import { DEFAULT_CONFIG, mergeConfig, type HarnessConfig, type Price, type PriceTable } from '../../config.ts';
+import { systemClock } from '../clock.ts';
+import type { Tier, TokenCounts } from '../provider.ts';
+import { readTextIfExists } from '../fsutil.ts';
+import { createEventLog, type HarnessEvent } from '../store/event-log.ts';
+import { createFrameStore, type FrameKind, type FrameRecord, type FrameStatus, type Outcome } from '../store/frame-store.ts';
+import { createRunStore, type RunStatus } from '../store/run-store.ts';
+import { createTaskStore, type TaskStatus } from '../store/task-store.ts';
+import { fmt } from './status.ts';
+
+const TIERS: Tier[] = ['small', 'medium', 'large'];
+
+export interface MetricsTotals {
+  requests: number;
+  tokens: TokenCounts;
+  usd: number;
+  peakContext: number;
+  toolCalls: Record<string, number>;
+  delegates: Record<Tier, number>;
+  frames: number;
+}
+
+/** `head` = usage before the frame's first cycle_start. */
+export interface SegmentMetrics {
+  label: string;
+  startedAt?: string;
+  endedAt?: string;
+  wallSeconds: number | null;
+  reason?: string;
+  own: MetricsTotals;
+}
+
+export interface FrameMetrics {
+  id: string;
+  kind: FrameKind;
+  tier: Tier;
+  model: string;
+  task?: string;
+  parent?: string;
+  status: FrameStatus;
+  outcome?: Outcome;
+  startedAt: string;
+  endedAt?: string;
+  wallSeconds: number;
+  running: boolean;
+  own: MetricsTotals;
+  total: MetricsTotals;
+  segments: SegmentMetrics[];
+  children: FrameMetrics[];
+}
+
+export interface MetricsReport {
+  run: {
+    id: string;
+    status: RunStatus;
+    startedAt: string;
+    endedAt?: string;
+    wallSeconds: number;
+    goal: string;
+    outcome?: { status: 'done' | 'failed'; summary: string };
+  };
+  prices: Record<Tier, { model: string; price: Price | null }>;
+  /** Models without a price (priced at USD 0), sorted. */
+  unpriced: string[];
+  /** Top-level frames (no parent or an unknown parent), by id. */
+  frames: FrameMetrics[];
+  byTier: Record<Tier, MetricsTotals>;
+  total: MetricsTotals;
+  capViolations: number;
+  tasks: Record<TaskStatus, number>;
+  /** Frame counts by kind. */
+  frameKinds: Record<FrameKind, number>;
+}
+
+const zeroTokens = (): TokenCounts => ({ input: 0, cacheRead: 0, cacheWrite: 0, output: 0 });
+const zeroTotals = (): MetricsTotals => ({
+  requests: 0,
+  tokens: zeroTokens(),
+  usd: 0,
+  peakContext: 0,
+  toolCalls: {},
+  delegates: { small: 0, medium: 0, large: 0 },
+  frames: 0,
+});
+
+function addInto(a: MetricsTotals, b: MetricsTotals): void {
+  a.requests += b.requests;
+  a.tokens.input += b.tokens.input;
+  a.tokens.cacheRead += b.tokens.cacheRead;
+  a.tokens.cacheWrite += b.tokens.cacheWrite;
+  a.tokens.output += b.tokens.output;
+  a.usd += b.usd;
+  a.peakContext = Math.max(a.peakContext, b.peakContext);
+  for (const [k, v] of Object.entries(b.toolCalls)) a.toolCalls[k] = (a.toolCalls[k] ?? 0) + v;
+  for (const t of TIERS) a.delegates[t] += b.delegates[t];
+  a.frames += b.frames;
+}
+
+const round6 = (n: number): number => Math.round(n * 1e6) / 1e6;
+function roundTotals(t: MetricsTotals): MetricsTotals {
+  t.usd = round6(t.usd);
+  return t;
+}
+
+/** Exact key, else the longest key contained in the model name (case-insensitive). */
+export function priceFor(table: PriceTable, model: string): Price | undefined {
+  if (Object.hasOwn(table, model)) return table[model];
+  const lower = model.toLowerCase();
+  let best: string | undefined;
+  for (const k of Object.keys(table)) {
+    if (k !== '' && lower.includes(k.toLowerCase()) && (best === undefined || k.length > best.length)) best = k;
+  }
+  return best === undefined ? undefined : table[best];
+}
+
+/** USD for the tokens at a per-million-token price; 0 without a price. */
+export function usdOf(t: TokenCounts, p: Price | undefined): number {
+  if (!p) return 0;
+  return (t.input * p.input + t.output * p.output + t.cacheRead * p.cacheRead + t.cacheWrite * p.cacheWrite) / 1e6;
+}
+
+const n = (v: unknown): number => Number(v ?? 0) || 0;
+const secs = (from: string, to: string): number => Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000));
+
+function applyEvent(t: MetricsTotals, e: HarnessEvent): void {
+  switch (e.type) {
+    case 'usage':
+      t.requests += 1;
+      t.tokens.input += n(e.input);
+      t.tokens.cacheRead += n(e.cacheRead);
+      t.tokens.cacheWrite += n(e.cacheWrite);
+      t.tokens.output += n(e.output);
+      t.peakContext = Math.max(t.peakContext, n(e.contextTokens));
+      break;
+    case 'tool_call': {
+      const name = String(e.name ?? 'unknown');
+      t.toolCalls[name] = (t.toolCalls[name] ?? 0) + 1;
+      break;
+    }
+    case 'delegate':
+      if (e.tier === 'small' || e.tier === 'medium' || e.tier === 'large') t.delegates[e.tier] += 1;
+      break;
+  }
+}
+
+const hasContent = (t: MetricsTotals): boolean =>
+  t.requests > 0 || Object.keys(t.toolCalls).length > 0 || TIERS.some((x) => t.delegates[x] > 0);
+
+/** Read-only report of a run directory: every number derives from events.jsonl and the frame records. */
+export async function buildMetrics(runDir: string): Promise<MetricsReport> {
+  const run = await createRunStore(runDir, systemClock).load();
+  const frames = await createFrameStore(runDir, systemClock).list();
+  const events = await createEventLog(runDir, systemClock).read();
+  const tasks = await createTaskStore(runDir, systemClock).list();
+  // the snapshot is read leniently: reporting must work on any stored run
+  const config = mergeConfig(DEFAULT_CONFIG as unknown as Record<string, unknown>, run.config as unknown as Record<string, unknown>) as unknown as HarnessConfig;
+  const models = config.tiers.claude;
+  const table: PriceTable = config.prices;
+  const unpriced = new Set<string>();
+  const priceOfTier = (tier: Tier): Price | undefined => {
+    const p = priceFor(table, models[tier]);
+    if (!p) unpriced.add(models[tier]);
+    return p;
+  };
+
+  const byFrame = new Map<string, HarnessEvent[]>();
+  for (const e of events) {
+    if (!e.frame) continue;
+    const list = byFrame.get(e.frame);
+    if (list) list.push(e);
+    else byFrame.set(e.frame, [e]);
+  }
+  const ids = new Set(frames.map((f) => f.id));
+  const kids = new Map<string, FrameRecord[]>();
+  const roots: FrameRecord[] = [];
+  for (const f of frames) {
+    if (f.parent && ids.has(f.parent)) kids.set(f.parent, [...(kids.get(f.parent) ?? []), f]);
+    else roots.push(f);
+  }
+  const byId = (a: FrameRecord, b: FrameRecord): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+  /** Latest event timestamp in each frame's subtree. */
+  const subtreeLast = new Map<string, string>();
+
+  const build = (f: FrameRecord): FrameMetrics => {
+    const price = priceOfTier(f.tier);
+    const evs = byFrame.get(f.id) ?? [];
+    const own = zeroTotals();
+    own.frames = 1;
+    const segments: SegmentMetrics[] = [];
+    let seg: SegmentMetrics = { label: 'head', wallSeconds: null, own: zeroTotals() };
+    const closeSeg = (): void => {
+      if (seg.label !== 'head' || hasContent(seg.own)) {
+        seg.own.usd = round6(usdOf(seg.own.tokens, price));
+        segments.push(seg);
+      }
+    };
+    let cycleNo = 0;
+    for (const e of evs) {
+      if (e.type === 'cycle_start') {
+        closeSeg();
+        cycleNo = typeof e.cycle === 'number' ? e.cycle : cycleNo + 1;
+        seg = { label: `cycle ${cycleNo}`, startedAt: e.ts, wallSeconds: null, own: zeroTotals() };
+        continue;
+      }
+      if (e.type === 'cycle_end') {
+        seg.endedAt = e.ts;
+        if (seg.startedAt) seg.wallSeconds = secs(seg.startedAt, e.ts);
+        if (typeof e.reason === 'string') seg.reason = e.reason;
+        continue;
+      }
+      applyEvent(own, e);
+      applyEvent(seg.own, e);
+    }
+    closeSeg();
+    own.usd = usdOf(own.tokens, price);
+    const children = (kids.get(f.id) ?? []).sort(byId).map(build);
+    const total = zeroTotals();
+    addInto(total, own);
+    for (const c of children) addInto(total, c.total);
+    roundTotals(own);
+    roundTotals(total);
+    const fm: FrameMetrics = {
+      id: f.id,
+      kind: f.kind,
+      tier: f.tier,
+      model: models[f.tier],
+      ...(f.task ? { task: f.task } : {}),
+      ...(f.parent ? { parent: f.parent } : {}),
+      status: f.status,
+      ...(f.outcome ? { outcome: f.outcome } : {}),
+      startedAt: f.createdAt,
+      ...(f.endedAt ? { endedAt: f.endedAt } : {}),
+      wallSeconds: 0,
+      running: !f.endedAt,
+      own,
+      total,
+      segments,
+      children,
+    };
+    let last = evs.at(-1)?.ts;
+    for (const c of children) {
+      const cl = subtreeLast.get(c.id);
+      if (cl && (!last || cl > last)) last = cl;
+    }
+    if (last) subtreeLast.set(f.id, last);
+    if (f.endedAt) fm.wallSeconds = secs(f.createdAt, f.endedAt);
+    else if (last) fm.wallSeconds = secs(f.createdAt, last);
+    return fm;
+  };
+
+  const top = roots.sort(byId).map(build);
+
+  const byTier: Record<Tier, MetricsTotals> = { small: zeroTotals(), medium: zeroTotals(), large: zeroTotals() };
+  const visit = (fm: FrameMetrics): void => {
+    addInto(byTier[fm.tier], fm.own);
+    fm.children.forEach(visit);
+  };
+  top.forEach(visit);
+  const total = zeroTotals();
+  for (const t of TIERS) {
+    roundTotals(byTier[t]);
+    addInto(total, byTier[t]);
+  }
+  roundTotals(total);
+
+  const priceInfo = Object.fromEntries(
+    TIERS.map((t) => [t, { model: models[t], price: priceFor(table, models[t]) ?? null }]),
+  ) as MetricsReport['prices'];
+
+  const end = events.findLast((e) => e.type === 'run_end');
+  const lastTs = events.at(-1)?.ts;
+  const endedAt = end?.ts ?? lastTs;
+  const taskCounts: Record<TaskStatus, number> = { new: 0, 'in-progress': 0, blocked: 0, done: 0, discarded: 0 };
+  for (const t of tasks) taskCounts[t.status] += 1;
+  const frameKinds: Record<FrameKind, number> = { background: 0, root: 0, step: 0, delegate: 0 };
+  for (const f of frames) frameKinds[f.kind] += 1;
+  const goalText = (await readTextIfExists(`${runDir}/goal.md`)) ?? '';
+
+  return {
+    run: {
+      id: run.id,
+      status: run.status,
+      startedAt: run.createdAt,
+      ...(end ? { endedAt: end.ts } : {}),
+      wallSeconds: endedAt ? secs(run.createdAt, endedAt) : 0,
+      goal: goalText.split('\n', 1)[0] ?? '',
+      ...(run.outcome ? { outcome: run.outcome } : {}),
+    },
+    prices: priceInfo,
+    unpriced: [...unpriced].sort(),
+    frames: top,
+    byTier,
+    total,
+    capViolations: events.filter((e) => e.type === 'cap_exceeded').length,
+    tasks: taskCounts,
+    frameKinds,
+  };
+}
+
+const hms = (s: number): string => {
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return `${h}:${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+};
+const usd = (v: number): string => `$${v.toFixed(2)}`;
+const tok = (t: MetricsTotals): string =>
+  `req ${fmt(t.requests)} in ${fmt(t.tokens.input)} cr ${fmt(t.tokens.cacheRead)} cw ${fmt(t.tokens.cacheWrite)} out ${fmt(t.tokens.output)} peak ${fmt(t.peakContext)} ${usd(t.usd)}`;
+
+/** The text of `metrics`. */
+export function formatMetrics(r: MetricsReport): string {
+  const out: string[] = [];
+  out.push(`run ${r.run.id}  status ${r.run.status}  wall ${hms(r.run.wallSeconds)}`);
+  const p = (t: Tier): string => {
+    const x = r.prices[t];
+    const v = x.price ? [x.price.input, x.price.output, x.price.cacheRead, x.price.cacheWrite].join('/') : '?';
+    return `${t} ${x.model} ${v}`;
+  };
+  out.push(`prices $/MTok (input/output/cache read/cache write): ${TIERS.map(p).join('; ')}`);
+  const walk = (f: FrameMetrics, depth: number): void => {
+    const ind = '  '.repeat(depth);
+    const t = f.total;
+    out.push(
+      `${ind}${f.id} ${f.kind} ${f.tier} ${f.task ?? '-'} ${f.running ? 'running' : (f.outcome ?? f.status)} wall ${hms(f.wallSeconds)} ` +
+        `req ${fmt(t.requests)} in ${fmt(t.tokens.input)} cr ${fmt(t.tokens.cacheRead)} cw ${fmt(t.tokens.cacheWrite)} out ${fmt(t.tokens.output)} ` +
+        `peak ${fmt(t.peakContext)} ${usd(t.usd)} (own req ${fmt(f.own.requests)} ${usd(f.own.usd)})`,
+    );
+    const parts: string[] = [];
+    const tools = Object.entries(f.own.toolCalls).sort(([a], [b]) => (a < b ? -1 : 1));
+    if (tools.length > 0) parts.push(`tools ${tools.map(([k, v]) => `${k} ${v}`).join(', ')}`);
+    const dels = TIERS.filter((x) => f.own.delegates[x] > 0);
+    if (dels.length > 0) parts.push(`delegates ${dels.map((x) => `${x} ${f.own.delegates[x]}`).join(', ')}`);
+    if (parts.length > 0) out.push(`${ind}    ${parts.join('; ')}`);
+    for (const c of f.children) walk(c, depth + 1);
+  };
+  for (const f of r.frames) walk(f, 0);
+  out.push('by tier:');
+  for (const t of TIERS) out.push(`  ${t} ${tok(r.byTier[t])}`);
+  out.push(`total: ${tok(r.total)}`);
+  if (r.unpriced.length > 0) out.push(`unpriced models: ${r.unpriced.join(', ')}`);
+  return out.join('\n') + '\n';
+}
+
+/** One line per finished run for `runs.jsonl`: enough to compare runs without opening them. */
+export function summaryLine(r: MetricsReport, extra: { commit?: string | null } = {}): Record<string, unknown> {
+  const slug = r.run.id.replace(/^\d{8}-\d{6}-/, '');
+  const delegates = TIERS.reduce((s, t) => s + r.total.delegates[t], 0);
+  return {
+    id: r.run.id,
+    goal: slug,
+    startedAt: r.run.startedAt,
+    ...(r.run.endedAt ? { endedAt: r.run.endedAt } : {}),
+    wallSeconds: r.run.wallSeconds,
+    status: r.run.status,
+    byTier: Object.fromEntries(
+      TIERS.map((t) => [
+        t,
+        { requests: r.byTier[t].requests, tokens: r.byTier[t].tokens, usd: r.byTier[t].usd, peakContext: r.byTier[t].peakContext },
+      ]),
+    ),
+    tokens: r.total.tokens,
+    usd: r.total.usd,
+    peakContext: r.total.peakContext,
+    requests: r.total.requests,
+    frames: r.frameKinds,
+    steps: r.frameKinds.step,
+    delegates,
+    tasksDone: r.tasks.done,
+    capViolations: r.capViolations,
+    harnessCommit: extra.commit ?? null,
+  };
+}

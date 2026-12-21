@@ -198,7 +198,8 @@ anthill-harness/
         prompts.ts              FRAME_SYSTEM, DELEGATE_SYSTEM, HEAD_TURN_SUFFIX, WRAP_UP texts
         frame-runner.ts         runs one provider call for one frame; events → log + budget
         stack-engine.ts         the run state machine (§5)
-        status.ts               buildStatus(runDir): StatusReport; formatStatus()
+        status.ts               buildStatus(runDir): StatusReport; formatStatus(); renderReport()
+        metrics.ts              buildMetrics(runDir): MetricsReport; formatMetrics(); priceFor(); usdOf()
       tools/
         frame-tools.ts          push_step, complete_step, fail_step, escalate
         task-tools.ts           task_create, task_update, task_list, task_show
@@ -218,7 +219,7 @@ anthill-harness/
         options.ts              buildQueryOptions(): the fixed isolation options
         mcp-tools.ts            ToolDef[] → createSdkMcpServer
         input-queue.ts          streaming-input AsyncIterable (append, steer, close)
-        events.ts               SDK message → AgentEvent mapping, usage dedupe
+        events.ts               SDK message → AgentEvent mapping, final per-request usage, provider report
         continuation.ts         anchor capture (getSessionMessages), fork options, refusal detection
         hooks.ts                PostToolUse: output guard + endFrame guard
         integrity.ts            system/init check, subscription assertion, env scrub
@@ -311,6 +312,16 @@ export type DoneReason =
   | 'interrupted'   // interrupt() was called
   | 'error';        // provider/transport error
 
+export interface TokenCounts { input: number; cacheRead: number; cacheWrite: number; output: number }
+export interface ProviderReport {
+  /** This run's main-conversation totals as the provider counts them. */
+  totals?: TokenCounts;
+  /** Provider cost estimate; lifecycle is provider-defined (Claude: cumulative over the session,
+   *  a forked session starts from its origin's saved total). Recorded, never summed by the core. */
+  costUsd?: number;
+  models?: Record<string, TokenCounts & { costUsd?: number }>;
+}
+
 export type AgentEvent =
   | { type: 'text'; text: string }
   | { type: 'tool_call'; id: string; name: string; builtin?: Builtin; input: unknown }
@@ -320,6 +331,8 @@ export type AgentEvent =
       /** input + cacheRead + cacheWrite + output: the tokens the next request re-sends (R§3). */
       contextTokens: number }
   | { type: 'done'; reason: DoneReason;
+      /** The provider's own accounting of this run (§7.7 `provider_report`). */
+      report?: ProviderReport;
       /** Addresses the conversation position at the end of this run (present when the provider
        *  supports native continuation and the run reached a clean end). */
       continuation?: Continuation; error?: string };
@@ -359,8 +372,10 @@ Rules every provider implements:
 2. Without `continuation`, the provider sends `prefix` then `append`. A
    provider that accepts only user messages folds `prefix` and `append` into
    one user message, joined by `\n\n---\n\n`.
-3. `usage` events are emitted once per model request (deduplicated) for the
-   main conversation only.
+3. `usage` events are emitted once per model request for the main
+   conversation only, carrying the request's final token counts: the event
+   is emitted when the request is complete (not at its first streamed
+   fragment), so `outputTokens` is the request's full output.
 4. A `ToolDef` call is validated against its schema; on success with
    `endsFrame` (or `endFrame: true`) and without `isError`, the run ends after
    the tool result with no further model request, and `done.reason` is
@@ -955,13 +970,16 @@ this frame now: complete_step (outcome partial if unfinished) or push_step."
 
 ## 7. Run directory and file formats
 
-Default location: `<workdir>/.harness/runs/<run-id>/` (`config.runsDir`). On
+Default location: `<workdir>/.harness/runs/<run-id>/` (`config.runsDir`).
+`config.logDir`, when set, replaces `runsDir`: run directories are then
+`<logDir>/<run-id>/` (`runsDirFor(config, workdir)` resolves the directory; a relative value
+resolves against the workdir, `--log-dir` against the CLI cwd). On
 creation of `<workdir>/.harness/`, the harness writes `.harness/.gitignore`
 containing `*` so the directory never shows up in the workdir's git status.
 
 ```
 <run-id>/
-  run.json  run.lock  goal.md  input.md?  background.md?  charter.md?  plan.md?  report.md?
+  run.json  run.lock  goal.md  input.md?  background.md?  charter.md?  plan.md?  report.md?  metrics.json?
   events.jsonl
   frames/F-0001/{frame.json, head.md, approach.md, summary.md}
   tasks/T-0001-<slug>.md
@@ -1041,7 +1059,8 @@ One JSON object per line, `{ts, type, frame?, ...}`. Types and fields:
 | `frame_start` | `kind`, `parent`, `depth`, `tier`, `task` |
 | `head_turn` | `anchorVersion`, `contextTokens` |
 | `cycle_start` | `cycle`, `pending` |
-| `usage` | `requestId`, `input`, `cacheRead`, `cacheWrite`, `output`, `contextTokens` |
+| `usage` | `requestId`, `input`, `cacheRead`, `cacheWrite`, `output`, `contextTokens` (the request's final counts, one event per request) |
+| `provider_report` | `resumed`, `input?`, `cacheRead?`, `cacheWrite?`, `output?`, `costUsd?`, `models?` (one per provider run that ended with a provider result; `costUsd` is the provider's cumulative session estimate, never summed; a forked session starts from its origin's total) |
 | `tool_call` | `name`, `builtin?`, `inputChars` |
 | `tool_result` | `name`, `chars`, `isError` |
 | `spill` | `tool`, `chars`, `path` |
@@ -1068,8 +1087,34 @@ One JSON object per line, `{ts, type, frame?, ...}`. Types and fields:
 Rendered by `status.ts` at run end: outcome and summary, the goal
 definition (`charter.md`) and the root's assessment against it, task table,
 frame table (id, kind, tier, task, outcome, verdict, max context,
-requests), totals per tier (requests, input/cache/output tokens), cap and
+requests), usage and cost by tier (requests, input/cache/output tokens, USD, a
+total row, and the price line `Prices ($/MTok input/output/cache read/cache write)`), cap and
 violations.
+
+At run end the engine also writes `metrics.json` (the `MetricsReport` of §7.10: totals by tier
+and by frame, tokens by kind, USD, wall time, peak context, tool calls, delegates, cap
+violations, task counts, outcome) into the run directory and appends one summary line to
+`runs.jsonl` in the runs directory (`logDir` or `runsDir`): run id, goal slug, start/end, wall
+seconds, status, totals by tier, USD, peak context, requests, frames by kind, steps, delegates,
+tasks done, cap violations and the harness git commit. `runs.jsonl` compares runs in one file.
+
+### 7.10 Metrics (`core/engine/metrics.ts`)
+`buildMetrics(runDir)` derives everything from the frame records and `events.jsonl`; every
+number is traceable to events. Per frame, `own` counts the events with `frame === id`:
+`usage` events give requests, tokens by kind and peak context (max `contextTokens`); `tool_call`
+events give calls by name; `delegate` events give delegates by tier; `own.frames` is 1. `total` =
+own plus the totals of the frame's children (sums; peak context is the max; maps merge).
+`segments` split a frame's own events at its `cycle_start`/`cycle_end` events (`head` = before the
+first cycle, then `cycle <n>`). Wall time is `endedAt - createdAt`; a frame without `endedAt` is
+`running` and its wall runs to the latest event in its subtree. `byTier` sums `own` by frame tier;
+`total` sums `byTier`. The run's wall time runs from `run.json` `createdAt` to the `run_end`
+event, else to the last event.
+
+USD = tokens x the per-MTok price of the frame's model (`config.tiers.claude[tier]`), looked up
+in `config.prices` (§12) and rounded to 6 decimals; a model without a price counts USD 0 and is
+listed in `unpriced`. `provider_report.costUsd` is never summed into metrics. Runs written
+before a feature existed (no `provider_report`, partial output counts) still produce a report;
+their snapshots are completed with the current defaults.
 
 ### 7.9 Render formats (`core/engine/render.ts`)
 
@@ -1201,7 +1246,8 @@ Limits per frame, from config:
   (headroom for one maximal tool result plus one output), else config error.
 
 Measurement (R§3, EXP-4): the provider emits one `usage` event per model
-request of the main conversation, `contextTokens = input + cacheRead +
+request of the main conversation, at the end of the request (before its tool
+calls run), with the request's final counts, `contextTokens = input + cacheRead +
 cacheWrite + output`. The frame runner feeds every event to a fresh
 `BudgetGuard` per run and to the event log.
 
@@ -1270,6 +1316,7 @@ the run's `endFrame` flag. Tool names seen by the model are
   toolAliases: { TodoWrite: 'mcp__harness__task_create', Agent: 'mcp__harness__delegate' },
   env: scrubbedEnv(),                          // §9.6
   hooks: { PostToolUse: [outputGuardHook, endFrameGuardHook] },
+  includePartialMessages: true,                // stream events carry each request's final usage (§9.4)
   maxTurns: req.maxTurns,
   abortController,
   pathToClaudeCodeExecutable: opts.cliPath,    // only when configured
@@ -1309,14 +1356,23 @@ are in `allowedTools`).
 ### 9.4 Events and usage (`events.ts`, R§3, R§8 table)
 - `SDKAssistantMessage` with `parent_tool_use_id === null`: content `text`
   blocks → `text`; `tool_use` blocks → `tool_call` (`builtin` set for the six
-  built-ins); `message.usage` → one `usage` event per distinct `message.id`
-  (dedupe), `contextTokens = input_tokens + cache_read_input_tokens +
-  cache_creation_input_tokens + output_tokens`.
+  built-ins). Its `message.usage` is merged (per-field max) into the pending
+  usage of its `message.id`.
+- `SDKPartialAssistantMessage` (`stream_event`, main conversation): `message_start` opens the
+  request id with its initial usage, `message_delta.usage` carries the cumulative final counts,
+  `message_stop` ends the request. The request's `usage` event is emitted at `message_stop`
+  (exactly one per `message.id`), `contextTokens = input_tokens + cache_read_input_tokens +
+  cache_creation_input_tokens + output_tokens`. Fallbacks when stream events are absent: a
+  pending request is emitted when an assistant message with another id, a main-conversation user
+  message or the `result` message arrives, and finally when the provider run drains before its
+  `done`. The budget guard therefore sees a request's usage at its end.
 - `SDKUserMessage` tool-result blocks → `tool_result`.
 - `SDKResultMessage`: `success` → `end_frame` if the run's endFrame flag is
   set, else `end_turn`; `error_max_turns` → `max_turns`; other subtypes →
   `error` (or `ContinuationRejected`, §9.3).
-- Messages with a non-null `parent_tool_use_id` are ignored for usage.
+- `SDKResultMessage` also yields the `done.report` (`ProviderReport`): `usage` → `totals`,
+  `total_cost_usd` → `costUsd`, `modelUsage` → `models`; absent fields are omitted.
+- Messages (including stream events) with a non-null `parent_tool_use_id` are ignored for usage.
 
 ### 9.5 Hooks (`hooks.ts`, R§3, R§4)
 - `outputGuardHook` (PostToolUse, built-in tools): returns
@@ -1391,9 +1447,10 @@ Executable: `anthill-harness` (`npm run harness -- …` during development).
 
 ```
 anthill-harness run <goal-text | plan-file> [--workdir <dir>] [--config <file>]
-                    [--cap <tokens>] [--frame-tier small|medium|large]
-anthill-harness status [<run-id>] [--workdir <dir>] [--config <file>] [--json] [--events <n>]
-anthill-harness resume [<run-id>] [--workdir <dir>] [--config <file>] [--answer <text>]
+                    [--cap <tokens>] [--frame-tier small|medium|large] [--log-dir <dir>]
+anthill-harness status [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>] [--json] [--events <n>]
+anthill-harness metrics [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>] [--json]
+anthill-harness resume [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>] [--answer <text>]
 ```
 
 - `run`: the argument is a plan/goal file when it names an existing file,
@@ -1417,8 +1474,23 @@ anthill-harness resume [<run-id>] [--workdir <dir>] [--config <file>] [--answer 
   recent events: (last <n>, default 5)
   ```
   `--json` prints the `StatusReport` object (the same data).
-- `status` and `resume` locate the runs directory from the config
-  (`--config` as for `run`).
+- `status`, `metrics` and `resume` locate the runs directory from the config
+  (`--config` and `--log-dir` as for `run`). `--log-dir <dir>` sets `logDir` for the command
+  (resolved against the CLI cwd); run directories live under it.
+- `metrics`: read-only, from the run directory only. Prints the frame tree with each frame's
+  totals rolled up from its descendants (§7.10), per-tier totals and the run total:
+  ```
+  run <id>  status <status>  wall <h:mm:ss>
+  prices $/MTok (input/output/cache read/cache write): small <model> 1/5/0.1/1.25; medium …; large …
+  F-0002 root large - done wall 0:12:03 req 61 in … cr … cw … out … peak 142 118 $4.20 (own req 9 $0.60)
+      tools Read 12, Edit 3; delegates small 2
+    F-0003 step medium T-0001 done wall … (children indented two spaces per level)
+  by tier:
+    small req … in … cr … cw … out … peak … $…      (one line per tier)
+  total: req … in … cr … cw … out … peak … $…
+  unpriced models: <list>                          (only when non-empty)
+  ```
+  `--json` prints the `MetricsReport` object (the same data, also written as `metrics.json`).
 - `resume`: §10.
 
 ---
@@ -1434,6 +1506,12 @@ snapshot.
 {
   "provider": "claude",
   "runsDir": ".harness/runs",
+  "logDir": null,
+  "prices": {
+    "haiku":  { "input": 1, "output": 5,  "cacheRead": 0.1, "cacheWrite": 1.25 },
+    "sonnet": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5 },
+    "opus":   { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 5 }
+  },
   "models": { "frame": "large", "background": "large" },
   "tiers": { "claude": { "small": "haiku", "medium": "sonnet", "large": "opus" } },
   "budget": {
@@ -1451,6 +1529,15 @@ snapshot.
   "claude": { "cliPath": null }
 }
 ```
+
+`logDir` (string or null): when set, run directories (and `runs.jsonl`) live under it instead of
+`runsDir`; a relative value resolves against the workdir. `prices` maps a model key to USD per
+million tokens (`input`, `output`, `cacheRead`, `cacheWrite`, each non-negative, no other keys).
+Configs merge key by key, so `{"prices": {"opus": {"input": 5}}}` overrides one field and keeps
+the rest. A frame's model is `tiers.claude[tier]`; its price is the entry with that exact key,
+else the longest key contained in the model name (case-insensitive: `claude-opus-4-5` → `opus`);
+a model with no match is unpriced (USD 0, listed in `metrics`). A stored `run.json` snapshot
+written before these keys existed is completed with the defaults when read.
 
 `provider: "fake"` is accepted only through `buildHarness(config, {provider})`
 in tests; the CLI accepts `claude` only.

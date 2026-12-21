@@ -162,6 +162,16 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
               result.reason = ev.reason;
               if (ev.continuation) result.continuation = ev.continuation;
               if (ev.error !== undefined) result.error = ev.error;
+              if (ev.report) {
+                const t = ev.report.totals;
+                await log({
+                  type: 'provider_report',
+                  resumed: req.continuation !== undefined,
+                  ...(t ? { input: t.input, cacheRead: t.cacheRead, cacheWrite: t.cacheWrite, output: t.output } : {}),
+                  ...(ev.report.costUsd !== undefined ? { costUsd: ev.report.costUsd } : {}),
+                  ...(ev.report.models ? { models: ev.report.models } : {}),
+                });
+              }
               break;
           }
         }
