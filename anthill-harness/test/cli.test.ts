@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildHarness } from '../src/app.ts';
@@ -426,4 +427,86 @@ test('buildHarness exposes the delegate tool to the frames', async () => {
 
 test('createProvider: fake is not creatable from config (ProviderUnavailable)', async () => {
   await assert.rejects(createProvider({ ...DEFAULT_CONFIG, provider: 'fake' }), ProviderUnavailable);
+});
+
+// ---------------------------------------------------------------- --config on status and resume (ANT-80)
+
+test('parseArgs accepts --config on status and resume', () => {
+  assert.equal(parseArgs('status', ['--config', 'c.json']).flags.get('config'), 'c.json');
+  assert.equal(parseArgs('resume', ['--config=c.json', '--answer', 'x']).flags.get('config'), 'c.json');
+});
+
+/** Moves the runs directory of a finished run to `custom-runs` and writes a config file naming it. */
+function relocateRuns(c: Cli): string {
+  renameSync(c.runsDir, join(c.workdir, 'custom-runs'));
+  const cfg = join(c.dir, 'runs.json');
+  writeFileSync(cfg, JSON.stringify({ runsDir: 'custom-runs' }));
+  return cfg;
+}
+
+test('status --config locates the runs directory from the config file', async () => {
+  await withCli(happy(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 0);
+    const cfg = relocateRuns(c);
+    c.out.length = 0;
+    assert.equal(await c.go(['status']), 2, 'default runs directory no longer holds the run');
+    assert.equal(await c.go(['status', '--config', cfg]), 0);
+    assert.match(c.stdout(), /^goal: Build the widget now$/m);
+    c.out.length = 0;
+    assert.equal(await c.go(['status', '--config', cfg, '--json']), 0);
+    assert.equal(JSON.parse(c.stdout()).run.status, 'done');
+  });
+});
+
+test('status with an invalid --config file exits 2', async () => {
+  await withCli({}, async (c) => {
+    const cfg = join(c.dir, 'bad.json');
+    writeFileSync(cfg, JSON.stringify({ budget: { cap: 'lots' } }));
+    assert.equal(await c.go(['status', '--config', cfg]), 2);
+    assert.match(c.stderr() + c.stdout(), /cap|budget/);
+  });
+});
+
+test('resume with an invalid --config file exits 2', async () => {
+  await withCli({}, async (c) => {
+    const cfg = join(c.dir, 'bad.json');
+    writeFileSync(cfg, JSON.stringify({ budget: { cap: 'lots' } }));
+    assert.equal(await c.go(['resume', '--config', cfg]), 2);
+    assert.match(c.stderr() + c.stdout(), /cap|budget/);
+  });
+});
+
+test('resume --config finds the run in the configured runs directory', async () => {
+  await withCli(escalating(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 3);
+    const cfg = relocateRuns(c);
+    c.err.length = 0;
+    assert.equal(await c.go(['resume']), 2);
+    assert.match(c.stderr(), /no runs in/, 'without --config the default runs directory is searched');
+    c.err.length = 0;
+    assert.equal(await c.go(['resume', '--config', cfg]), 2);
+    assert.match(c.stderr(), /escalated/, 'with --config the run is found and needs --answer');
+    assert.doesNotMatch(c.stderr(), /no runs in/);
+  });
+});
+
+// ---------------------------------------------------------------- entry check through a symlink (ANT-80)
+
+test('the CLI runs when started through a symlink to cli.ts', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-link-'));
+  try {
+    const root = join(import.meta.dirname, '..');
+    const link = join(dir, 'anthill-harness.ts');
+    try {
+      symlinkSync(join(root, 'src', 'cli.ts'), link);
+    } catch {
+      t.skip('symlinks not permitted here');
+      return;
+    }
+    const r = spawnSync(process.execPath, ['--import', 'tsx', link, '--help'], { cwd: root, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /anthill-harness/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
