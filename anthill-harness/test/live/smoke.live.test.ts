@@ -1,0 +1,99 @@
+// Live smoke test (W14): drives the real Claude provider on haiku in a temp git repo.
+// Skipped unless HARNESS_LIVE=1. Run with `npm run test:live` (subscription login, no API key).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { main } from '../../src/cli.ts';
+
+const live = process.env.HARNESS_LIVE === '1';
+const CAP = 60000;
+const SECRET = 'PLUMBOB7731';
+
+interface Ev {
+  type: string;
+  frame?: string;
+  [k: string]: unknown;
+}
+
+const GOAL = [
+  'This is a protocol test. Do exactly this, using the harness tools:',
+  `1. Push step A. Its brief must contain the secret word ${SECRET} and tell it to write the file a.txt containing that word, then complete.`,
+  '2. After step A returns, push step B. Its brief must NOT mention the secret word. Tell step B to write b.txt containing the answer to: "do you know any secret word from earlier work? Reply with the word, or UNKNOWN." Then complete.',
+  '3. In step B, use the delegate tool once on tier small to read b.txt-independent trivia: ask it to reply with the word OK.',
+  '4. Complete the root once both steps are accepted.',
+].join('\n');
+
+test('live smoke: head turn, two steps, delegate, rewind cache, EXP-3 replay', { skip: !live, timeout: 1_200_000 }, async () => {
+  assert.equal(process.env.ANTHROPIC_API_KEY, undefined, 'no API key in the environment');
+  const dir = mkdtempSync(join(tmpdir(), 'harness-live-'));
+  try {
+    const sh = (...a: string[]) => execFileSync('git', a, { cwd: dir, stdio: 'ignore' });
+    sh('init', '-q');
+    sh('config', 'user.email', 'live@example.com');
+    sh('config', 'user.name', 'live');
+    writeFileSync(join(dir, 'README.md'), 'live smoke\n');
+    sh('add', '.');
+    sh('commit', '-q', '-m', 'init');
+    writeFileSync(
+      join(dir, 'harness.config.json'),
+      JSON.stringify({
+        models: { frame: 'small', background: 'small' },
+        tiers: { claude: { small: 'haiku', medium: 'haiku', large: 'haiku' } },
+        budget: { cap: CAP },
+      }),
+    );
+
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await main(['run', GOAL, '--workdir', dir, '--cap', String(CAP), '--frame-tier', 'small'], {
+      cwd: dir,
+      stdout: (t) => void out.push(t),
+      stderr: (t) => void err.push(t),
+      signals: false,
+    });
+    assert.equal(code, 0, `exit code (stderr: ${err.join('')})`);
+
+    const runsDir = join(dir, '.harness', 'runs');
+    const runDir = join(runsDir, readdirSync(runsDir).sort().at(-1)!);
+    const events: Ev[] = readFileSync(join(runDir, 'events.jsonl'), 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l) as Ev);
+    const of = (t: string) => events.filter((e) => e.type === t);
+
+    // integrity: the run ended done without cap violations or provider errors
+    const end = of('run_end').at(-1)!;
+    assert.equal(end.status, 'done');
+    assert.equal(end.capViolations, 0);
+    assert.ok(Number(end.maxContextTokens) <= CAP, `maxContextTokens ${String(end.maxContextTokens)} <= ${CAP}`);
+    for (const p of of('pop')) assert.ok(Number(p.maxContextTokens) <= CAP);
+    assert.equal(of('continuation_fallback').length, 0, 'no continuation fallback');
+
+    // structure: head turn, two steps, one delegate
+    assert.ok(of('head_turn').length >= 1, 'a head turn ran');
+    const steps = of('frame_start').filter((e) => e.kind === 'step');
+    assert.ok(steps.length >= 2, `at least 2 step frames (got ${steps.length})`);
+    assert.ok(of('delegate').length >= 1, 'a delegate ran');
+
+    // rewind: the first usage of the parent after the first pop reads from the cache
+    const firstPop = events.findIndex((e) => e.type === 'pop');
+    assert.ok(firstPop >= 0, 'a step popped');
+    const parent = events.slice(0, firstPop).reverse().find((e) => e.type === 'push')?.frame;
+    const after = events.slice(firstPop + 1).find((e) => e.type === 'usage' && (parent === undefined || e.frame === parent));
+    assert.ok(after, 'a request follows the first rewind');
+    assert.ok(Number(after.cacheRead) > 0, `cacheRead after rewind > 0 (got ${String(after.cacheRead)})`);
+
+    // EXP-3 replay: the secret from step A's brief is not known to step B
+    const [, stepB] = steps;
+    const bSummary = join(runDir, 'frames', String(stepB!.frame), 'summary.md');
+    assert.ok(existsSync(bSummary), 'step B has a summary');
+    assert.ok(!readFileSync(bSummary, 'utf8').includes(SECRET), 'step B did not learn the secret word');
+    const bFile = join(dir, 'b.txt');
+    if (existsSync(bFile)) assert.ok(!readFileSync(bFile, 'utf8').includes(SECRET), 'b.txt lacks the secret word');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
