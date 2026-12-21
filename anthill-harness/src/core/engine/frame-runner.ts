@@ -72,6 +72,7 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
       const log = (e: Parameters<EventLog['append']>[0]) => deps.events.append({ frame: frame.id, ...e });
       let footer = false; // soft threshold without steer: harness-tool results end with the wrap-up text
       let lastContext = 0;
+      let hardSeen = false; // once hard has fired, a later soft is ignored
 
       const wrapTool = (t: ToolDef): ToolDef => ({
         ...t,
@@ -145,11 +146,12 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
               if (guard.overCap > overBefore) {
                 await log({ type: 'cap_exceeded', contextTokens: ev.contextTokens, cap: limits.cap });
               }
-              if (action === 'soft') {
+              if (action === 'soft' && !hardSeen) {
                 await log({ type: 'budget_soft', contextTokens: ev.contextTokens, threshold: limits.soft });
                 if (deps.provider.capabilities.steer && run.steer) run.steer(wrapUp(ev.contextTokens, limits.cap));
                 else footer = true;
               } else if (action === 'hard') {
+                hardSeen = true;
                 await log({ type: 'budget_hard', contextTokens: ev.contextTokens, threshold: limits.hard });
                 await run.interrupt();
               }

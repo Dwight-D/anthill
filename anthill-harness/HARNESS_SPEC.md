@@ -651,8 +651,9 @@ records, so a killed process resumes from the last transition (§10).
 
 ### 5.1 Intake (no model call)
 
-1. Create run id `YYYYMMDD-HHMMSS-<slug>` (slug: first 5 words of the goal,
-   kebab-case, max 40 chars) and the run directory (§7). Acquire the run lock.
+1. Create run id `YYYYMMDD-HHMMSS-<slug>` (slug: first 5 words of the goal
+   text, or for a file input of its first `# ` heading (file name when it has
+   none), kebab-case, max 40 chars) and the run directory (§7). Acquire the run lock.
    Before creating anything: `git.assertRepo()` on the workdir; failure is a
    startup error (exit 2, §10).
 2. Input:
@@ -799,7 +800,8 @@ Run synchronously inside the `delegate` tool handler (§6.3):
    with auto-summary. `interrupted` (hard) → `overflow` + auto-summary.
    `max_turns` → `exhausted` + auto-summary. `error` → `failed`.
 4. Pop C (record only; delegate frames never enter `run.json.stack`). The
-   tool returns `renderDelegateResult(C)` to the caller.
+   tool returns `renderDelegateResult(C, summary)` to the caller (`summary` is the delegate's
+   reported or auto-generated summary).
 Delegate frames cannot delegate or push.
 
 ### 5.8 Lifecycle in one picture
@@ -891,7 +893,7 @@ Built-ins plus:
 | `note` | as above | no | |
 | `task_show` | as above | no | Read-only task access. |
 
-`renderDelegateResult(C)` (the only text the caller receives):
+`renderDelegateResult(C, summary)` (the only text the caller receives):
 
 ```
 delegate <C.id> (<tier>) outcome: <outcome>; max context <maxContextTokens>
@@ -1049,7 +1051,7 @@ One JSON object per line, `{ts, type, frame?, ...}`. Types and fields:
 | `pop` | `outcome`, `maxContextTokens`, `requests`, `cycles` |
 | `delegate` | `child`, `tier`, `outcome` |
 | `continuation_fallback` | `anchorVersion`, `error` |
-| `task` | `id`, `status`, `by` |
+| `task` | `id`, `status`, `by`, `evidence?` (first line of the evidence given in the same `task_update` call; used for the commit body, §5.9) |
 | `commit` | `task`, `sha` |
 | `commit_skipped` | `task` |
 | `commit_failed` | `task`, `error` |
@@ -1224,8 +1226,9 @@ R§3, risk R-open-5):
   budget.maxToolResultTokens` (default 20 000), write the full text to
   `spill/<frame>-<n>.txt` and return the first `budget.spillPreviewTokens`
   (default 2 000) tokens plus `[output truncated: <chars> chars; full text at
-  <path>]`. Applied by providers to built-in outputs and by the core to every
-  harness-tool result.
+  <path>]`. Applied by providers to built-in outputs (the core guard passed in
+  `FrameRequest.outputGuard`); harness tools are bounded by their own caps
+  (`task_show` applies the guard itself).
 - `estimateTokens(text) = ceil(text.length / 4)`. It is used only for local
   caps (distillations, spill); the budget always uses provider usage.
 
@@ -1371,6 +1374,10 @@ anchors of a resumable run live in them).
 4. Run status `running`; continue the state machine at the bottom frame of
    the stack (head turn if it has no anchor, else a cycle). Ancestors stay
    `waiting` and resume normally on pops.
+   A push is written parent-first (parent `waiting`, then the child frame, then
+   `run.json.stack`); a `waiting` frame at the bottom of the stack is a push in
+   flight, and resume completes it from the stored intent, reusing the child
+   frame already created.
 
 ---
 

@@ -1,9 +1,340 @@
-const USAGE = `anthill-harness <command>
+import { existsSync, statSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { buildHarness } from './app.ts';
+import { ConfigError, loadConfig, parseConfig, type HarnessConfig } from './config.ts';
+import type { Clock } from './core/clock.ts';
+import { buildStatus, fmt, formatStatus, latestRunDir } from './core/engine/status.ts';
+import { RunLockHeld } from './core/fsutil.ts';
+import { createGit, NotAGitRepo, type Git } from './core/git.ts';
+import { ProviderIntegrityError, type AgentProvider } from './core/provider.ts';
+import type { HarnessEvent } from './core/store/event-log.ts';
+import { createRunStore, type RunRecord } from './core/store/run-store.ts';
+import { systemClock } from './core/clock.ts';
+import { ProviderUnavailable } from './providers/index.ts';
+
+export const USAGE = `anthill-harness <command>
 
 Commands:
-  run <goal|file> [--workdir <dir>] [--config <file>]   drive a goal to done
-  status <run-id> [--json]                               show a run
-  resume <run-id> [--answer <text>]                      resume a run
+  run <goal-text | plan-file> [--workdir <dir>] [--config <file>] [--cap <tokens>] [--frame-tier small|medium|large]
+                                                        drive a goal to done
+  status [<run-id>] [--workdir <dir>] [--json] [--events <n>]
+                                                        show a run (read-only)
+  resume [<run-id>] [--workdir <dir>] [--answer <text>]  resume an interrupted or escalated run
+
+Exit codes: 0 done, 1 failed, 2 usage/config error, 3 escalated, 4 interrupted, 5 provider integrity error.
 `;
 
-process.stdout.write(USAGE);
+export const EXIT = { done: 0, failed: 1, usage: 2, escalated: 3, interrupted: 4, integrity: 5 } as const;
+
+/** Injection points: tests pass a provider, streams and a clock; the real entry passes none. */
+export interface CliDeps {
+  /** Used instead of creating the provider from the config (tests, `fake`). */
+  provider?: AgentProvider;
+  git?: Git;
+  clock?: Clock;
+  cwd?: string;
+  stdout?: (text: string) => void;
+  stderr?: (text: string) => void;
+  retryDelayMs?: number;
+  /** Install SIGINT/SIGTERM handlers while a run is active. Default true. */
+  signals?: boolean;
+}
+
+class UsageError extends Error {}
+
+interface Parsed {
+  positionals: string[];
+  flags: Map<string, string | true>;
+}
+
+const VALUE_FLAGS = new Set(['workdir', 'config', 'cap', 'frame-tier', 'answer', 'events']);
+const BOOL_FLAGS = new Set(['json']);
+const COMMAND_FLAGS: Record<string, string[]> = {
+  run: ['workdir', 'config', 'cap', 'frame-tier'],
+  status: ['workdir', 'json', 'events'],
+  resume: ['workdir', 'answer'],
+};
+
+export function parseArgs(command: string, argv: string[]): Parsed {
+  const allowed = new Set(COMMAND_FLAGS[command] ?? []);
+  const positionals: string[] = [];
+  const flags = new Map<string, string | true>();
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (!a.startsWith('--')) {
+      positionals.push(a);
+      continue;
+    }
+    const eq = a.indexOf('=');
+    const name = eq === -1 ? a.slice(2) : a.slice(2, eq);
+    if (!allowed.has(name)) throw new UsageError(`unknown option --${name} for ${command}`);
+    if (BOOL_FLAGS.has(name)) {
+      flags.set(name, true);
+    } else if (VALUE_FLAGS.has(name)) {
+      const v = eq === -1 ? argv[++i] : a.slice(eq + 1);
+      if (v === undefined) throw new UsageError(`option --${name} needs a value`);
+      flags.set(name, v);
+    }
+  }
+  return { positionals, flags };
+}
+
+const str = (p: Parsed, name: string): string | undefined => {
+  const v = p.flags.get(name);
+  return typeof v === 'string' ? v : undefined;
+};
+
+function intFlag(p: Parsed, name: string): number | undefined {
+  const v = str(p, name);
+  if (v === undefined) return undefined;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n <= 0) throw new UsageError(`option --${name} needs a positive integer, got "${v}"`);
+  return n;
+}
+
+/** One progress line per push, pop and delegate event (§11). */
+export function progressLine(e: HarnessEvent): string | undefined {
+  switch (e.type) {
+    case 'push':
+      return `${e.frame} push ${e.child}${e.task ? ` task=${e.task}` : ''}`;
+    case 'pop':
+      return `${e.frame} pop ${e.outcome} max=${fmt(Number(e.maxContextTokens ?? 0))}`;
+    case 'delegate':
+      return `${e.frame} delegate ${e.child} ${e.tier} ${e.outcome}`;
+    default:
+      return undefined;
+  }
+}
+
+function exitFor(rec: RunRecord): number {
+  switch (rec.status) {
+    case 'done':
+      return EXIT.done;
+    case 'failed':
+      return EXIT.failed;
+    case 'escalated':
+      return EXIT.escalated;
+    case 'interrupted':
+      return EXIT.interrupted;
+    default:
+      return EXIT.failed;
+  }
+}
+
+/** Runs the CLI; returns the exit code. */
+export async function main(argv: string[], deps: CliDeps = {}): Promise<number> {
+  const out = deps.stdout ?? ((t: string) => void process.stdout.write(t));
+  const err = deps.stderr ?? ((t: string) => void process.stderr.write(t));
+  const cwd = deps.cwd ?? process.cwd();
+  const [command, ...rest] = argv;
+  try {
+    if (command === 'run') return await runCommand(rest, deps, out, err, cwd);
+    if (command === 'status') return await statusCommand(rest, deps, out, cwd);
+    if (command === 'resume') return await resumeCommand(rest, deps, out, err, cwd);
+    if (command === undefined || command === '--help' || command === '-h' || command === 'help') {
+      out(USAGE);
+      return command === undefined ? EXIT.usage : EXIT.done;
+    }
+    err(`unknown command "${command}"\n${USAGE}`);
+    return EXIT.usage;
+  } catch (e) {
+    return reportError(e, err);
+  }
+}
+
+function reportError(e: unknown, err: (t: string) => void): number {
+  if (e instanceof UsageError) {
+    err(`${e.message}\n${USAGE}`);
+    return EXIT.usage;
+  }
+  if (e instanceof ProviderIntegrityError) {
+    err(`${e.message}\n`);
+    return EXIT.integrity;
+  }
+  if (e instanceof ConfigError || e instanceof NotAGitRepo || e instanceof RunLockHeld || e instanceof ProviderUnavailable) {
+    err(`${e.message}\n`);
+    return EXIT.usage;
+  }
+  err(`${(e as Error).stack ?? String(e)}\n`);
+  return EXIT.failed;
+}
+
+function configFor(p: Parsed, workdir: string, deps: CliDeps): HarnessConfig {
+  const cap = intFlag(p, 'cap');
+  const tier = str(p, 'frame-tier');
+  if (tier !== undefined && tier !== 'small' && tier !== 'medium' && tier !== 'large') {
+    throw new UsageError(`option --frame-tier must be small, medium or large, got "${tier}"`);
+  }
+  const flags: Record<string, unknown> = {};
+  if (cap !== undefined) flags.budget = { cap };
+  if (tier !== undefined) flags.models = { frame: tier };
+  if (deps.provider) flags.provider = deps.provider.id;
+  const config = loadConfig({ workdir, ...(str(p, 'config') ? { configFile: str(p, 'config')! } : {}), flags });
+  if (!deps.provider && config.provider !== 'claude') {
+    throw new ConfigError(`provider "${config.provider}" is not available on the command line; only "claude" is`);
+  }
+  return config;
+}
+
+/** Install SIGINT/SIGTERM handlers: the first interrupts the engine, the second exits. */
+function withSignals<T>(deps: CliDeps, interrupt: () => Promise<void>, fn: () => Promise<T>): Promise<T> {
+  if (deps.signals === false) return fn();
+  let count = 0;
+  const handler = () => {
+    count += 1;
+    if (count > 1) process.exit(EXIT.interrupted);
+    interrupt().catch(() => undefined);
+  };
+  process.on('SIGINT', handler);
+  process.on('SIGTERM', handler);
+  return fn().finally(() => {
+    process.off('SIGINT', handler);
+    process.off('SIGTERM', handler);
+  });
+}
+
+async function finish(rec: RunRecord, runDir: string, out: (t: string) => void): Promise<number> {
+  out(formatStatus(await buildStatus(runDir)));
+  if (rec.status === 'escalated') {
+    const status = await buildStatus(runDir, { events: 0 });
+    const id = status.openEscalation?.id;
+    if (id) {
+      out(`escalation: ${join(runDir, 'escalations', `${id}.md`)}\n`);
+      out(`answer with: anthill-harness resume ${rec.id} --answer "<text>"\n`);
+    }
+  }
+  return exitFor(rec);
+}
+
+function progressSink(out: (t: string) => void, runDirOf: () => string | undefined) {
+  return (e: HarnessEvent) => {
+    if (e.type === 'run_start') {
+      const dir = runDirOf();
+      out(`run ${dir ? basename(dir) : ''}\nrun directory ${dir ?? ''}\n`);
+      return;
+    }
+    const line = progressLine(e);
+    if (line) out(line + '\n');
+  };
+}
+
+async function runCommand(
+  argv: string[],
+  deps: CliDeps,
+  out: (t: string) => void,
+  _err: (t: string) => void,
+  cwd: string,
+): Promise<number> {
+  const p = parseArgs('run', argv);
+  if (p.positionals.length !== 1) throw new UsageError('run needs exactly one argument: a goal text or a plan file');
+  const arg = p.positionals[0]!;
+  const workdir = resolve(cwd, str(p, 'workdir') ?? '.');
+  const config = configFor(p, workdir, deps);
+  const isFile = existsSync(resolve(cwd, arg)) && statSync(resolve(cwd, arg)).isFile();
+  let runDirOf: () => string | undefined = () => undefined;
+  const harness = await buildHarness(config, {
+    workdir,
+    ...(deps.provider ? { provider: deps.provider } : {}),
+    ...(deps.git ? { git: deps.git } : {}),
+    ...(deps.clock ? { clock: deps.clock } : {}),
+    ...(deps.retryDelayMs !== undefined ? { retryDelayMs: deps.retryDelayMs } : {}),
+    onEvent: (e) => sink(e),
+  });
+  runDirOf = () => harness.engine.runDir;
+  const sink = progressSink(out, runDirOf);
+  try {
+    const rec = await withSignals(deps, () => harness.engine.interrupt(), () =>
+      harness.engine.start(isFile ? { kind: 'file', source: resolve(cwd, arg) } : { kind: 'text', source: arg }),
+    );
+    return await finish(rec, harness.engine.runDir!, out);
+  } finally {
+    await harness.close();
+  }
+}
+
+async function statusCommand(argv: string[], _deps: CliDeps, out: (t: string) => void, cwd: string): Promise<number> {
+  const p = parseArgs('status', argv);
+  if (p.positionals.length > 1) throw new UsageError('status takes at most one run id');
+  const workdir = resolve(cwd, str(p, 'workdir') ?? '.');
+  const runsDir = resolve(workdir, loadConfig({ workdir }).runsDir);
+  const runDir = await pickRunDir(runsDir, p.positionals[0]);
+  const events = intFlag(p, 'events');
+  const report = await buildStatus(runDir, events !== undefined ? { events } : {});
+  out(p.flags.has('json') ? JSON.stringify(report, null, 2) + '\n' : formatStatus(report));
+  return EXIT.done;
+}
+
+async function pickRunDir(runsDir: string, id: string | undefined): Promise<string> {
+  if (id) {
+    const dir = join(runsDir, id);
+    if (!existsSync(join(dir, 'run.json'))) throw new UsageError(`unknown run "${id}" in ${runsDir}`);
+    return dir;
+  }
+  const latest = await latestRunDir(runsDir);
+  if (!latest) throw new UsageError(`no runs in ${runsDir}`);
+  return latest;
+}
+
+async function resumeCommand(
+  argv: string[],
+  deps: CliDeps,
+  out: (t: string) => void,
+  _err: (t: string) => void,
+  cwd: string,
+): Promise<number> {
+  const p = parseArgs('resume', argv);
+  if (p.positionals.length > 1) throw new UsageError('resume takes at most one run id');
+  const searchDir = resolve(cwd, str(p, 'workdir') ?? '.');
+  const runsDir = resolve(searchDir, loadConfig({ workdir: searchDir }).runsDir);
+  const runDir = await pickRunDir(runsDir, p.positionals[0]);
+  const record = await createRunStore(runDir, deps.clock ?? systemClock).load();
+  // the snapshot is the config of the run; parse again so a corrupt snapshot is a config error
+  const config = parseConfig(record.config);
+  if (!deps.provider && config.provider !== 'claude') {
+    throw new ConfigError(`provider "${config.provider}" is not available on the command line; only "claude" is`);
+  }
+  await (deps.git ?? createGit(record.workdir)).assertRepo();
+  const answer = str(p, 'answer');
+  if (record.status === 'done' || record.status === 'failed') {
+    throw new UsageError(`run ${record.id} is ${record.status}; nothing to resume`);
+  }
+  if (record.status === 'escalated' && answer === undefined) {
+    throw new UsageError(`run ${record.id} is escalated; resume needs --answer <text>`);
+  }
+  let runDirOf: () => string | undefined = () => runDir;
+  const sink = progressSink(out, () => runDirOf());
+  const harness = await buildHarness(config, {
+    workdir: record.workdir,
+    runDir,
+    runsDir,
+    ...(deps.provider ? { provider: deps.provider } : {}),
+    ...(deps.git ? { git: deps.git } : {}),
+    ...(deps.clock ? { clock: deps.clock } : {}),
+    ...(deps.retryDelayMs !== undefined ? { retryDelayMs: deps.retryDelayMs } : {}),
+    onEvent: (e) => {
+      if (e.type !== 'run_start') sink(e);
+    },
+  });
+  runDirOf = () => harness.engine.runDir;
+  out(`run ${record.id}\nrun directory ${runDir}\n`);
+  try {
+    const rec = await withSignals(deps, () => harness.engine.interrupt(), () =>
+      harness.engine.resume(answer !== undefined ? { answer } : {}),
+    );
+    return await finish(rec, runDir, out);
+  } finally {
+    await harness.close();
+  }
+}
+
+const isEntry = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isEntry) {
+  main(process.argv.slice(2)).then(
+    (code) => process.exit(code),
+    (e) => {
+      process.stderr.write(`${(e as Error).stack ?? String(e)}\n`);
+      process.exit(EXIT.failed);
+    },
+  );
+}
