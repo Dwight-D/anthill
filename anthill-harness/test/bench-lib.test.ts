@@ -11,6 +11,7 @@ import {
   parsePassingTests,
   parseTranscript,
   renderAppend,
+  renderReport,
   renderTable,
   scrubEnv,
 } from '../scripts/bench-lib.ts';
@@ -79,4 +80,23 @@ test('parseBenchArgs: defaults, options and errors', () => {
 test('scrubEnv removes API keys and the auth token', () => {
   const env = scrubEnv({ ANTHROPIC_API_KEY: 'a', ANTHROPIC_AUTH_TOKEN: 't', OPENAI_API_KEY: 'o', PATH: '/bin', UNSET: undefined });
   assert.deepEqual(env, { PATH: '/bin' });
+});
+
+test('ccRow combines the claude result and transcript totals', () => {
+  const row = ccRow(parseClaudeResult(fx('claude-result.json')), parseTranscript(fx('transcript.jsonl')), { testsPassing: 27, commits: 1 });
+  assert.equal(row.costUsd, 0.99);
+  assert.equal(row.requests, 2);
+  assert.equal(row.cacheWrites, 1000);
+  assert.equal(row.cacheReads, 2200);
+  assert.equal(row.outputTokens, 120);
+  assert.equal(row.peakContext, 2003);
+  assert.equal(row.wallSeconds, 156);
+});
+
+test('renderReport includes the table and the run info', () => {
+  const cc = ccRow(parseClaudeResult(fx('claude-result.json')), parseTranscript(fx('transcript.jsonl')), { testsPassing: 27, commits: 1 });
+  const h = harnessRow(JSON.parse(fx('metrics.json')) as MetricsReport, { testsPassing: 9, commits: 3 });
+  const report = renderReport([cc, h], { date: '2026-12-21', harnessCommit: 'abc1234', models: 'opus', plan: 'p', fixture: 'f' });
+  assert.ok(report.includes(renderTable([cc, h])));
+  assert.match(report, /abc1234/);
 });
