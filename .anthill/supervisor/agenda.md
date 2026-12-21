@@ -22,7 +22,9 @@ Updated: 2026-12-21 (harness MVP done; maturing it toward the Spark proof)
   tiers; ideally little steering is needed. **Phase 2** observability for a person who glances in
   now and then: progress, cost, and proof-of-delivery artifacts per milestone (UI screens, data
   models, diagrams, balance tables, checklists), tied to the step deliveries the parent judges, in
-  a management view (ANT-103). **Then** gradually more interactive (ANT-98 steer, ANT-99 continue).
+  a management view (ANT-103). **Phase 3** interaction, steering and conversational workflows
+  (ANT-98 steer, ANT-99 continue), only once phase 2 makes the work inspectable: the user does not
+  want to engage with walls of text.
 - Ladder rungs 1-5 passed (2026-12-21); rung 5 = the Spark GUI proof, merged into `~/code/spark`
   main (7c2bd1c, not pushed: the user pushes). Harness items ANT-74..ANT-97 are closed; findings in
   `anthill-harness/DECISIONS.md` (D4 steer, D6 anchor fork). Open questions for later runs, not
