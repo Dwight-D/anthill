@@ -42,3 +42,24 @@ directory handed to tool handlers. `interrupt()` and `close()` abort the run, in
 running fresh `handoff`. See `HARNESS_SPEC.md` §4.2 and §9.
 
 Live tests: `HARNESS_LIVE=1 npm run test:live` (script `scripts/test-live.ts`).
+
+## Running in WSL
+
+`scripts/wsl.sh` runs the harness inside WSL on the subscription login, against a WSL workdir, with run logs on the E: drive. It keeps its own copy of the harness at `~/code/anthill-harness-wsl` (override: `HARNESS_WSL_COPY`), because `node_modules` built on Windows carry win32 binaries. Everything runs through the interactive zsh PATH (`zsh -i -c`; node and claude are on that PATH only), and `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN` are unset first.
+
+Setup (once, in WSL; Node and the `claude` login must exist there):
+
+    git clone <repo> ~/code/<repo>          # the workdir the harness works on (a git repository)
+    scripts/wsl.sh sync                     # rsync from /mnt/e/Dev/frameworks/anthill/anthill-harness, excluding node_modules and .git; `npm ci` when package-lock.json changed
+
+From Windows, `scripts\wsl.ps1 <args>` launches the same script (`wsl -- bash <wslpath of wsl.sh> <args>`).
+
+Commands: `sync`, `doctor`, or any harness command, passed through to `src/cli.ts` (`run`, `status`, `metrics`, `watch`, `answer`, `resume`). Every pass-through call syncs first, so edits made in the Windows checkout are picked up.
+
+    scripts/wsl.sh doctor
+    scripts/wsl.sh run "<goal>" --workdir ~/code/<repo>
+    scripts/wsl.sh status --workdir ~/code/<repo>
+
+Logs: `run` and `resume` add `--log-dir /mnt/e/Dev/harness-runs` unless you pass `--log-dir`; override the default with `HARNESS_WSL_LOG_DIR`. Pass the same `--log-dir` to `status`, `metrics`, `watch` and `answer` (or set the same directory in the config) to find those runs.
+
+`doctor` prints the node and claude versions in WSL, whether the WSL copy matches the Windows checkout (rsync dry run) and its `node_modules` matches `package-lock.json`, and the SDK auth source. The auth probe (`scripts/wsl-auth-probe.ts`) starts an SDK query on a stream prompt that never yields a message and reads `accountInfo()`, so no model request is sent. The subscription login reports no `apiKeySource` there, which the probe prints as `none`; any other value fails `doctor` (exit 1). If the probe cannot get the init response, `doctor` falls back to `claude auth status` output and fails, so the auth method is read from that output instead.
