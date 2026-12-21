@@ -731,7 +731,7 @@ test('renderCycle: a model verdict adds no auto-accept line', async () => {
 
 // ---- lazy descent, context display (ANT-92)
 
-const EAGER_CONFIG: HarnessConfig = { ...DEFAULT_CONFIG, descent: { mode: 'eager', pushAtFraction: 0.45 } };
+const EAGER_CONFIG: HarnessConfig = { ...DEFAULT_CONFIG, descent: { mode: 'eager', pushAtFraction: 0.45, steer: true } };
 
 test('renderCycle: Budget opens with the context use of the frame anchor', async () => {
   await withDeps(async (d) => {
@@ -777,7 +777,7 @@ test('renderCycle: the push threshold follows descent.pushAtFraction', async () 
       assert.match(b, /Push threshold: 90000 tokens \(30(\.0+)?% of the cap\)\./);
     },
     { kind: 'text', source: 'do it' },
-    { ...DEFAULT_CONFIG, descent: { mode: 'lazy', pushAtFraction: 0.3 } },
+    { ...DEFAULT_CONFIG, descent: { mode: 'lazy', pushAtFraction: 0.3, steer: true } },
   );
 });
 

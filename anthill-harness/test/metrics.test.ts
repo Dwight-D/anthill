@@ -441,3 +441,41 @@ test('summaryLine and the text report carry judging', async () => {
     addJudgingEvents,
   );
 });
+
+// ------------------------------------------------------------------ push steers (ANT-97)
+
+async function addPushEvents(dir: string): Promise<void> {
+  const clock = movableClock();
+  clock.set(at('10:08:00'));
+  const events = createEventLog(dir, clock);
+  await events.append({ type: 'push_threshold', frame: 'F-0003', contextTokens: 500, threshold: 450 });
+  await events.append({ type: 'push_threshold', frame: 'F-0003', contextTokens: 510, threshold: 450 });
+  await events.append({ type: 'push_threshold', frame: 'F-0002', contextTokens: 480, threshold: 450 });
+}
+
+test('push_threshold is counted per frame (own), rolled into total, and zero when absent', async () => {
+  await withMetrics((r) => assert.equal(r.total.pushSteers, 0));
+  await withMetrics(
+    (r) => {
+      assert.equal(find(r, 'F-0003').own.pushSteers, 2);
+      assert.equal(find(r, 'F-0002').own.pushSteers, 1);
+      assert.equal(find(r, 'F-0004').own.pushSteers, 0);
+      assert.equal(find(r, 'F-0002').total.pushSteers, 3);
+      assert.equal(r.total.pushSteers, 3);
+    },
+    {},
+    addPushEvents,
+  );
+});
+
+test('push steers show in the text report, summaryLine and JSON', async () => {
+  await withMetrics(
+    (r) => {
+      assert.match(formatMetrics(r), /push steers 2/);
+      assert.equal(summaryLine(r).pushSteers, 3);
+      assert.equal(JSON.parse(JSON.stringify(r)).total.pushSteers, 3);
+    },
+    {},
+    addPushEvents,
+  );
+});

@@ -43,7 +43,7 @@ import {
 const BASE: HarnessConfig = {
   ...DEFAULT_CONFIG,
   provider: 'fake',
-  descent: { mode: 'eager', pushAtFraction: 0.45 },
+  descent: { mode: 'eager', pushAtFraction: 0.45, steer: true },
   stepHeadTurn: true,
   // cap 50000: soft 37500, hard 45000
   budget: { ...DEFAULT_CONFIG.budget, cap: 50000 },
@@ -1543,7 +1543,7 @@ test('evidence with a Git that has no snapshot: diff unavailable, the check stil
 
 const LAZY: HarnessConfig = {
   ...BASE,
-  descent: { mode: 'lazy', pushAtFraction: 0.45 },
+  descent: { mode: 'lazy', pushAtFraction: 0.45, steer: true },
   stepHeadTurn: false,
 };
 const LAZY_HEAD: HarnessConfig = { ...LAZY, stepHeadTurn: true };
@@ -1612,7 +1612,7 @@ test('lazy: requests carry the lazy system prompt and head suffix; eager carries
 });
 
 test('lazy: pushAtFraction reaches the system prompt of every frame', async () => {
-  const config: HarnessConfig = { ...LAZY, descent: { mode: 'lazy', pushAtFraction: 0.3 } };
+  const config: HarnessConfig = { ...LAZY, descent: { mode: 'lazy', pushAtFraction: 0.3, steer: true } };
   await withEnv({ scripts: oneStepScripts([run({ text: 'step approach', calls: [completeStep()] })]), config }, async (env) => {
     await env.start();
     for (const c of env.provider.calls.filter((x) => x.request.frameId !== 'F-0001')) {

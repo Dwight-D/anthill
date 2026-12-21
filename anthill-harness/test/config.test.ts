@@ -398,7 +398,7 @@ test('loadConfig merges a partial judge from a config file', () => {
 test('descent and stepHeadTurn defaults', () => {
   withDir((dir) => {
     const c = loadConfig({ workdir: dir });
-    assert.deepEqual(c.descent, { mode: 'lazy', pushAtFraction: 0.45 });
+    assert.deepEqual(c.descent, { mode: 'lazy', pushAtFraction: 0.45, steer: true });
     assert.equal(c.stepHeadTurn, false);
   });
 });
@@ -406,7 +406,7 @@ test('descent and stepHeadTurn defaults', () => {
 test('descent and stepHeadTurn merge from flags', () => {
   withDir((dir) => {
     const c = loadConfig({ workdir: dir, flags: { descent: { mode: 'eager' }, stepHeadTurn: true } });
-    assert.deepEqual(c.descent, { mode: 'eager', pushAtFraction: 0.45 });
+    assert.deepEqual(c.descent, { mode: 'eager', pushAtFraction: 0.45, steer: true });
     assert.equal(c.stepHeadTurn, true);
   });
 });
@@ -424,7 +424,7 @@ test('descent rejects a bad mode, a fraction outside (0,1) and unknown keys', ()
 test('withDefaults completes a snapshot that lacks descent and stepHeadTurn', () => {
   const { descent: _d, stepHeadTurn: _s, ...old } = DEFAULT_CONFIG;
   const c = withDefaults(old);
-  assert.deepEqual(c.descent, { mode: 'lazy', pushAtFraction: 0.45 });
+  assert.deepEqual(c.descent, { mode: 'lazy', pushAtFraction: 0.45, steer: true });
   assert.equal(c.stepHeadTurn, false);
 });
 
@@ -452,4 +452,17 @@ test('charter rejects a bad mode and unknown keys', () => {
 test('withDefaults completes a snapshot that lacks charter', () => {
   const { charter: _c, ...old } = DEFAULT_CONFIG;
   assert.deepEqual(withDefaults(old).charter, { mode: 'auto' });
+});
+
+test('descent.steer defaults to true, merges from flags, rejects a non-boolean', () => {
+  withDir((dir) => {
+    assert.equal(loadConfig({ workdir: dir }).descent.steer, true);
+    assert.equal(loadConfig({ workdir: dir, flags: { descent: { steer: false } } }).descent.steer, false);
+    assert.throws(() => loadConfig({ workdir: dir, flags: { descent: { steer: 'no' } } }), ConfigError);
+  });
+});
+
+test('withDefaults gives a snapshot whose descent lacks steer the default true', () => {
+  const c = withDefaults({ ...DEFAULT_CONFIG, descent: { mode: 'eager', pushAtFraction: 0.3 } });
+  assert.deepEqual(c.descent, { mode: 'eager', pushAtFraction: 0.3, steer: true });
 });
