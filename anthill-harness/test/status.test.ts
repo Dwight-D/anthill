@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DEFAULT_CONFIG, type HarnessConfig } from '../src/config.ts';
 import { fixedClock } from '../src/core/clock.ts';
 import type { Git } from '../src/core/git.ts';
 import { buildStatus, fmt, formatStatus, latestRunDir, renderReport } from '../src/core/engine/status.ts';
+import { createEventLog } from '../src/core/store/event-log.ts';
 import { createStackEngine } from '../src/core/engine/stack-engine.ts';
 import { delegateTool } from '../src/core/tools/delegate-tool.ts';
 import { FakeProvider } from '../src/providers/fake/fake-provider.ts';
@@ -299,4 +300,48 @@ test('fmt groups thousands and leaves small numbers alone', () => {
   assert.match(fmt(84213), /^84.213$/);
   assert.match(fmt(300000), /^300.000$/);
   assert.notEqual(fmt(84213), '84213');
+});
+
+// ---------------------------------------------------------------- watchdog section (ANT-87)
+
+/** Rewrites events.jsonl without the watchdog events a default-config run may have raised. */
+function stripWatchdogEvents(runDir: string): void {
+  const file = join(runDir, 'events.jsonl');
+  const kept = readFileSync(file, 'utf8')
+    .split('\n')
+    .filter((l) => l.trim() !== '' && !/"type":"watchdog/.test(l));
+  writeFileSync(file, kept.join('\n') + '\n');
+}
+
+test('renderReport: ## Watchdog says "No alerts." when the run raised none', async () => {
+  await withRun(taskRun(), async ({ runDir }) => {
+    stripWatchdogEvents(runDir);
+    const md = await renderReport(runDir);
+    assert.match(md, /^## Watchdog$/m);
+    assert.match(md, /No alerts\./);
+    assert.doesNotMatch(md, /Stopped by the watchdog/);
+  });
+});
+
+test('renderReport: ## Watchdog lists alerts and the stop line', async () => {
+  await withRun(taskRun(), async ({ runDir }) => {
+    stripWatchdogEvents(runDir);
+    const log = createEventLog(runDir, fixedClock('2026-12-20T23:00:00.000Z', 1000));
+    await log.append({ type: 'watchdog', frame: 'F-0002', rule: 'context', scope: 'frame', value: 45000, threshold: 40000 });
+    await log.append({ type: 'watchdog', rule: 'stall', scope: 'run', value: 700, threshold: 600 });
+    await log.append({ type: 'watchdog', frame: 'F-0002', rule: 'budget_tokens', scope: 'run', value: 52000, threshold: 50000 });
+    await log.append({ type: 'watchdog_stop', frame: 'F-0002', rule: 'budget_tokens', value: 52000, threshold: 50000 });
+    const md = await renderReport(runDir);
+    assert.match(md, /^## Watchdog$/m);
+    assert.doesNotMatch(md, /No alerts\./);
+    assert.match(md, new RegExp(`^- \S+ context F-0002 value ${fmt(45000)} threshold ${fmt(40000)}$`, 'm'));
+    assert.match(md, new RegExp(`^- \S+ stall - value 700s threshold 600s$`, 'm'));
+    assert.match(md, /^- \S+ budget_tokens F-0002 value \S+ threshold \S+$/m);
+    assert.match(
+      md,
+      new RegExp(
+        `Stopped by the watchdog at \S+: budget_tokens value ${fmt(52000)} >= threshold ${fmt(50000)} \(frame F-0002\); the run is interrupted and resumable\.`,
+      ),
+    );
+  });
 });
