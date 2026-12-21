@@ -66,6 +66,12 @@ case "$cmd" in
   *)
     sync_copy
     args=("$@")
+    # --goal-file paths are relative to the caller's directory; the CLI runs in $DEST.
+    for i in "${!args[@]}"; do
+      if [ "${args[$i]}" = --goal-file ] && [ -n "${args[$((i+1))]:-}" ]; then
+        case "${args[$((i+1))]}" in /*) ;; *) args[$((i+1))]="$PWD/${args[$((i+1))]}" ;; esac
+      fi
+    done
     if [ "$cmd" = run ] || [ "$cmd" = resume ]; then
       has=0; for a in "$@"; do [ "$a" = --log-dir ] && has=1; done
       [ "$has" = 1 ] || args+=(--log-dir "$LOG_DIR")

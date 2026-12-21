@@ -1,6 +1,6 @@
-import { existsSync, realpathSync, statSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildHarness } from './app.ts';
 import { ConfigError, loadConfig, runsDirFor, withDefaults, type HarnessConfig } from './config.ts';
 import type { Clock } from './core/clock.ts';
@@ -18,7 +18,7 @@ import { ProviderUnavailable } from './providers/index.ts';
 export const USAGE = `anthill-harness <command>
 
 Commands:
-  run <goal-text | plan-file> [--workdir <dir>] [--config <file>] [--cap <tokens>] [--frame-tier small|medium|large]
+  run <goal-text | plan-file> | --goal-file <file> [--workdir <dir>] [--config <file>] [--cap <tokens>] [--frame-tier small|medium|large]
                 [--log-dir <dir>]
                                                         drive a goal to done
   status [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>] [--json] [--events <n>]
@@ -44,6 +44,8 @@ export interface CliDeps {
   git?: Git;
   clock?: Clock;
   cwd?: string;
+  /** The harness's own package directory; `run` refuses it as workdir. Default: derived from this module. */
+  harnessDir?: string;
   stdout?: (text: string) => void;
   stderr?: (text: string) => void;
   retryDelayMs?: number;
@@ -61,10 +63,10 @@ interface Parsed {
   flags: Map<string, string | true>;
 }
 
-const VALUE_FLAGS = new Set(['workdir', 'config', 'cap', 'frame-tier', 'answer', 'events', 'log-dir']);
+const VALUE_FLAGS = new Set(['workdir', 'config', 'cap', 'frame-tier', 'answer', 'events', 'log-dir', 'goal-file']);
 const BOOL_FLAGS = new Set(['json']);
 const COMMAND_FLAGS: Record<string, string[]> = {
-  run: ['workdir', 'config', 'cap', 'frame-tier', 'log-dir'],
+  run: ['workdir', 'config', 'cap', 'frame-tier', 'log-dir', 'goal-file'],
   status: ['workdir', 'config', 'json', 'events', 'log-dir'],
   metrics: ['workdir', 'config', 'json', 'log-dir'],
   resume: ['workdir', 'config', 'answer', 'log-dir'],
@@ -253,6 +255,19 @@ function progressSink(out: (t: string) => void, runDirOf: () => string | undefin
   };
 }
 
+function sameDir(a: string, b: string): boolean {
+  const real = (x: string): string => {
+    try {
+      return realpathSync(x);
+    } catch {
+      return resolve(x);
+    }
+  };
+  const ra = real(a);
+  const rb = real(b);
+  return process.platform === 'win32' ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
+}
+
 async function runCommand(
   argv: string[],
   deps: CliDeps,
@@ -261,11 +276,32 @@ async function runCommand(
   cwd: string,
 ): Promise<number> {
   const p = parseArgs('run', argv);
-  if (p.positionals.length !== 1) throw new UsageError('run needs exactly one argument: a goal text or a plan file');
-  const arg = p.positionals[0]!;
+  const goalFile = str(p, 'goal-file');
+  if (goalFile !== undefined && p.positionals.length > 0) {
+    throw new UsageError('run takes a goal argument or --goal-file, not both');
+  }
+  if (goalFile === undefined && p.positionals.length !== 1) {
+    throw new UsageError('run needs exactly one argument: a goal text or a plan file (or --goal-file <file>)');
+  }
   const workdir = resolve(cwd, str(p, 'workdir') ?? '.');
+  const ownDir = deps.harnessDir ?? resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  if (sameDir(workdir, ownDir)) {
+    throw new UsageError(
+      `refusing to run in the harness's own directory ${ownDir}; pass --workdir <repo> to name the repository to work on`,
+    );
+  }
+  let goalText: string | undefined;
+  if (goalFile !== undefined) {
+    const path = resolve(cwd, goalFile);
+    try {
+      goalText = readFileSync(path, 'utf8');
+    } catch {
+      throw new UsageError(`--goal-file ${path} cannot be read`);
+    }
+  }
+  const arg = p.positionals[0] ?? '';
   const config = configFor(p, workdir, deps, cwd);
-  const isFile = existsSync(resolve(cwd, arg)) && statSync(resolve(cwd, arg)).isFile();
+  const isFile = goalText === undefined && existsSync(resolve(cwd, arg)) && statSync(resolve(cwd, arg)).isFile();
   let runDirOf: () => string | undefined = () => undefined;
   const harness = await buildHarness(config, {
     workdir,
@@ -279,7 +315,13 @@ async function runCommand(
   const sink = progressSink(out, runDirOf);
   try {
     const rec = await withSignals(deps, () => harness.engine.interrupt(), () =>
-      harness.engine.start(isFile ? { kind: 'file', source: resolve(cwd, arg) } : { kind: 'text', source: arg }),
+      harness.engine.start(
+        goalText !== undefined
+          ? { kind: 'text', source: goalText }
+          : isFile
+            ? { kind: 'file', source: resolve(cwd, arg) }
+            : { kind: 'text', source: arg },
+      ),
     );
     return await finish(rec, harness.engine.runDir!, out);
   } finally {
