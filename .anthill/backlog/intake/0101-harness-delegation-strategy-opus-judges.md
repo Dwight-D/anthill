@@ -1,7 +1,8 @@
 ---
 title: 'Harness delegation strategy: opus judges, cheaper tiers implement'
 value: 'Largest measured cost lever: opus output and ingestion were $5.63 of $7.21 on the Spark mission, without lowering judgement quality'
-status: new
+status: validation
+stage: deliver
 dispatch: proposed
 priority: normal
 reporter: worker
@@ -11,6 +12,10 @@ test: [unit]
 source: supervisor session 2026-12-21
 hint: framework
 created-at: "2026-12-21T14:57:51Z"
+claimed-at: "2026-12-21T15:04:52Z"
+claimed-by: task-loop:ANT-101
+session: 01dcc8f6-790c-4203-aae5-773474a31c7a
+delivered-at: "2026-12-21T15:13:13Z"
 ---
 
 ## Description
@@ -31,7 +36,96 @@ Measured on the Spark GUI mission with the push-threshold steer (run 20261221-12
 ## Plan
 
 ## Evidence
+**2026-12-21T15:13:13Z** — task-loop:ANT-101
+.anthill/backlog/work/ANT-101/evidence.md: tests pass, acceptance 6 passed, 2 pending (controller: 2), untagged pending lines: 3
+# Evidence — ANT-101
+
+Path: tested
+
+## Build gate
+`npm run typecheck` (anthill-harness/), exit 0.
+```
+> anthill-harness@0.0.0 typecheck
+> tsc --noEmit
+```
+
+## Compile gate
+`npm run typecheck` (anthill-harness/), exit 0:
+```
+> anthill-harness@0.0.0 typecheck
+> tsc --noEmit
+```
+
+## Tests (test-writer, tests.md)
+
+## Cases
+1. Implement steer fires once at the crossing on the steer path, logs delegation_steer {frame, kind, chars, threshold} -> acceptance 2, 6.
+2. Ingest steer fires once on the steer path -> acceptance 2, 6.
+3. Steer texts state the amount and the handoff guidance per kind (delegationSteer) -> acceptance 2.
+4. Footer path (no provider steer): implement and ingest footer on harness-tool results, once logged -> acceptance 2, 6.
+5. Both kinds fire in one cycle, each once -> spec edge case.
+6. Chars accumulate across calls; fires on the first call exceeding the threshold -> acceptance 1.
+7. Shell input counts only above 300 chars; reads are not produced code -> acceptance 1.
+8. Below thresholds nothing fires -> acceptance 2.
+9. No steer on medium or small frames -> acceptance 2.
+10. No steer for a runner without delegation config (delegate children) -> acceptance 2.
+11. No steer with delegation.steer false -> acceptance 2.
+12. Null threshold turns off that kind only -> acceptance 1, 2.
+13. Fires once per run, again in the next run (cycle) -> acceptance 1, 2.
+14. Metrics: zero without events; produced/ingested/steers per frame own, total, byTier -> acceptance 4, 6.
+15. Metrics: text report, summaryLine, JSON carry the counts -> acceptance 4.
+16. Config defaults (12000, 80000, true) -> acceptance 1.
+17. Config validation: positive int or null, boolean steer, strict -> acceptance 1.
+18. Config without the block / partial block gets defaults -> acceptance 1.
+
+## Files
+- anthill-harness/test/frame-runner.test.ts
+- anthill-harness/test/metrics.test.ts
+- anthill-harness/test/config.test.ts
+
+## Recipe
+unit: `npm test` in anthill-harness/ (runs in full, no arguments).
+
+
+## Test results (test-runner: Result line and Runs section)
+
+Result: pass
+
+## Runs
+
+- unit: `npm test` in anthill-harness/ (`node --import tsx --test "test/**/*.test.ts"`), exit 0, passed 776, failed 0, skipped 2 (778 tests).
+
+## Acceptance checks
+
+1. passed — command: `npm test` (unit recipe run); cases 6, 7, 12, 13, 16, 17, 18; exit 0; no covering case failed.
+2. passed — command: `npm test` (unit recipe run); cases 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13; exit 0; no covering case failed.
+3. pending — owner: controller; reason: no tests.md case names this line, and its wording (lead role in the lazy-descent prompt text) is not shown by a command.
+4. passed — command: `npm test` (unit recipe run); cases 14, 15; exit 0; no covering case failed.
+5. passed — command: `grep -c 'delegation' anthill-harness/HARNESS_SPEC.md; grep -n 'D11' anthill-harness/DECISIONS.md`; exit 0; HARNESS_SPEC.md has 11 matches for "delegation"; DECISIONS.md line 181 is D11 and line 189 reads "In force: (b) (ANT-101). Config `delegation`: implementChars 12000, ingestChars 80000".
+6. passed — command: `npm test` (unit recipe run); cases 1, 2, 4, 14; exit 0; no covering case failed.
+7. passed — command: `npm run typecheck` (exit 0, `tsc --noEmit`) and `npm test` (unit recipe run, exit 0); both pass.
+8. pending — owner: controller; reason: tagged [controller]; the Spark GUI mission rerun is controller-run.
+
+## Commits (from api.md and tests.md)
+
+## Commits
+6f41c0f
+
+## Commits
+0f60867
+a69f0d4 (fix round 1)
+87692a0 (fix round 1, grouped-number regex)
 
 ## Log
 - 2026-12-21T14:57:51Z new by worker:01dcc8f6
 - 2026-12-21T15:04:52Z plan research=none spec=brief test=unit acceptance by worker:01dcc8f6
+- 2026-12-21T15:04:52Z claim (from new) by task-loop:ANT-101 (session 01dcc8f6…)
+- 2026-12-21T15:05:11Z stage explore by task-loop:ANT-101
+- 2026-12-21T15:05:30Z stage spec by task-loop:ANT-101
+- 2026-12-21T15:05:44Z stage implement by task-loop:ANT-101
+- 2026-12-21T15:07:30Z stage write-tests by task-loop:ANT-101
+- 2026-12-21T15:08:56Z stage run-tests by task-loop:ANT-101
+- 2026-12-21T15:11:02Z stage write-tests by task-loop:ANT-101
+- 2026-12-21T15:11:37Z stage run-tests by task-loop:ANT-101
+- 2026-12-21T15:13:13Z stage deliver by task-loop:ANT-101
+- 2026-12-21T15:13:13Z deliver by task-loop:ANT-101
