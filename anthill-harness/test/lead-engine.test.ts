@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DEFAULT_CONFIG, type HarnessConfig } from '../src/config.ts';
@@ -248,4 +248,48 @@ test('concepts in briefs: an inherit step handoff naming concepts carries them i
     assert.match(head, /persists records to disk/);
     assert.match(head, /internal\/store\.go#Save/);
   });
+});
+
+// ---------------------------------------------------------------- goal text in the lead head (ANT-105)
+
+const GOAL_PLAN = '# Plan: Widgets\n\nBuild the widget.\n\n## 1. Parser\n\nAcceptance:\n- parses empty input\n- rejects junk\n';
+
+async function leadRootHead(input: (dir: string) => { kind: 'file' | 'text'; source: string }, scripts: Scripts): Promise<string> {
+  let head = '';
+  await withEnv(scripts, BASE, async (e) => {
+    const dir = mkdtempSync(join(tmpdir(), 'harness-lead-goal-'));
+    try {
+      const rec = await e.engine.start(input(dir));
+      assert.equal(rec.status, 'done');
+      const frames = await createFrameStore(e.runDir(), clk).list();
+      const root = frames.find((f) => f.kind === 'root');
+      assert.ok(root);
+      head = await createFrameStore(e.runDir(), clk).head(root.id);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  return head;
+}
+
+test('goal text: a lead root started from a plan file carries the file content in its head', async () => {
+  const head = await leadRootHead(
+    (dir) => {
+      const file = join(dir, 'plan.md');
+      writeFileSync(file, GOAL_PLAN);
+      return { kind: 'file', source: file };
+    },
+    { 'F-0001': [approach('root'), rootDone()] },
+  );
+  assert.ok(head.includes('Build the widget.'));
+  assert.ok(head.includes('- rejects junk'));
+});
+
+test('goal text: a lead root started from a text goal does not get a goal text block', async () => {
+  const head = await leadRootHead(() => ({ kind: 'text', source: 'Build the widget now' }), {
+    'F-0001': bg(),
+    'F-0002': [approach('root'), rootDone()],
+  });
+  assert.ok(head.includes('Build the widget now'));
+  assert.ok(!head.includes('[goal truncated'));
 });
