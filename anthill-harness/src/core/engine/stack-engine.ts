@@ -19,6 +19,7 @@ import { createEscalationStore } from '../store/escalation-store.ts';
 import { createEventLog, type EventLog, type HarnessEvent } from '../store/event-log.ts';
 import {
   createFrameStore,
+  type Answer,
   type FrameIntent,
   type FrameRecord,
   type FrameStore,
@@ -31,12 +32,13 @@ import { createTaskStore, type Task, type TaskStore } from '../store/task-store.
 import { firstLine, resolveRef, type FreshRunner, type ToolDeps } from '../tools/deps.ts';
 import { applyVerdict } from '../tools/frame-tools.ts';
 import { createMapStore } from '../store/map-store.ts';
-import { frameToolset, leadToolset } from '../tools/toolsets.ts';
+import { frameToolset, leadToolset, questionToolset } from '../tools/toolsets.ts';
+import { createLineLog } from '../store/line-log.ts';
 import { collectEvidence, decideAutoAccept, renderEvidence, type Evidence } from './evidence.ts';
 import { budgetLimits } from './budget.ts';
 import { createFrameRunner, type FrameRunner, type RunResult } from './frame-runner.ts';
 import { parsePlan, planBackground, planCharter } from './plan-charter.ts';
-import { frameSystem, headTurnSuffix, headTurnSuffixLead, LEAD_SYSTEM } from './prompts.ts';
+import { frameSystem, headTurnSuffix, headTurnSuffixLead, HEAD_TURN_SUFFIX_QUESTIONS, leadSystem, questionsSystem } from './prompts.ts';
 import { createNotifier, resumeCommand, watchNotice, type NoticeBody, type Notifier } from './notify.ts';
 import { createWatchdog, formatWatchValue, type WatchAlert, type Watchdog } from './watchdog.ts';
 import { isThrottled, waitOutThrottle } from './throttle.ts';
@@ -44,8 +46,11 @@ import {
   renderAutoSummary,
   renderBackgroundHead,
   renderCharter,
+  renderAnswer,
   renderCycle,
+  renderDescentHead,
   renderPrefix,
+  renderQuestionsCycle,
   renderRootHead,
   renderStepHead,
   type RenderDeps,
@@ -96,6 +101,8 @@ interface Session {
   tools: ToolDef[];
   /** The toolset of lead frames (LEAD_SPEC §2). */
   leadTools: ToolDef[];
+  /** The toolset of frames on a line of questions (DESCENT_SPEC). */
+  questionTools: ToolDef[];
   runner: FrameRunner;
   lock: RunLock;
   watchdog: Watchdog;
@@ -120,6 +127,12 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
   let watchdogStop: WatchAlert | undefined;
 
   const stamp = () => isoSeconds(clock.now());
+
+  /** Frames on a line of questions (DESCENT_SPEC): leads, and every child a descent opened. */
+  const questionsMode = config.lead.mode === 'questions';
+  const usesQuestions = (f: FrameRecord): boolean => questionsMode && (f.role === 'lead' || f.descent !== undefined);
+  /** A run whose root is a lead in questions mode: no background frame, no charter. */
+  const questionsRun = questionsMode && config.lead.tiers.includes(config.models.frame);
 
   /**
    * A throttled request (usage or rate limit) waits one retry interval and is retried; it never
@@ -185,6 +198,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     };
     const tools = frameToolset(toolDeps);
     const leadTools = leadToolset(toolDeps);
+    const questionTools = questionToolset(toolDeps);
     const runner = createFrameRunner({ provider: deps.provider, events, runDir, budget: config.budget, descent: config.descent, delegation: config.delegation });
     activeRunner = runner;
     const session: Session = {
@@ -196,6 +210,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       render: { runDir, run, frames, tasks, notes, escalations },
       tools,
       leadTools,
+      questionTools,
       runner,
       lock,
       watchdog,
@@ -256,6 +271,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       ...(f.role ? { role: f.role } : {}),
       cap: config.budget.cap,
       task: f.task,
+      ...(f.descent ? { way: f.descent.way } : {}),
     });
   }
 
@@ -297,7 +313,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     const charter = (await s.run.readText('charter.md')) ?? '';
     const background = (await s.run.readText('background.md')) ?? '';
     const lead = config.lead.tiers.includes(config.models.frame);
-    const goalText = lead && run.input?.kind === 'file' ? ((await s.run.readText('input.md')) ?? '') : '';
+    const goalText = (lead || questionsRun) && run.input?.kind === 'file' ? ((await s.run.readText('input.md')) ?? '') : '';
     const f = await s.frames.create(
       { ...blankFrame('root', 0, config.models.frame), ...(run.rootNext ? { next: run.rootNext } : {}) },
       (id) =>
@@ -310,6 +326,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
           frameId: id,
           cap: config.budget.cap,
           lead,
+          ...(questionsRun ? { questions: true } : {}),
           ...(goalText ? { goalText } : {}),
           ...(run.charterSource === 'plan' ? { survey: `${s.runDir}/input.md` } : {}),
         }),
@@ -330,11 +347,20 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
   ): Omit<FrameRequest, 'outputGuard'> {
     return {
       frameId: f.id,
-      system: f.role === 'lead' ? LEAD_SYSTEM : frameSystem(config.descent),
+      system: usesQuestions(f)
+        ? questionsSystem({
+            role: f.role === 'lead' ? 'lead' : 'worker',
+            openQuestions: config.lead.openQuestions,
+            maxFacts: config.lead.maxFacts,
+            map: config.lead.map,
+          })
+        : f.role === 'lead'
+          ? leadSystem(config.lead.map)
+          : frameSystem(config.descent),
       ...(p.anchorAt ? { anchorAt: p.anchorAt } : {}),
       model: f.tier,
       cwd: workdir,
-      tools: f.role === 'lead' ? s.leadTools : s.tools,
+      tools: usesQuestions(f) ? s.questionTools : f.role === 'lead' ? s.leadTools : s.tools,
       builtins: f.role === 'lead' ? [] : [...ALL_BUILTINS],
       ...(p.continuation ? { continuation: p.continuation } : {}),
       prefix: p.prefix,
@@ -365,7 +391,8 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
   async function headTurn(s: Session, f: FrameRecord, reanchor = false): Promise<boolean> {
     const head = await s.frames.head(f.id);
     const parent = f.parent ? await s.frames.get(f.parent) : undefined;
-    const parentCont = reanchor || !deps.provider.capabilities.nativeContinuation ? undefined : parent?.anchor?.continuation;
+    const parentCont =
+      reanchor || f.descent || !deps.provider.capabilities.nativeContinuation ? undefined : parent?.anchor?.continuation;
     await s.frames.update(f.id, { status: 'running' });
     let why = 'unknown';
     let throttledSince: number | undefined;
@@ -373,7 +400,11 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       const continuation = attempt === 0 ? parentCont : undefined;
       const fresh = await s.frames.get(f.id);
       const prefix: Msg[] = [{ role: 'user', text: await renderPrefix(s.frames, fresh) }];
-      const suffix = fresh.role === 'lead' ? headTurnSuffixLead() : headTurnSuffix(config.descent);
+      const suffix = usesQuestions(fresh)
+        ? HEAD_TURN_SUFFIX_QUESTIONS
+        : fresh.role === 'lead'
+          ? headTurnSuffixLead()
+          : headTurnSuffix(config.descent);
       const req = request(s, fresh, {
         ...(continuation ? { continuation } : {}),
         prefix,
@@ -384,7 +415,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       });
       let result: RunResult;
       try {
-        result = await s.runner.run(fresh, req, limits);
+        result = await s.runner.run(fresh, req, limits, { questions: usesQuestions(fresh) });
       } catch (e) {
         if (!(e instanceof ContinuationRejected)) throw e;
         await s.events.append({
@@ -433,7 +464,8 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
   async function cycle(s: Session, f0: FrameRecord): Promise<void> {
     let f = f0;
     await s.frames.setIntent(f.id, undefined);
-    let message = await renderCycle(s.render, f);
+    const renderMsg = (fr: FrameRecord) => (usesQuestions(fr) ? renderQuestionsCycle(s.render, fr) : renderCycle(s.render, fr));
+    let message = await renderMsg(f);
     await s.events.append({ type: 'cycle_start', frame: f.id, cycle: f.cycles + 1, pending: f.pending?.kind ?? 'first' });
     await s.frames.update(f.id, { status: 'running' });
 
@@ -448,7 +480,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       // A frame without an anchor (a step with no head turn, first cycle) forks from its parent's anchor.
       const first = !f.anchor;
       const parentCont =
-        first && native && !forkRejected && f.parent ? (await s.frames.get(f.parent)).anchor?.continuation : undefined;
+        first && native && !forkRejected && f.parent && !f.descent ? (await s.frames.get(f.parent)).anchor?.continuation : undefined;
       const cont = first ? parentCont : native ? f.anchor?.continuation : undefined;
       const approach = (await s.frames.approach(f.id)) ?? '';
       const prefix: Msg[] = cont
@@ -466,7 +498,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
         maxTurns: config.limits.maxTurnsPerCycle,
       });
       try {
-        result = await s.runner.run(f, req, limits);
+        result = await s.runner.run(f, req, limits, { questions: usesQuestions(f) });
       } catch (e) {
         if (!(e instanceof ContinuationRejected) || reanchored) throw e;
         reanchored = true;
@@ -484,7 +516,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
         }
         if (!(await headTurn(s, f, true))) return;
         f = await s.frames.get(f.id);
-        message = await renderCycle(s.render, f); // the Budget line reads the new anchor
+        message = await renderMsg(f); // the Budget line reads the new anchor
         continue;
       }
       await account(s, f, result);
@@ -555,6 +587,39 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
           await s.run.update({ status: 'escalated' });
           await s.events.append({ type: 'escalation', frame: f.id, id: intent.escalation });
           return;
+        case 'descend':
+          if (intent.child) {
+            // look: the child already answered inside the tool; the parent resumes with its answer
+            await s.frames.update(f.id, {
+              status: 'running',
+              pending: { kind: 'pop', child: intent.child },
+              restateDue: intent.child,
+            });
+            return;
+          }
+          return pushChild(s, cur, intent);
+        case 'answer': {
+          const answer: Answer = {
+            facts: intent.facts,
+            pointers: [...intent.pointers],
+            ...(intent.reframe ? { reframe: intent.reframe } : {}),
+            ...(intent.way ? { way: intent.way } : {}),
+          };
+          if ((intent.way ?? cur.descent?.way) === 'make') {
+            const sha = await commitAnswer(s, cur, answer);
+            if (sha) answer.pointers.push(`commit ${sha}`);
+          }
+          await s.events.append({
+            type: 'answer',
+            frame: f.id,
+            ...(cur.parent ? { parent: cur.parent } : {}),
+            way: answer.way ?? cur.descent?.way ?? 'answer',
+            facts: answer.facts.length,
+            pointers: answer.pointers.length,
+            outcome: 'done',
+          });
+          return pop(s, cur, 'done', renderAnswer(answer), { answer });
+        }
         case 'report':
           break;
       }
@@ -602,25 +667,48 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
    * child is created and attached. A `waiting` frame at the bottom of the stack is a push in flight;
    * `resumePush` completes it from the stored intent, reusing an already created child.
    */
-  async function pushChild(s: Session, f: FrameRecord, intent: Extract<FrameIntent, { kind: 'push' }>): Promise<void> {
+  type PushIntent = Extract<FrameIntent, { kind: 'push' | 'descend' }>;
+
+  async function pushChild(s: Session, f: FrameRecord, intent: PushIntent): Promise<void> {
     if ((await s.frames.list()).length >= config.limits.maxFrames) throw new RunFailure('frame limit');
-    await s.frames.update(f.id, { next: intent.then, status: 'waiting' });
+    await s.frames.update(f.id, { ...(intent.kind === 'push' ? { next: intent.then } : {}), status: 'waiting' });
     return attachChild(s, f, intent);
   }
 
   async function resumePush(s: Session, f: FrameRecord): Promise<void> {
     const intent = await s.frames.intent(f.id);
-    if (intent?.kind === 'push') return attachChild(s, f, intent);
+    if (intent?.kind === 'push' || (intent?.kind === 'descend' && !intent.child)) return attachChild(s, f, intent);
     await s.frames.update(f.id, { status: 'running', pending: { kind: 'resumed' } });
   }
 
-  async function attachChild(s: Session, f: FrameRecord, intent: Extract<FrameIntent, { kind: 'push' }>): Promise<void> {
+  async function attachChild(s: Session, f: FrameRecord, intent: PushIntent): Promise<void> {
     const run = await s.run.load();
     const refs = intent.refs.map((r) => resolveRef(s.runDir, run.workdir, r) ?? r);
     let child = (await s.frames.list()).find(
       (c) => c.parent === f.id && c.kind === 'step' && c.status === 'pending' && !c.endedAt && !c.anchor && !run.stack.includes(c.id),
     );
-    if (!child) {
+    if (!child && intent.kind === 'descend') {
+      const descent = { question: intent.question, use: intent.use, way: intent.way };
+      const tier = intent.tier ?? config.models.frame;
+      child = await s.frames.create(
+        { ...blankFrame('step', f.depth + 1, tier), parent: f.id, descent },
+        (id) =>
+          renderDescentHead({
+            frameId: id,
+            depth: f.depth + 1,
+            parent: f.id,
+            line: intent.line,
+            question: intent.question,
+            use: intent.use,
+            way: intent.way,
+            ...(intent.scope ? { scope: intent.scope } : {}),
+            refs,
+            scratch: join(s.runDir, 'scratch', id),
+          }),
+      );
+      await createLineLog(s.runDir, stamp).descent(f.id, child.id, descent, tier);
+      await s.events.append({ type: 'descent', frame: f.id, child: child.id, way: intent.way, tier });
+    } else if (!child && intent.kind === 'push') {
       let task: { id: string; title: string; path: string; summary: string; acceptance: string } | undefined;
       if (intent.task) {
         const t = await s.tasks.get(intent.task);
@@ -657,11 +745,13 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
           }),
       );
     }
-    if (intent.task) {
-      const t = await s.tasks.update(intent.task, { status: 'in-progress', frame: child.id }, f.id);
+    if (!child) throw new Error('attachChild: no child');
+    const taskId = intent.kind === 'push' ? intent.task : undefined;
+    if (taskId) {
+      const t = await s.tasks.update(taskId, { status: 'in-progress', frame: child.id }, f.id);
       await s.events.append({ type: 'task', frame: f.id, id: t.id, status: t.status, by: f.id });
     }
-    if (intent.task && !child.baseline) {
+    if (taskId && !child.baseline) {
       const baseline = await snapshot(s);
       if (baseline) child = await s.frames.update(child.id, { baseline });
     }
@@ -674,7 +764,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       type: 'push',
       frame: f.id,
       child: child.id,
-      task: intent.task,
+      task: taskId,
       refs,
       ...(live !== undefined
         ? { contextTokens: live, sinceAnchor: Math.max(0, live - (f.anchor?.contextTokens ?? 0)) }
@@ -724,6 +814,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       outcome === 'done' || outcome === 'partial' || outcome === 'blocked' ? 'done' : outcome;
     const upd = await s.frames.update(f.id, { ...extra, status, outcome, endedAt: stamp() });
     await s.frames.setSummary(f.id, summary);
+    if (upd.descent || upd.answer) await createLineLog(s.runDir, stamp).returned(upd, outcome, summary);
     await s.events.append({
       type: 'pop',
       frame: f.id,
@@ -747,6 +838,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
         status: 'running',
         pending: { kind: 'pop', child: f.id },
         ...(tasked && !f.verdict ? { awaitingVerdict: f.id } : {}),
+        ...(f.descent ? { restateDue: f.id } : {}),
       });
     }
     await s.run.update({ stack });
@@ -913,6 +1005,27 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     }
   }
 
+  /** A make answer: commit the work tree as the frame's increment. Returns the sha, or undefined. */
+  async function commitAnswer(s: Session, f: FrameRecord, answer: Answer): Promise<string | undefined> {
+    try {
+      const sha = await git.commitAll(
+        {
+          subject: `${f.id}: ${firstLine(f.descent?.question ?? 'answer')}`,
+          body: answer.facts.map((x) => `- ${x}`).join('\n'),
+        },
+        harnessPaths(s),
+      );
+      if (sha) {
+        await s.events.append({ type: 'commit', frame: f.id, sha });
+        return sha;
+      }
+      await s.events.append({ type: 'commit_skipped', frame: f.id });
+    } catch (e) {
+      await s.events.append({ type: 'commit_failed', frame: f.id, error: (e as Error).message });
+    }
+    return undefined;
+  }
+
   async function commitBody(s: Session, t: Task): Promise<string> {
     if (t.frame) {
       const f = await s.frames.get(t.frame).catch(() => undefined);
@@ -946,6 +1059,10 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
 
   async function advance(s: Session, run: RunRecord): Promise<void> {
     if (run.phase === 'background') {
+      if (questionsRun && !run.backgroundFrame) {
+        await s.run.update({ phase: 'main' });
+        return;
+      }
       if (!run.backgroundFrame) {
         if (await charterFromPlan(s, run)) return;
         return startBackground(s, run);
@@ -1108,7 +1225,9 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
           await copyFile(source, join(runDir, 'input.md'));
           await s.run.writeText(
             'goal.md',
-            `Drive the plan in ${runDir}/input.md (copied from ${source}) to done.` + (heading ? `\n\n${heading}\n` : '\n'),
+            (questionsRun
+              ? `The goal is in ${runDir}/input.md (copied from ${source}).`
+              : `Drive the plan in ${runDir}/input.md (copied from ${source}) to done.`) + (heading ? `\n\n${heading}\n` : '\n'),
           );
         }
         if (lock.staleReplaced) await s.events.append({ type: 'stale_lock', pid: lock.staleReplaced.pid });

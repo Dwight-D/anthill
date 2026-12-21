@@ -14,7 +14,7 @@ import {
 import type { EventLog } from '../store/event-log.ts';
 import type { FrameRecord } from '../store/frame-store.ts';
 import { BudgetGuard, type BudgetLimits } from './budget.ts';
-import { delegationSteer, pushSteer, wrapUp } from './prompts.ts';
+import { delegationSteer, pushSteer, wrapUp, wrapUpQuestions } from './prompts.ts';
 import { outputGuard } from './spill.ts';
 
 export interface RunResult {
@@ -41,7 +41,8 @@ export interface FrameRunner {
    * appends the wrap-up footer to harness-tool results; hard interrupts the run.
    * Throws ContinuationRejected and ProviderIntegrityError from the provider unchanged.
    */
-  run(frame: FrameRecord, req: Omit<FrameRequest, 'outputGuard'>, limits: BudgetLimits): Promise<RunResult>;
+  /** `opts.questions`: a frame on a line of questions: no push or delegation steer, its own wrap-up text. */
+  run(frame: FrameRecord, req: Omit<FrameRequest, 'outputGuard'>, limits: BudgetLimits, opts?: { questions?: boolean }): Promise<RunResult>;
   /** Interrupt the run in progress (no-op when idle). */
   interrupt(): Promise<void>;
 }
@@ -78,16 +79,18 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
       await active?.interrupt();
     },
 
-    async run(frame, req, limits) {
+    async run(frame, req, limits, opts) {
+      const questions = opts?.questions === true;
+      const wrapText = (ctxTokens: number, cap: number) => (questions ? wrapUpQuestions(ctxTokens, cap) : wrapUp(ctxTokens, cap));
       const guard = new BudgetGuard(limits);
       const log = (e: Parameters<EventLog['append']>[0]) => deps.events.append({ frame: frame.id, ...e });
       let footer = false; // soft threshold without steer: harness-tool results end with the wrap-up text
       let pushFooter = false; // push threshold without steer: harness-tool results end with the push text
       let pushSeen = false; // the push threshold fires once per run (one cycle)
       const pushAt = Math.floor(limits.cap * deps.descent.pushAtFraction);
-      const pushEligible = deps.descent.mode === 'lazy' && deps.descent.steer && pushAt < limits.soft;
+      const pushEligible = !questions && deps.descent.mode === 'lazy' && deps.descent.steer && pushAt < limits.soft;
       const deleg = deps.delegation;
-      const delegEligible = !!deleg && deleg.steer && frame.tier === 'large';
+      const delegEligible = !questions && !!deleg && deleg.steer && frame.tier === 'large';
       const dKinds = ['implement', 'ingest'] as const;
       type DKind = (typeof dKinds)[number];
       const dThreshold: Record<DKind, number | null> = {
@@ -116,7 +119,7 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
         ...t,
         handler: async (args, ctx) => {
           const r = await t.handler(args, ctx);
-          if (footer) return { ...r, content: `${r.content}\n\n${wrapUp(lastContext, limits.cap)}` };
+          if (footer) return { ...r, content: `${r.content}\n\n${wrapText(lastContext, limits.cap)}` };
           const parts: string[] = [];
           if (pushFooter) parts.push(pushSteer(lastContext, limits.cap, pushAt));
           for (const k of dKinds) if (dFooter[k]) parts.push(dFooter[k]);
@@ -213,7 +216,7 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
               }
               if (action === 'soft' && !hardSeen) {
                 await log({ type: 'budget_soft', contextTokens: ev.contextTokens, threshold: limits.soft });
-                if (deps.provider.capabilities.steer && run.steer) run.steer(wrapUp(ev.contextTokens, limits.cap));
+                if (deps.provider.capabilities.steer && run.steer) run.steer(wrapText(ev.contextTokens, limits.cap));
                 else footer = true;
               } else if (action === 'hard') {
                 hardSeen = true;
