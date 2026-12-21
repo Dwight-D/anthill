@@ -55,7 +55,7 @@ export function buildQueryOptions(a: BuildOptionsArgs): Options {
     allowedTools: [...claudeBuiltins, mcpToolName(server, '*')],
     strictMcpConfig: true,
     skills: [],
-    toolAliases: { TodoWrite: mcpToolName(server, 'task_create'), Agent: mcpToolName(server, 'delegate') },
+    toolAliases: { TodoWrite: mcpToolName(server, 'task_create'), Agent: mcpToolName(server, 'handoff') },
     env: scrubbedEnv(a.env),
     hooks: a.hooks,
     includePartialMessages: true,

@@ -28,7 +28,7 @@ import {
 import { createNoteStore } from '../store/note-store.ts';
 import { createRunStore, type RunRecord, type RunStore } from '../store/run-store.ts';
 import { createTaskStore, type Task, type TaskStore } from '../store/task-store.ts';
-import { firstLine, resolveRef, type ToolDeps } from '../tools/deps.ts';
+import { firstLine, resolveRef, type FreshRunner, type ToolDeps } from '../tools/deps.ts';
 import { applyVerdict } from '../tools/frame-tools.ts';
 import { frameToolset } from '../tools/toolsets.ts';
 import { collectEvidence, decideAutoAccept, renderEvidence, type Evidence } from './evidence.ts';
@@ -71,8 +71,8 @@ export interface StackEngineDeps {
   runDir?: string;
   /** Wait before the single retry of an errored cycle (§5.4 B). Default 10 000 ms. */
   retryDelayMs?: number;
-  /** Builds the `delegate` tool appended to the frame toolset (§5.7). */
-  delegateTool?: (deps: ToolDeps) => ToolDef;
+  /** Builds the runner of fresh handoff children (§5.7). */
+  freshRunner?: (deps: ToolDeps) => FreshRunner;
   /** Renders `report.md` at run end (§7.8). */
   renderReport?: (runDir: string) => Promise<string>;
   /** Called after `run_end` is logged: writes `metrics.json` and the `runs.jsonl` summary line. */
@@ -151,7 +151,13 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       read: (f) => base.read(f),
     };
     const toolDeps: ToolDeps = { config, run, frames, tasks, notes, escalations, events };
-    const tools = frameToolset(toolDeps, deps.delegateTool?.(toolDeps));
+    toolDeps.stamp = stamp;
+    if (deps.freshRunner) toolDeps.runFresh = deps.freshRunner(toolDeps);
+    toolDeps.steps = {
+      baseline: () => snapshot(session),
+      evidence: (c, p) => gatherEvidence(session, c, p),
+    };
+    const tools = frameToolset(toolDeps);
     const runner = createFrameRunner({ provider: deps.provider, events, runDir, budget: config.budget });
     activeRunner = runner;
     const session: Session = {
@@ -598,13 +604,9 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       const t = await s.tasks.update(intent.task, { status: 'in-progress', frame: child.id }, f.id);
       await s.events.append({ type: 'task', frame: f.id, id: t.id, status: t.status, by: f.id });
     }
-    if (!child.baseline && git.snapshot) {
-      try {
-        const tree = await git.snapshot(harnessPaths(s));
-        child = await s.frames.update(child.id, { baseline: { tree, at: stamp() } });
-      } catch (e) {
-        await s.events.append({ type: 'error', frame: child.id, message: (e as Error).message, where: 'evidence' });
-      }
+    if (intent.task && !child.baseline) {
+      const baseline = await snapshot(s);
+      if (baseline) child = await s.frames.update(child.id, { baseline });
     }
     await s.run.update({ stack: [...run.stack, child.id] });
     await frameStart(s, child);
@@ -616,6 +618,18 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       refs,
       ...(child.baseline ? { baseline: child.baseline.tree } : {}),
     });
+  }
+
+  /** Work-tree snapshot for a tasked child's evidence diff; undefined when unavailable or failed. */
+  async function snapshot(s: Session): Promise<{ tree: string; at: string } | undefined> {
+    if (!git.snapshot) return undefined;
+    try {
+      const tree = await git.snapshot(harnessPaths(s));
+      return { tree, at: stamp() };
+    } catch (e) {
+      await s.events.append({ type: 'error', message: (e as Error).message, where: 'evidence' });
+      return undefined;
+    }
   }
 
   async function completeTask(s: Session, f: FrameRecord, intent: Extract<FrameIntent, { kind: 'complete' }>) {
@@ -664,11 +678,12 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     const stack = run.stack.filter((id) => id !== f.id);
     const parent = f.parent;
     if (parent && stack.includes(parent)) {
-      if (f.kind === 'step') f = await gatherEvidence(s, f, parent);
+      const tasked = f.kind === 'step' && f.task !== undefined;
+      if (tasked) f = await gatherEvidence(s, f, parent);
       await s.frames.update(parent, {
         status: 'running',
         pending: { kind: 'pop', child: f.id },
-        ...(f.kind === 'step' && !f.verdict ? { awaitingVerdict: f.id } : {}),
+        ...(tasked && !f.verdict ? { awaitingVerdict: f.id } : {}),
       });
     }
     await s.run.update({ stack });

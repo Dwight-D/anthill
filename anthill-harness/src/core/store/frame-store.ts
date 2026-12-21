@@ -34,11 +34,11 @@ export interface FrameRecord {
   requests: number;
   outcome?: Outcome;
   files?: string[];
-  /** Step frames: the contract their parent set at push. */
+  /** Step and fresh-child frames: the contract the caller set at handoff. */
   contract?: StepContract;
   /** Current breadcrumb, rendered in the next cycle message's "Next" section. */
   next?: string;
-  /** Set on a parent at a step child's pop; cleared by judge_step. While set, push_step
+  /** Set on a parent at a step child's pop; cleared by judge_step. While set, handoff
    *  and complete_step return an error (verdict gate, §5.4 B). */
   awaitingVerdict?: string; // child frame id
   /** Set on a step frame by its parent's judge_step. */
@@ -71,7 +71,7 @@ export interface Criterion {
 }
 export interface StepContract {
   criteria: string; // how the pusher will judge the step's outcome
-  then: string; // what the pusher does after the step returns
+  then?: string; // what the caller does after the step returns (inherit handoffs only)
   items?: Criterion[]; // the criteria as a list, when the pusher gave one
 }
 export interface EvidenceRef {
@@ -105,7 +105,7 @@ export type FrameIntent =
     }
   | { kind: 'fail'; reason: string }
   | { kind: 'escalate'; escalation: string }
-  /** Delegate frames: the result recorded by the `report` tool. */
+  /** Fresh handoff children: the result recorded by the `report` tool. */
   | { kind: 'report'; outcome: 'done' | 'partial' | 'blocked' | 'failed'; summary: string; files: string[] };
 
 export interface FrameStore {

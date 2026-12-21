@@ -31,6 +31,7 @@ export async function runToolDef(
     const msg = parsed.error.issues.map((i) => `${i.path.join('.') || '(args)'}: ${i.message}`).join('; ');
     return text(`invalid arguments for ${def.name}: ${msg}`, true);
   }
+  if (def.endsFrame && state.endFrame) return text('frame already ending', true);
   let r;
   try {
     r = await def.handler(parsed.data, ctx);
