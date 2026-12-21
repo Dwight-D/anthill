@@ -1266,7 +1266,7 @@ test('evidence (real repo): the pop message holds the diff stat and check result
     const ck = (await s.events.read({ types: ['check'] }))[0]!;
     assert.equal(ck.n, 1);
     assert.equal(ck.exit, 0);
-    assert.equal(typeof (await s.events.read({ types: ['push'] }))[1]!.baseline, 'string');
+    assert.equal(typeof (await s.events.read({ types: ['push'] }))[0]!.baseline, 'string');
     const child = await s.frames.get('F-0003');
     assert.equal(child.evidence?.path, 'evidence/F-0003/evidence.md');
     assert.ok(child.baseline?.tree);
