@@ -133,6 +133,12 @@ targets and never walk into it).
 - **Verdict** — the parent's judgement of a popped step against the criteria
   it set (`judge_step`: `accept`, `rework`, `reject`). A linked task becomes
   `done`, and is committed, only on `accept`.
+- **Watchdog** — the in-process monitor of a run (§8.1). It checks six rules against the
+  `watchdog` config key on every usage, tool result and cycle event and on a timer, records each
+  alert as a `watchdog` event, rewrites `<run>/watch.json`, and with `hardStop` interrupts the run
+  on a budget breach.
+- **Churn** — the tokens of a request that cost fresh work: input + cache write + output. Cache
+  reads are excluded. Token rate and token budget count churn.
 - **Tier** — a provider-neutral model size: `small`, `medium`, `large`. The
   Claude provider maps them to `haiku`, `sonnet`, `opus` (R§8 table).
 
@@ -200,6 +206,8 @@ anthill-harness/
         stack-engine.ts         the run state machine (§5)
         status.ts               buildStatus(runDir): StatusReport; formatStatus(); renderReport()
         metrics.ts              buildMetrics(runDir): MetricsReport; formatMetrics(); priceFor(); usdOf()
+        watchdog.ts             createWatchdog(): rules, latch, raise(), watch.json, replay, tick (§8.1)
+        watch-follow.ts         followRun(), watchLine(): the read-only follower behind `watch` (§11)
       tools/
         frame-tools.ts          push_step, complete_step, fail_step, escalate
         task-tools.ts           task_create, task_update, task_list, task_show
@@ -658,6 +666,21 @@ export interface StackEngine {
 }
 /** createStackEngine({config, workdir, provider, clock?, git?, runsDir?, runDir?, retryDelayMs?,
  *  delegateTool?, renderReport?, onEvent?}); one engine drives one run. */
+
+// core/engine/watchdog.ts (provider-neutral; §8.1)
+export type WatchRule = 'context' | 'token_rate' | 'stall' | 'retries' | 'budget_usd' | 'budget_tokens';
+export interface WatchAlert { rule: WatchRule; scope: 'frame' | 'run'; frame?: string;
+  value: number; threshold: number; since: string }
+export interface Watchdog {
+  replay(events: readonly HarnessEvent[]): void;   // rebuild state and latches from a log; emits nothing
+  resumed(): void;                                 // restart the stall clock, clear the recorded stop
+  observe(e: HarnessEvent): Promise<void>;         // update state; evaluate the rules on check-types
+  check(now?: string): Promise<void>;              // evaluate all rules, emit alerts/clears, rewrite watch.json
+  start(): void; stop(): void;                     // the tick timer (unref'd, idempotent)
+  finish(status: RunStatus): Promise<void>;        // final check; watch.json carries the final status
+  snapshot(): WatchFile;
+}
+/** createWatchdog({config, runDir, runId, clock, emit, onBudgetBreach?}) */
 ```
 
 ---
@@ -980,6 +1003,7 @@ containing `*` so the directory never shows up in the workdir's git status.
 ```
 <run-id>/
   run.json  run.lock  goal.md  input.md?  background.md?  charter.md?  plan.md?  report.md?  metrics.json?
+  watch.json                live watchdog snapshot, rewritten on every check (§8.1)
   events.jsonl
   frames/F-0001/{frame.json, head.md, approach.md, summary.md}
   tasks/T-0001-<slug>.md
@@ -1056,7 +1080,7 @@ One JSON object per line, `{ts, type, frame?, ...}`. Types and fields:
 | type | fields |
 |---|---|
 | `run_start` | `input`, `workdir`, `provider` |
-| `frame_start` | `kind`, `parent`, `depth`, `tier`, `task` |
+| `frame_start` | `kind`, `parent`, `depth`, `tier`, `cap` (the frame's context cap), `task` |
 | `head_turn` | `anchorVersion`, `contextTokens` |
 | `cycle_start` | `cycle`, `pending` |
 | `usage` | `requestId`, `input`, `cacheRead`, `cacheWrite`, `output`, `contextTokens` (the request's final counts, one event per request) |
@@ -1073,6 +1097,9 @@ One JSON object per line, `{ts, type, frame?, ...}`. Types and fields:
 | `charter` | `criteria` (count), `chars` |
 | `pop` | `outcome`, `maxContextTokens`, `requests`, `cycles` |
 | `delegate` | `child`, `tier`, `outcome` |
+| `watchdog` | `rule`, `scope` (`frame` or `run`), `value`, `threshold` (one per rule and frame until the value drops below the threshold; `frame` is the active frame for a run-scoped rule) |
+| `watchdog_clear` | `rule`, `scope`, `value`, `threshold`, `reason` (`below` or `ended`) |
+| `watchdog_stop` | `rule`, `value`, `threshold` (a budget breach with `hardStop` interrupted the run) |
 | `continuation_fallback` | `anchorVersion`, `error` |
 | `task` | `id`, `status`, `by`, `evidence?` (first line of the evidence given in the same `task_update` call; used for the commit body, §5.9) |
 | `commit` | `task`, `sha` |
@@ -1089,7 +1116,9 @@ definition (`charter.md`) and the root's assessment against it, task table,
 frame table (id, kind, tier, task, outcome, verdict, max context,
 requests), usage and cost by tier (requests, input/cache/output tokens, USD, a
 total row, and the price line `Prices ($/MTok input/output/cache read/cache write)`), cap and
-violations.
+violations. A `## Watchdog` section lists every `watchdog` alert (`- <ts> <rule> <frame|-> value <v>
+threshold <t>`), a line `Stopped by the watchdog at <ts>: <rule> value <v> >= threshold <t> (frame <f>);
+the run is interrupted and resumable.` per `watchdog_stop`, or `No alerts.`
 
 At run end the engine also writes `metrics.json` (the `MetricsReport` of §7.10: totals by tier
 and by frame, tokens by kind, USD, wall time, peak context, tool calls, delegates, cap
@@ -1288,6 +1317,47 @@ conversation the harness forks from is never rewritten.
 Acceptance metric: `maxContextTokens` per frame is logged on every `pop` and
 `run_end`; `capViolations` (sum of `overCap`) must be 0.
 
+### 8.1 Watchdog (`core/engine/watchdog.ts`)
+
+The watchdog runs inside the engine process and is provider-neutral. Every event the engine,
+the frame runner, the harness tools and the delegate runner append passes through the engine's
+event-log wrapper, which hands it to `watchdog.observe`. The watchdog's own events go straight to
+the log and never re-enter `observe`. Its state derives from events only (frame caps from
+`frame_start.cap`, usage, cycles, step results), so `replay` rebuilds it on resume.
+
+| rule | scope | value | threshold (`watchdog.*`) |
+|---|---|---|---|
+| `context` | frame | last `contextTokens` of the frame | `floor(contextFraction × cap)` |
+| `token_rate` | run | churn of usage events in the last `windowSeconds` | `windowTokens` |
+| `stall` | run | seconds since the last step result (`push`, `pop`, `judge`; `run_start` or a resume starts the clock) | `stallSeconds` |
+| `retries` | frame | `cycle_start` with `pending: nudge` plus `budget_hard` events of the frame | `frameRetries` |
+| `budget_usd` | run | USD so far (`usdOf` × `priceFor`, as `metrics`) | `budgetUsd` |
+| `budget_tokens` | run | run churn | `budgetTokens` |
+
+A `null` threshold disables a rule. A rule fires when value >= threshold.
+
+- **Latch.** A fired rule appends one `watchdog` event per rule and frame (run-scoped: per run) and
+  stays latched until its value drops below the threshold, which appends `watchdog_clear`
+  (`reason: below`). When a frame ends (`pop`, `delegate`), its alerts clear with `reason: ended`.
+- **Checks.** The rules are evaluated after `run_start`, `frame_start`, `cycle_start`,
+  `cycle_end`, `usage`, `tool_result`, `push`, `pop`, `judge`, `delegate`, `budget_hard` and
+  `run_end`, and on a timer every `tickSeconds`, so a silent hang still trips `stall`. Watchdog
+  failures never reach the run: the first is logged as `error` with `where: watchdog`, later ones
+  are swallowed.
+- **`raise`.** One function emits every alert; a supervisor channel attaches there.
+- **`watch.json`.** Rewritten atomically on every check: `schema`, `runId`, `status` (`running`,
+  then the final run status), `updatedAt`, `activeFrame`, `liveContext {frame, tokens, cap,
+  fraction}`, `tokens {input, cacheRead, cacheWrite, output, churn}`, `usd`, `window {seconds,
+  tokens}`, `lastStepResult`, `sinceStepResultSeconds`, `alerts` (the latched alerts), `stop`,
+  `thresholds`.
+- **Hard stop.** With `watchdog.hardStop` true, a newly raised `budget_usd` or `budget_tokens`
+  alert interrupts the run like a user interruption: the active runner is interrupted (a delegate
+  in flight through its abort signal), the active frame becomes `pending: resumed`, the run
+  `interrupted` (exit 4), then a `watchdog_stop` event is appended and `report.md` written.
+- **Resume.** `resume` replays the log: totals and latches are restored and no event is emitted.
+  A budget alert that stopped the run stays latched, so the resumed run continues past that
+  budget without a second stop. The stall clock restarts at the resume.
+
 ---
 
 ## 9. Claude provider (`src/providers/claude/`)
@@ -1420,6 +1490,7 @@ anchors of a resumable run live in them).
 | Tool handler throws | the tool returns `isError` with the message; event `error`; the frame continues | — |
 | Escalation | run `escalated`; prints the escalation file path and the `resume --answer` command | 3 |
 | SIGINT / SIGTERM | first signal: interrupt the active run, mark the active frame `pending` with `pending: resumed`, run `interrupted`, release lock; second signal: exit immediately | 4 |
+| Watchdog budget breach with `hardStop` | run `interrupted` and resumable; event `watchdog_stop`; reported in `report.md` | 4 |
 | Run finished `failed` | `report.md` written | 1 |
 | Run finished `done` | `report.md` written | 0 |
 | Limits: `maxFrames` reached | run `failed`, reason "frame limit" | 1 |
@@ -1451,6 +1522,7 @@ anthill-harness run <goal-text | plan-file> [--workdir <dir>] [--config <file>]
 anthill-harness status [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>] [--json] [--events <n>]
 anthill-harness metrics [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>] [--json]
 anthill-harness resume [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>] [--answer <text>]
+anthill-harness watch [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>]
 ```
 
 - `run`: the argument is a plan/goal file when it names an existing file,
@@ -1492,6 +1564,22 @@ anthill-harness resume [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir
   ```
   `--json` prints the `MetricsReport` object (the same data, also written as `metrics.json`).
 - `resume`: §10.
+- `watch`: read-only follower of `events.jsonl`, suited to a Claude Code Monitor. Prints
+  `watch <id> <runDir>`, then one line per event as it is appended, then `run <id> <status>`, and
+  exits with the run's exit code (0 done, 1 failed, 3 escalated, 4 interrupted). When the run's
+  process is gone while the status is still `running`, it prints
+  `run <id> stopped: no live process (status running)` and exits 4. Exit 2 for an unknown run.
+  `run` and `resume` print the alert and stop lines too. Line formats:
+  ```
+  <frame> push <child>[ task=<T>]
+  <frame> pop <outcome> max=<n>
+  <frame> judge <child> <verdict>[ task=<T>]
+  <frame|-> watchdog <rule> value=<v> threshold=<t>
+  <frame|-> watchdog clear <rule> value=<v> (<below|ended>)
+  <frame|-> watchdog STOP <rule> value=<v> threshold=<t>: run interrupted, resumable
+  run end <status>
+  ```
+  Values: `budget_usd` as `$1.50`, `stall` as `610s`, others with thousands grouped by spaces.
 
 ---
 
@@ -1526,9 +1614,20 @@ snapshot.
     "maxDepth": 4, "maxFrames": 400, "maxTurnsPerCycle": 150,
     "maxTurnsPerDelegate": 80, "maxNudges": 2, "maxConsecutiveOverflows": 2
   },
+  "watchdog": {
+    "contextFraction": 0.8, "windowSeconds": 300, "windowTokens": 400000, "stallSeconds": 600,
+    "frameRetries": 3, "budgetUsd": null, "budgetTokens": null, "hardStop": false, "tickSeconds": 15
+  },
   "claude": { "cliPath": null }
 }
 ```
+
+`watchdog` (§8.1): `contextFraction` is the share of a frame's cap that trips the `context` rule;
+`windowSeconds` and `windowTokens` the rolling window and churn threshold of `token_rate`;
+`stallSeconds` the time without a step result; `frameRetries` the nudges plus overflows in one
+frame; `budgetUsd` and `budgetTokens` the run budget (churn tokens); `hardStop` makes a budget
+breach interrupt the run; `tickSeconds` the timer period. Every threshold except `windowSeconds`
+accepts `null` (rule off).
 
 `logDir` (string or null): when set, run directories (and `runs.jsonl`) live under it instead of
 `runsDir`; a relative value resolves against the workdir. `prices` maps a model key to USD per
