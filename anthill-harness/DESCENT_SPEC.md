@@ -110,7 +110,7 @@ older facts itself when it is over).
 
 ## 8. Validation (controller, live)
 
-One probe on the Spark GUI goal (Spark at 2e8388e, single-branch clone), stopped after about ten
-minutes or the third return to the root, compared with the planning probe
-(`analysis/2026-12-21-planning-probe.md`): what the root holds (want, facts, open questions), how
-far ahead it committed, what each descent asked, what it kept after each return.
+The exploratory problems of `scenarios/exploratory.md`: perf1 first, as the sanity check, then
+onboard1. Read each run's `line.md` and metrics against the planning probe
+(`analysis/2026-12-21-planning-probe.md`): what the root holds, how far ahead it committed, what
+each descent asked, what was kept after each return, whether an answer changed the next step.
