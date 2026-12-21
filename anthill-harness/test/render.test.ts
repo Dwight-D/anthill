@@ -611,3 +611,16 @@ test('prompts: constants and wrapUp', () => {
   assert.ok(DELEGATE_SYSTEM.includes('report'));
   assert.notEqual(FRAME_SYSTEM, DELEGATE_SYSTEM);
 });
+
+test('prompts: FRAME_SYSTEM states the escape hatch, DELEGATE_SYSTEM the blocked rule (ANT-85)', () => {
+  assert.ok(FRAME_SYSTEM.includes('escalate'));
+  assert.ok(FRAME_SYSTEM.includes('harness lacks a capability'));
+  assert.ok(FRAME_SYSTEM.includes('harness bug'));
+  assert.ok(FRAME_SYSTEM.includes('environment'));
+  assert.ok(FRAME_SYSTEM.includes('tooling'));
+  assert.ok(FRAME_SYSTEM.includes('not a blocker'));
+  assert.ok(FRAME_SYSTEM.includes('do not work around it'));
+  assert.ok(DELEGATE_SYSTEM.includes('blocked'));
+  assert.ok(DELEGATE_SYSTEM.includes('do not work around it'));
+  assert.ok(DELEGATE_SYSTEM.includes('harness bug'));
+});

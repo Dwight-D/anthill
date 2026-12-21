@@ -305,3 +305,46 @@ test('loadConfig merges a partial watchdog from a config file', () => {
     assert.equal(c.watchdog.contextFraction, 0.8);
   });
 });
+
+// ---------------------------------------------------------------- notify (ANT-85)
+
+test('notify defaults: both channels off, 10 s command timeout', () => {
+  withDir((dir) => {
+    const c = loadConfig({ workdir: dir });
+    assert.deepEqual(c.notify, { outbox: null, command: null, timeoutSeconds: 10 });
+  });
+});
+
+test('notify accepts an outbox path, an argv command and a fractional timeout', () => {
+  const n = { outbox: 'out.jsonl', command: ['sh', '-c', 'cat'], timeoutSeconds: 0.3 };
+  assert.equal(HarnessConfigSchema.safeParse({ ...DEFAULT_CONFIG, notify: n }).success, true);
+});
+
+test('notify rejects an unknown key, an empty command array, an empty outbox and a non-positive timeout', () => {
+  const n = DEFAULT_CONFIG.notify;
+  assert.equal(HarnessConfigSchema.safeParse({ ...DEFAULT_CONFIG, notify: { ...n, bogus: 1 } }).success, false);
+  assert.equal(HarnessConfigSchema.safeParse({ ...DEFAULT_CONFIG, notify: { ...n, command: [] } }).success, false);
+  assert.equal(HarnessConfigSchema.safeParse({ ...DEFAULT_CONFIG, notify: { ...n, outbox: '' } }).success, false);
+  assert.equal(HarnessConfigSchema.safeParse({ ...DEFAULT_CONFIG, notify: { ...n, command: 'echo hi' } }).success, false);
+  for (const bad of [0, -1]) {
+    assert.equal(HarnessConfigSchema.safeParse({ ...DEFAULT_CONFIG, notify: { ...n, timeoutSeconds: bad } }).success, false, `timeoutSeconds ${bad}`);
+    assert.throws(() => withDefaults({ ...DEFAULT_CONFIG, notify: { ...n, timeoutSeconds: bad } }), ConfigError);
+  }
+});
+
+test('withDefaults fills notify for a snapshot that lacks it', () => {
+  const { notify: _n, ...old } = DEFAULT_CONFIG;
+  const c = withDefaults(old);
+  assert.deepEqual(c.notify, DEFAULT_CONFIG.notify);
+});
+
+test('loadConfig merges a partial notify from a config file', () => {
+  withDir((dir) => {
+    const file = join(dir, 'c.json');
+    writeFileSync(file, JSON.stringify({ notify: { outbox: 'o.jsonl' } }));
+    const c = loadConfig({ workdir: dir, configFile: file });
+    assert.equal(c.notify.outbox, 'o.jsonl');
+    assert.equal(c.notify.command, null);
+    assert.equal(c.notify.timeoutSeconds, 10);
+  });
+});
