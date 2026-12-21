@@ -1,6 +1,7 @@
 # Descent as a line of questions
 
-Status: **agreed with the user 2026-12-21, built in ANT-107** (mapping: `HARNESS_SPEC.md` §6.1b). Replaces `LEAD_SPEC.md` §13 and gives a
+Status: **agreed with the user 2026-12-21; first version built in ANT-107; §3-4 revised the same day
+(one descend move with two choices, split and join, every frame works this way), to be built** (mapping: `HARNESS_SPEC.md` §6.1b). Replaces `LEAD_SPEC.md` §13 and gives a
 first answer to §12.
 Sources: the user's direction (2026-12-21), the planning probe
 (`analysis/2026-12-21-planning-probe.md`), `DECISIONS.md` D4 and D11.
@@ -35,25 +36,39 @@ The stack renders as one line from the root down, each level its want and newest
 
 ## 3. The moves
 
-**Descend.** A frame picks one open question and opens a child for it. The child receives the
-breadcrumb line, the question, and what the answer will be used for (the decision or step it
-unlocks). It does not receive the parent's other open questions.
+There is one way down, **descend**, and one way back, **return**, followed by a **restate**.
 
-A question can be answered three ways; the frame names which it expects, the child may say another
-fits better:
+**Descend.** A frame picks one open question and opens a child for it. It says the question and
+what the answer will be used for (the decision or step it unlocks), and makes two choices:
 
-- **look**: read the material and report;
-- **try**: a throwaway experiment whose product is discarded, only what it showed is kept;
-- **make**: produce a real increment (a change, a document, a model) and report what now exists
-  and what making it revealed.
+- **What the child starts from.** *The line* (default): the breadcrumb line and the question,
+  nothing else of the parent. Right when the parent's understanding fits in its few facts, which
+  is the normal state of a frame that has been thinking. Or *my context*: the child is a fork of
+  the parent's context. Right when the parent has been reading or doing and its understanding
+  cannot be written into a brief without cost and loss.
+- **Whether the child may change things.** *Read-only* children look at the material and report;
+  they are cheap and safe. Others may build, run and change. A child says in its answer what it
+  left in the world: nothing, or an increment that stays. An experiment is a descent whose answer
+  says nothing was kept; building is a way of answering ("what is the smallest GUI that proves
+  this works?" is answered by building it). Neither is a separate kind of move.
 
-Making is a way of answering, not a separate mode: "what is the smallest GUI that proves this
-works?" is answered by building it.
+The child never receives the parent's other open questions.
+
+**Several at once (split and join).** A frame may open several children in one move. This is for
+the point where a frame knows enough that the remaining work is separable pieces needing the same
+understanding: typically several children from *my context*, each building one piece. The frame's
+facts hold the pieces as a short checklist ("building five parts of a benchmark suite; three are
+back; run it when all are in"); it restates once, when all have returned. What the pieces share
+(a generator, a skeleton) is built before the split. Children that may change things each work in
+their own copy of the material (for code, a git worktree) and the join brings the copies
+together; read-only children share the material. The split is local and short-lived: it exists
+only at the level where the understanding exists and is gone after the join.
 
 **Return.** A child returns an **answer**: a few facts, anything that changes the picture above
 ("there is no telemetry"), and pointers to what it left in the world (commits, files, a report).
-Its context, including everything it learned to get there, is discarded with the rewind. Detail
-stays reachable through the pointers, never in the parent's context.
+An answer is small (`lead.maxAnswerFacts`, start at 5, each a sentence or two); detail goes into a
+report file behind a pointer. The child's context, including everything it learned to get there,
+is discarded with the rewind.
 
 **Restate.** After a return the parent rewrites its own frame: facts updated with the answer, open
 questions revised, and it says what it now wants to do. The harness requires the restatement
@@ -64,9 +79,11 @@ finishes when no open question still matters to its want.
 
 ## 4. Doing versus descending (LEAD_SPEC §12)
 
-One rule in place of roles tied to tiers: a frame answers its question itself when it can do so
-within its own context, and descends with a narrower question when it cannot. Which model tier a
-child runs on stays a cost decision (D1), separate from this.
+Every frame works this way, whatever its model tier: a child opened to build something holds a
+want, facts and open questions like its parent, and can descend or split in turn. A frame answers
+its question itself when it can do so within its own context, descends with a narrower question
+when it does not know enough, and splits when it knows enough and the work is large and
+separable. Which tier a child runs on stays a cost decision (D1), separate from this.
 
 ## 5. What makes it not a waterfall
 
@@ -104,6 +121,12 @@ instead of stopping at the first acceptable answer.
 2. **No checks on returns for now** (§6).
 3. **Success definition is optional** and is a fact like any other (§2).
 4. **The concept map is parked** (§6).
+
+5. **One descend move** (revision): the ways look, try and make of the first version are dropped
+   in favour of the two choices of §3. Parallel forks are an option on descend, not a new move.
+6. **Context of a child**: the line by default; the parent's context when the understanding
+   cannot be cheaply written down. (The first idea, children always keeping the parent's context,
+   does not pay for the handover ceremony when the parent is a small thinking frame.)
 
 Tunable, not decided: the cap on facts per frame (`lead.maxFacts`, start at 7; the frame merges
 older facts itself when it is over).
