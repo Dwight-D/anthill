@@ -262,6 +262,15 @@ test('renderReport: outcome, goal definition, root assessment, task table, frame
   });
 });
 
+test('renderReport: cost by tier has a usd column, a total row and the prices line', async () => {
+  await withRun(taskRun(), async ({ runDir }) => {
+    const md = await renderReport(runDir);
+    assert.match(md, /^\|.*tier.*model.*requests.*input.*cache read.*cache write.*output.*usd.*\|$/m);
+    assert.match(md, /^\|\s*total\s*\|.*\|$/m);
+    assert.match(md, /Prices \(\$\/MTok input\/output\/cache read\/cache write\)/);
+  });
+});
+
 test('the engine writes report.md at run end using the report renderer', async () => {
   await withRun(taskRun(), async ({ runDir }) => {
     assert.ok(existsSync(join(runDir, 'report.md')));

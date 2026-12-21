@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { buildHarness } from '../src/app.ts';
 import { DEFAULT_CONFIG } from '../src/config.ts';
 import { EXIT, USAGE, main, parseArgs, progressLine } from '../src/cli.ts';
@@ -57,6 +57,14 @@ interface Cli {
   runDirs(): string[];
 }
 
+/** Run directories under a runs directory (files such as runs.jsonl are not runs). */
+function runNames(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name)
+    .sort();
+}
+
 async function withCli(scripts: Scripts, fn: (c: Cli) => Promise<void>): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'harness-cli-'));
   try {
@@ -67,7 +75,7 @@ async function withCli(scripts: Scripts, fn: (c: Cli) => Promise<void>): Promise
     const popts = {
       runDir: '',
       scripts: (req: { frameId: string }) => {
-        const names = existsSync(runsDir) ? readdirSync(runsDir).sort() : [];
+        const names = existsSync(runsDir) ? runNames(runsDir) : [];
         popts.runDir = names.length ? join(runsDir, names.at(-1)!) : '';
         const n = used[req.frameId] ?? 0;
         used[req.frameId] = n + 1;
@@ -97,7 +105,7 @@ async function withCli(scripts: Scripts, fn: (c: Cli) => Promise<void>): Promise
         }),
       stdout: () => out.join(''),
       stderr: () => err.join(''),
-      runDirs: () => (existsSync(runsDir) ? readdirSync(runsDir).sort().map((n) => join(runsDir, n)) : []),
+      runDirs: () => (existsSync(runsDir) ? runNames(runsDir).map((n) => join(runsDir, n)) : []),
     };
     await fn(c);
   } finally {
@@ -487,6 +495,128 @@ test('resume --config finds the run in the configured runs directory', async () 
     assert.equal(await c.go(['resume', '--config', cfg]), 2);
     assert.match(c.stderr(), /escalated/, 'with --config the run is found and needs --answer');
     assert.doesNotMatch(c.stderr(), /no runs in/);
+  });
+});
+
+// ---------------------------------------------------------------- --log-dir (ANT-86)
+
+test('parseArgs accepts --log-dir on run, status, resume and metrics', () => {
+  for (const cmd of ['run', 'status', 'resume', 'metrics']) {
+    const args = cmd === 'run' ? ['goal', '--log-dir', '/l'] : ['--log-dir=/l'];
+    assert.equal(parseArgs(cmd, args).flags.get('log-dir'), '/l', cmd);
+  }
+});
+
+test('usage text names metrics and --log-dir', () => {
+  assert.match(USAGE, /metrics/);
+  assert.match(USAGE, /--log-dir/);
+});
+
+test('run --log-dir <abs> places the run under it; the default runs directory holds no run', async () => {
+  await withCli(happy(), async (c) => {
+    const logDir = join(c.dir, 'logs');
+    assert.equal(await c.go(['run', 'Build the widget now', '--log-dir', logDir]), 0);
+    assert.equal(runNames(logDir).length, 1);
+    assert.ok(existsSync(join(logDir, runNames(logDir)[0]!, 'report.md')));
+    assert.deepEqual(c.runDirs(), []);
+    c.out.length = 0;
+    assert.equal(await c.go(['status']), 2, 'without --log-dir the run is not found');
+    assert.equal(await c.go(['status', '--log-dir', logDir]), 0);
+    assert.match(c.stdout(), /^goal: Build the widget now$/m);
+  });
+});
+
+test('--log-dir is resolved against the CLI cwd', async () => {
+  await withCli(happy(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now', '--log-dir', 'rel-logs']), 0);
+    assert.equal(runNames(resolve(c.workdir, 'rel-logs')).length, 1);
+    assert.deepEqual(c.runDirs(), []);
+    assert.equal(await c.go(['status', '--log-dir', 'rel-logs']), 0);
+  });
+});
+
+test('config key logDir (via --config) places and finds runs', async () => {
+  await withCli(happy(), async (c) => {
+    const logDir = join(c.dir, 'cfg-logs');
+    const cfg = join(c.dir, 'log.json');
+    writeFileSync(cfg, JSON.stringify({ logDir }));
+    assert.equal(await c.go(['run', 'Build the widget now', '--config', cfg]), 0);
+    assert.equal(runNames(logDir).length, 1);
+    assert.deepEqual(c.runDirs(), []);
+    assert.equal(await c.go(['status', '--config', cfg]), 0);
+  });
+});
+
+test('resume --log-dir finds an escalated run and accepts --answer', async () => {
+  await withCli(escalating(), async (c) => {
+    const logDir = join(c.dir, 'logs');
+    assert.equal(await c.go(['run', 'Build the widget now', '--log-dir', logDir]), 3);
+    c.err.length = 0;
+    assert.equal(await c.go(['resume']), 2);
+    assert.match(c.stderr(), /no runs in/);
+    c.err.length = 0;
+    assert.equal(await c.go(['resume', '--log-dir', logDir]), 2);
+    assert.match(c.stderr(), /escalated/);
+    assert.equal(await c.go(['resume', '--log-dir', logDir, '--answer', 'sqlite']), 0);
+    const rec = await createRunStore(join(logDir, runNames(logDir)[0]!), fixedClock()).load();
+    assert.equal(rec.status, 'done');
+  });
+});
+
+// ---------------------------------------------------------------- metrics (ANT-86)
+
+test('metrics prints the frame tree, by-tier and total lines', async () => {
+  await withCli(happy(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 0);
+    c.out.length = 0;
+    assert.equal(await c.go(['metrics']), 0);
+    const o = c.stdout();
+    assert.match(o, /F-0001 background/);
+    assert.match(o, /F-0002 /);
+    assert.match(o, /^by tier:/m);
+    assert.match(o, /^total:/m);
+    const id = c.runDirs()[0]!.replaceAll('\\', '/').split('/').at(-1)!;
+    c.out.length = 0;
+    assert.equal(await c.go(['metrics', id]), 0);
+    assert.match(c.stdout(), /F-0001 background/);
+  });
+});
+
+test('metrics --json parses with frames, byTier and total', async () => {
+  await withCli(happy(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 0);
+    c.out.length = 0;
+    assert.equal(await c.go(['metrics', '--json']), 0);
+    const j = JSON.parse(c.stdout());
+    assert.ok(Array.isArray(j.frames));
+    assert.ok(j.frames.length >= 1);
+    assert.ok(j.byTier.small && j.byTier.medium && j.byTier.large);
+    assert.equal(typeof j.total.requests, 'number');
+    assert.equal(j.run.status, 'done');
+  });
+});
+
+test('metrics --log-dir finds a run placed by run --log-dir; unknown run exits 2', async () => {
+  await withCli(happy(), async (c) => {
+    const logDir = join(c.dir, 'logs');
+    assert.equal(await c.go(['run', 'Build the widget now', '--log-dir', logDir]), 0);
+    c.out.length = 0;
+    assert.equal(await c.go(['metrics']), 2);
+    assert.equal(await c.go(['metrics', '--log-dir', logDir]), 0);
+    assert.match(c.stdout(), /F-0001 background/);
+    assert.equal(await c.go(['metrics', 'no-such-run', '--log-dir', logDir]), 2);
+  });
+});
+
+test('a finished run writes metrics.json and appends a line to runs.jsonl in the runs directory', async () => {
+  await withCli(happy(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 0);
+    const dir = c.runDirs()[0]!;
+    const m = JSON.parse(readFileSync(join(dir, 'metrics.json'), 'utf8'));
+    assert.ok(m.byTier && m.total && m.frames);
+    const lines = readFileSync(join(c.runsDir, 'runs.jsonl'), 'utf8').trim().split('\n');
+    assert.equal(lines.length, 1);
+    assert.equal(typeof JSON.parse(lines[0]!), 'object');
   });
 });
 
