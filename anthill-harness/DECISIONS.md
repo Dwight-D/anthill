@@ -1,0 +1,124 @@
+# Context-stack harness: design decisions
+
+This file records the forks in the road that shape how the harness executes a goal: the
+approaches considered for each, the one in force, what it implies, and the evidence behind
+it. Each entry is a decision we may revisit when runs on bigger missions give more data. Where
+cheap, the alternative is kept behind a config switch so a run can try it and `harness metrics`
+can compare the outcome.
+
+**Objective every decision serves:** cost efficiency together with quality of output and
+preservation of context. Delegation, rewinding and frame depth are means, never goals: a strong
+model doing work itself is correct when the work needs that reasoning and its context is small,
+and a handover is wrong when it costs more than it saves.
+
+**How to revisit a decision:** flip its switch (or check out the commit named), run the same
+plan, and compare `metrics.json` / `runs.jsonl` with the recorded run. Live runs spend
+subscription quota: run them only to answer a question this file asks.
+
+Status values: **in force**, **planned** (decided, backlog item open), **open** (undecided,
+waiting for data).
+
+---
+
+## D1. Who chooses a step's model
+
+- **Options.** (a) Every frame runs on the frame model (opus). (b) A frame delegates bulk work
+  to cheaper subagents on its own initiative. (c) The parent picks the tier (small / medium /
+  large) when it pushes a step.
+- **In force: (c)**, `push_step.tier`, default `models.frame`. Settled-design steps run on
+  medium; large is reserved for open design, subtle bugs, cross-cutting work. Commit 5778c0c.
+- **Evidence.** 2026-12-21 demo: under (b) step frames read their brief as a spec and did
+  everything themselves on opus (run 2, killed). Under (c) all five steps ran on sonnet, demo
+  9/9, cost $1.53 vs $1.72 all-opus.
+- **Implications.** The parent's brief must be a spec for medium steps. Tier share is visible
+  in `harness metrics` (by tier).
+
+## D2. Who marks a task done
+
+- **Options.** (a) The step that did the work. (b) The parent, by accepting the step
+  (`judge_step`).
+- **In force: (b).** A step frame cannot set a task done; one task per step; the harness
+  commits at the cycle end after acceptance. Commit 25c8837.
+- **Evidence.** Run 3: a step bundled three tasks and set them done; they were committed before
+  any judgment.
+
+## D3. What the judge sees
+
+- **Options.** (a) The child's own summary and assessment. (b) Evidence the harness gathers:
+  diff stat and the output of executable criteria the harness runs, plus the child's summary.
+  (c) As (b), and accept without a model call when every criterion is executable and passes.
+- **In force: (a).** **Planned (ANT-91): (b), with (c) only when the parent wrote the check command and
+  the child did not edit the files that command depends on** (else a step can weaken its own
+  tests and pass).
+- **Implications.** Criteria become partly executable (a command per criterion where possible).
+  Auto-accept saves a judge request per step; keep it behind a config switch.
+
+## D4. When to descend (push a step)
+
+- **Options.** (a) Eager: the root plans and pushes one step per task. (b) Lazy: the first
+  frame surveys and does the work itself; it pushes only when the work would exceed a context
+  threshold (around 40–50% of the cap), is separable enough to hand off, or suits a cheaper
+  tier.
+- **In force: (a).** **Planned (ANT-92): (b).** The engine shows each frame its context use; `metrics`
+  reports the token share per tier so a frame that does everything on opus with a large context
+  shows up.
+- **Evidence.** Per-frame overhead dominates small tasks: demo plan, harness $1.53 / 7.2 min /
+  61 requests vs plain Claude Code $0.99 / 2.6 min / 24 requests (2026-12-21). Under (b) a small
+  task is one frame with no pushes.
+- **Implications.** The harness serves small and large goals with one flow. The descent
+  thresholds are tuning knobs (config).
+
+## D5. The head turn (checkpoint contract)
+
+- **Options.** (a) Every frame opens with a no-tools turn stating Approach / Tiers / Success
+  check / After. (b) Only the root does; a step's brief, criteria and `then` from the parent are
+  its contract.
+- **In force: (a).** **Planned (ANT-92): (b).** Saves one request and one cache write per step. The
+  step's anchor (the fork point for its later cycles) becomes its first assistant message; the
+  SDK fork (`resumeSessionAt`) must accept that point.
+- **Evidence.** A step's approach written before it reads code is a guess; the root's Tiers
+  line demonstrably changed behaviour (run 4).
+
+## D6. Where a child's context forks from
+
+- **Options.** (a) The parent's anchor (end of its head turn): the child sees the parent's
+  distilled head only. (b) The parent's tail: the child inherits the parent's current cycle
+  (warm cache, no re-reading). (c) Chosen per push by size: tail when the parent's cycle since
+  its anchor is small, anchor when its exploration is large relative to what it distilled.
+- **In force: (a).** **Open (ANT-95):** decide from data. `harness metrics` shows the re-reads per step
+  (read and search tool calls) and the parent's cycle size at each push; the 2026-12-21 demo had
+  2–4 reads per step, so (b)/(c) would save little there. Revisit after a ladder rung 2–3 run.
+- **Implications.** (b) trades context size in the child for fewer re-reads; anchor-prefix
+  cache reads cost 0.1× input, so the saving is mostly the re-reads.
+
+## D7. Delegate versus step
+
+- **Options.** (a) Two tools: `push_step` (on-stack, task, judged, committed) and `delegate`
+  (off-stack fresh subagent returning a summary). (b) One primitive with context `fresh |
+  inherit` and an optional task: with a task it is judged and committed; without, it returns a
+  summary.
+- **In force: (a).** **Planned (ANT-94): (b)**, keeping the cheap untasked path (bulk reading and
+  searching on small) since under lazy descent (D4) it is how a strong frame stays lean.
+- **Evidence.** `delegate` was never used in four demo runs once tiers existed on push.
+
+## D8. How the run is aligned to the goal (charter)
+
+- **Options.** (a) Always run a background frame that surveys and distils a charter. (b) Scale
+  to the input: a plan file with explicit acceptance criteria is pinned as the charter
+  directly; a free-text goal still gets the survey.
+- **In force: (a).** **Planned (ANT-93): (b).** Background frame cost about $0.05 and 28 s per run.
+
+## D9. Escape hatch
+
+- **Options.** (a) The agent works around missing capabilities. (b) Blockers only: when the
+  harness lacks a capability, has a bug, or a technical restriction (environment, tooling)
+  stops it, the agent stops and escalates; a feature missing from the target project is not a
+  blocker. The escalation reaches a supervisor through the `notify` outbox/command.
+- **In force: (b).** ANT-85. Live check 2026-12-21: a Slack-post goal escalated with four
+  options instead of working around; `harness answer` resumed it to done.
+
+## D10. Watchdog placement
+
+- **Options.** (a) An external watcher script per run. (b) In-process: the engine checks rules
+  on every event, writes `watch.json` and `watchdog` events; `harness watch` follows the log.
+- **In force: (b).** ANT-87. Budget breach with `hardStop` interrupts the run (resumable).

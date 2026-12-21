@@ -16,15 +16,23 @@ Updated: 2026-12-21 (harness MVP done; maturing it toward the Spark proof)
 
 ## Now (2026-12-21): mature the context-stack harness toward the Spark proof
 
-- The MVP (`ANT-74`) is done. Next, in order: the follow-ups `ANT-85`
-  (supervisor channel), `ANT-86` (metrics log on E:), `ANT-87`
-  (watchdogs), `ANT-88` (WSL), then climb the maturity ladder in
-  `anthill-harness/scenarios/spark-gui.md`.
-- Model choice (2026-12-21): the parent picks each step's tier. Opus
-  plans, specifies and judges; implementation and tests go to sonnet by
-  default. A task that truly needs stronger judgment may stay on Opus —
-  never force every task into one shape. Measure how often it delegates
-  and pull the plug when it starts doing everything itself.
+- Done: `ANT-74` (MVP), `ANT-86` (metrics), `ANT-87` (watchdogs),
+  `ANT-85` (escape hatch + notify). Next, in order: `ANT-91` (judge on
+  evidence), `ANT-92` (lazy descent, no step head turn), `ANT-93`
+  (charter scaling), `ANT-94` (merge delegate/push), then `ANT-88` (WSL),
+  one ANT-90 benchmark run, and the maturity ladder in
+  `anthill-harness/scenarios/spark-gui.md`. `ANT-95` (fork point) waits
+  for data from a ladder rung 2-3 run.
+- Objective (user, 2026-12-21): cost efficiency with output quality and
+  preserved context. Delegation has no value in itself: a strong model
+  doing work itself is right when the work needs that reasoning and its
+  context is small; hand off only what is cheaper elsewhere without real
+  quality loss. Never force every task into one shape.
+- Process-shaping forks (user, 2026-12-21): every significant fork in how
+  the harness executes, where we are unsure, is recorded in
+  `anthill-harness/DECISIONS.md` (options, decision, implications,
+  evidence), with the alternative behind a config switch where cheap, so
+  it can be revisited and compared.
 - Benchmarking against plain Claude Code is an occasional check of
   direction, never a routine re-run (each run spends quota): `ANT-90`.
   The harness is not expected to pay off on small tasks; do not optimise
