@@ -23,4 +23,6 @@ export interface ClaudeProviderOptions {
   serverName: 'harness';
   /** Passed to tool handlers as ToolContext.runDir; may also be bound later (`bindRunDir`). */
   runDir?: () => string | undefined;
+  /** Receives diagnostic messages (e.g. a failed anchor capture). */
+  debug?: (message: string) => void;
 }

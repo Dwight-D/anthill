@@ -133,6 +133,8 @@ class ClaudeRun implements FrameRun {
     } catch {
       // the process may already be gone
     }
+    // Fires ToolContext.signal so a running tool (e.g. delegate) stops too (§4.1, §9.3).
+    this.abort.abort();
   }
 
   [Symbol.asyncIterator](): AsyncIterator<AgentEvent> {
@@ -240,8 +242,9 @@ class ClaudeRun implements FrameRun {
     if (clean && sessionId) {
       try {
         continuation = await captureAnchor(sessionId, this.req.cwd);
-      } catch {
+      } catch (e) {
         continuation = undefined;
+        this.opts.debug?.(`captureAnchor failed for session ${sessionId}: ${(e as Error).message}`);
       }
     }
     return {

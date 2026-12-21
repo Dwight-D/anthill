@@ -1,7 +1,7 @@
 import type { HookCallback, HookCallbackMatcher } from '@anthropic-ai/claude-agent-sdk';
 import type { Builtin } from '../../core/provider.ts';
 import { ALL_BUILTINS } from '../../core/provider.ts';
-import { toClaudeName } from './options.ts';
+import { fromClaudeName, toClaudeName } from './options.ts';
 
 /** Shared per-run state: set when a frame-ending tool call succeeded. */
 export interface RunState {
@@ -28,7 +28,7 @@ export function outputGuardHook(guard: (toolName: string, text: string) => strin
   return async (input) => {
     if (input.hook_event_name !== 'PostToolUse') return {};
     const before = responseText(input.tool_response);
-    const after = guard(input.tool_name, before);
+    const after = guard(fromClaudeName(input.tool_name) ?? input.tool_name, before);
     if (after === before) return {};
     return { hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: after } };
   };
