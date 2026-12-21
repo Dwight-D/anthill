@@ -116,6 +116,11 @@ waiting for data).
   with a task the child is judged and committed, without it returns a summary only. The fresh
   untasked handoff on small is how a strong frame stays lean under D4.
 - **Evidence.** `delegate` was never used in four demo runs once tiers existed on push.
+- **Measured 2026-12-21.** Demo plan 9/9 with `handoff`. A bulk-read goal (index 22 markdown
+  files, ~40k tokens) ran with no handoff: the root read everything itself, $0.44, peak 43k
+  (under `descent.pushAtFraction`). Asked explicitly, a fresh untasked handoff on small read a
+  spec for $0.02 and the root used its summary. Open question for bigger runs: whether a
+  strong frame should hand bulk reads to small even under the push threshold.
 
 ## D8. How the run is aligned to the goal (charter)
 
