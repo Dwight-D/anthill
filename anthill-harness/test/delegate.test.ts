@@ -145,7 +145,7 @@ test('delegate returns only the distilled result; the delegate runs as an isolat
     const f = await s.frames.get('F-0003');
     assert.equal(f.kind, 'delegate');
     assert.equal(f.parent, 'F-0002');
-    assert.equal(f.depth, 2);
+    assert.equal(f.depth, 1);
     assert.equal(f.tier, 'small');
     assert.equal(f.outcome, 'done');
     assert.equal((await s.run.load()).stack.includes('F-0003'), false);

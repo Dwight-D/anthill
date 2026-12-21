@@ -266,9 +266,9 @@ test('run treats an existing file argument as the plan: input.md copied, slug fr
 
 test('run --cap sets the context cap recorded in the run', async () => {
   await withCli(happy(), async (c) => {
-    assert.equal(await c.go(['run', 'Build the widget now', '--cap', '60000']), 0);
+    assert.equal(await c.go(['run', 'Build the widget now', '--cap', '100000']), 0);
     const rec = await createRunStore(c.runDirs()[0]!, fixedClock()).load();
-    assert.equal(rec.config.budget.cap, 60000);
+    assert.equal(rec.config.budget.cap, 100000);
   });
 });
 
@@ -304,7 +304,7 @@ test('run exits 1 when the run fails', async () => {
 
 test('run exits 5 on a provider integrity error', async () => {
   const bad: AgentProvider = {
-    id: 'stub',
+    id: 'fake',
     capabilities: { nativeContinuation: false, promptCache: false, steer: false },
     runFrame(): FrameRun {
       return {
