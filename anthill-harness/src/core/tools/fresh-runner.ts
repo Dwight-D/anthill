@@ -34,6 +34,7 @@ export function createFreshRunner(deps: ToolDeps, opts: FreshRunnerOptions): Fre
       events: deps.events,
       runDir: ctx.runDir,
       budget: config.budget,
+      descent: config.descent,
     });
     const onAbort = () => {
       runner.interrupt().catch(() => undefined);

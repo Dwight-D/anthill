@@ -65,7 +65,7 @@ waiting for data).
   threshold (around 40–50% of the cap), is separable enough to hand off, or suits a cheaper
   tier.
 - **In force: (b), switch `descent.mode`** (`lazy` default, `eager` = (a); threshold
-  `descent.pushAtFraction`, default 0.45) (ANT-92). Every cycle message shows the frame's context
+  `descent.pushAtFraction`, default 0.45; switch `descent.steer`, default true) (ANT-92, ANT-97). Every cycle message shows the frame's context
   use (tokens and percent of the cap) and the push threshold; `metrics` reports the token share per
   tier so a frame that does everything on opus with a large context shows up. Work a frame does
   itself lands as task commits at the cycle end.
@@ -90,8 +90,12 @@ waiting for data).
   `descent.pushAtFraction`:** it worked on opus to 241k (80% of the cap) and handed off once
   (one medium step, $0.10) only after the watchdog's context alert at 240k; the root's own
   requests were $5.20 of $5.75, mostly cache reads of its large context (6.1M tokens). The push
-  threshold lives only in the prompt; a harness-side steer at the threshold is the open fix
-  (ANT-97). Not yet measured: a goal large enough to cross `descent.pushAtFraction`,
+  threshold lived only in the prompt; the fix (ANT-97) is a harness-side steer: when a lazy frame's
+  live context first crosses `pushAtFraction` of the cap within a cycle, the harness steers it once
+  (mid-turn, or as a footer on harness-tool results for providers without steer) to record state
+  and hand off separable work or end the cycle, logged as `push_threshold` and counted in
+  `metrics`; `descent.steer` false turns it off, and it never fires in eager mode or when the
+  threshold is at or above the soft threshold. Not yet measured: a goal large enough to cross `descent.pushAtFraction`,
   where tier handoffs should appear (ladder rung 3).
 - **Implications.** Under (b) a frame that does several tasks itself must set each done before
   starting the next; the harness commits a task the moment it is set done (one commit per task).

@@ -76,6 +76,8 @@ export const HarnessConfigSchema = z
       .object({
         mode: z.enum(['lazy', 'eager']),
         pushAtFraction: z.number().gt(0).lt(1),
+        /** Lazy mode: steer a frame once per cycle when its context crosses `pushAtFraction` of the cap. */
+        steer: z.boolean(),
       })
       .strict(),
     /** Where the charter comes from (DECISIONS D8): auto pins a plan's acceptance items without a
@@ -186,7 +188,7 @@ export const DEFAULT_CONFIG: HarnessConfig = {
       '**/Makefile',
     ],
   },
-  descent: { mode: 'lazy', pushAtFraction: 0.45 },
+  descent: { mode: 'lazy', pushAtFraction: 0.45, steer: true },
   charter: { mode: 'auto' },
   stepHeadTurn: false,
   throttle: { retrySeconds: 300, maxWaitSeconds: null },

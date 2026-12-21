@@ -84,5 +84,10 @@ export function wrapUp(contextTokens: number, cap: number): string {
   return `Context budget: ${contextTokens} of ${cap} tokens used. Stop starting new work. Record results (task_update, note), then end this frame now: complete_step (outcome partial if unfinished) or handoff (context inherit).`;
 }
 
+/** Push-threshold steer (lazy descent, §8): the frame's context crossed `descent.pushAtFraction` of the cap. */
+export function pushSteer(contextTokens: number, cap: number, pushAt: number): string {
+  return `Context budget: ${contextTokens} of ${cap} tokens used, past the push threshold (${pushAt}). Record your state now (task_update, note, plan). Then hand off the remaining separable work (handoff, context inherit, with a task, on the cheapest tier that fits) or end this cycle. Continue yourself only for work that must stay with this frame.`;
+}
+
 /** Sent as `append` for the delegate nudge run (§5.7). */
 export const DELEGATE_NUDGE = 'Call report now with what you have.';

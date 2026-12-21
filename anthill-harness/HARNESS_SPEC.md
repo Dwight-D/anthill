@@ -1221,6 +1221,11 @@ complete and return). Do not call tools in this reply."
 used. Stop starting new work. Record results (task_update, note), then end
 this frame now: complete_step (outcome partial if unfinished) or handoff (context inherit)."
 
+`PUSH_STEER` (push threshold steer, lazy descent, §8): "Context budget: <ctx> of <cap> tokens
+used, past the push threshold (<pushAt>). Record your state now (task_update, note, plan). Then
+hand off the remaining separable work (handoff, context inherit, with a task, on the cheapest tier
+that fits) or end this cycle. Continue yourself only for work that must stay with this frame."
+
 ---
 
 ## 7. Run directory and file formats
@@ -1324,6 +1329,7 @@ One JSON object per line, `{ts, type, frame?, ...}`. Types and fields:
 | `spill` | `tool`, `chars`, `path` |
 | `harness_tool` | `tool`, `ok` (one per harness-tool handler call) |
 | `budget_soft` / `budget_hard` | `contextTokens`, `threshold` |
+| `push_threshold` | `contextTokens`, `threshold` (`floor(cap × descent.pushAtFraction)`; the lazy-descent push steer, §8; counted in `metrics` as push steers) |
 | `cap_exceeded` | `contextTokens`, `cap` |
 | `cycle_end` | `reason`, `intent`, `maxContextTokens`, `requests` |
 | `push` | `child`, `task`, `refs`, `contextTokens?` (the caller's live context at the push: `contextTokens` of its last `usage` event), `sinceAnchor?` (`contextTokens` minus the caller's anchor, at least 0), `baseline?` (the snapshot tree sha) |
@@ -1557,6 +1563,13 @@ return 'none'
 - `soft` → if `capabilities.steer`: `run.steer(WRAP_UP)`; else the core sets a
   per-run flag that makes every harness-tool result end with the WRAP_UP
   text.
+- Push threshold (lazy descent): with `descent.mode` `lazy`, `descent.steer` true and
+  `pushAt = floor(cap × descent.pushAtFraction) < soft`, the first usage event of a run (one cycle)
+  with `contextTokens >= pushAt`, before any soft or hard action, logs `push_threshold` and sends
+  `PUSH_STEER`: `run.steer(PUSH_STEER)` if `capabilities.steer`, else every later harness-tool
+  result ends with the `PUSH_STEER` text (the soft footer takes precedence). It fires once per
+  cycle. No push steer in eager mode, with `descent.steer` false, or when `pushAt >= soft` (the
+  soft wrap-up covers it).
 - `hard` → `run.interrupt()`; the run ends `interrupted`; the engine treats
   it as `overflow` (§5.4 B).
 - A frame whose anchor `contextTokens ≥ soft` cannot push: an `inherit` handoff errors
@@ -1938,7 +1951,7 @@ snapshot.
     "frameRetries": 3, "budgetUsd": null, "budgetTokens": null, "hardStop": false, "tickSeconds": 15
   },
   "notify": { "outbox": null, "command": null, "timeoutSeconds": 10 },
-  "descent": { "mode": "lazy", "pushAtFraction": 0.45 },
+  "descent": { "mode": "lazy", "pushAtFraction": 0.45, "steer": true },
   "charter": { "mode": "auto" },
   "stepHeadTurn": false,
   "judge": {
@@ -1964,7 +1977,9 @@ items without a background frame (§5.2a); `survey` always runs the background f
 `descent` (DECISIONS D4): `mode` `lazy` (default) or `eager` selects the frame system prompt and
 head-turn suffix (§6.4) and the root's first-cycle instruction; `pushAtFraction` (0 to 1,
 exclusive; default 0.45) is the share of the frame cap past which a lazy frame pushes a step, shown
-in the system prompt and as `Push threshold` in the cycle message (§7.9). Each cycle message also
+in the system prompt and as `Push threshold` in the cycle message (§7.9); `steer` (boolean, default
+true) makes the harness steer a lazy frame once per cycle when its context crosses that threshold
+(§8); false leaves the threshold to the prompt text. Each cycle message also
 shows the frame's context use in tokens and percent of the cap. `stepHeadTurn` (DECISIONS D5;
 boolean, default false): when true, step frames open with a head turn like the root; when false a
 step has none and is anchored at its first assistant message (§5.4 A'). Flip either to compare runs
