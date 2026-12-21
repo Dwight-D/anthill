@@ -173,7 +173,7 @@ test('run without a goal, with a bad --cap or a bad --frame-tier exits 2 and cre
 test('run in a workdir that is not a git repository exits 2 with a clear message and creates no run', async () => {
   const notRepo: Git = {
     async assertRepo() {
-      throw new NotAGitRepo('not a repo');
+      throw new NotAGitRepo('/work is not a git repository');
     },
     async commitAll() {
       return undefined;
@@ -266,9 +266,9 @@ test('run treats an existing file argument as the plan: input.md copied, slug fr
 
 test('run --cap sets the context cap recorded in the run', async () => {
   await withCli(happy(), async (c) => {
-    assert.equal(await c.go(['run', 'Build the widget now', '--cap', '100000']), 0);
+    assert.equal(await c.go(['run', 'Build the widget now', '--cap', '400000']), 0);
     const rec = await createRunStore(c.runDirs()[0]!, fixedClock()).load();
-    assert.equal(rec.config.budget.cap, 100000);
+    assert.equal(rec.config.budget.cap, 400000);
   });
 });
 
