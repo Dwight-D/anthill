@@ -80,7 +80,10 @@ waiting for data).
   (29% of the 300k cap, under the 45% push threshold), typecheck and 735 tests pass; the result
   was merged as-is. Rung 3 (three Go CLI features on a snapshot of the anthill repo): one root
   frame, no handoffs, $0.98 / 5.7 min / 11 requests, peak 106k (35%), all gates pass; plain Claude
-  Code on the same plan $1.48 / 6.0 min / 28 requests (BENCHMARKS.md). Not yet measured: a goal large enough to cross `descent.pushAtFraction`,
+  Code on the same plan $1.48 / 6.0 min / 28 requests (BENCHMARKS.md). Rung 4 (a web task board
+  in three passes, functional / UX / visual, with a self-built Playwright screenshot script that
+  pins the clock and asserts stored data): background frame plus one root frame, no handoffs,
+  $1.08 / 5.3 min / 19 requests, peak 65k, 29 screenshots across the passes. Not yet measured: a goal large enough to cross `descent.pushAtFraction`,
   where tier handoffs should appear (ladder rung 3).
 - **Implications.** Under (b) a frame that does several tasks itself must set each done before
   starting the next; the harness commits a task the moment it is set done (one commit per task).
