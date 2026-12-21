@@ -34,7 +34,7 @@ export function createFreshRunner(deps: ToolDeps, opts: FreshRunnerOptions): Fre
       events: deps.events,
       runDir: ctx.runDir,
       budget: config.budget,
-      descent: config.descent,
+      descent: { ...config.descent, steer: false }, // a fresh subagent reports; it has no handoff to steer toward
     });
     const onAbort = () => {
       runner.interrupt().catch(() => undefined);
