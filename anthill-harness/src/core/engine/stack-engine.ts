@@ -609,6 +609,9 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       if (baseline) child = await s.frames.update(child.id, { baseline });
     }
     await s.run.update({ stack: [...run.stack, child.id] });
+    // From the log, not the run result: a push completed by `resumePush` has no run result.
+    const usage = (await s.events.read({ frame: f.id, types: ['usage'] })).at(-1);
+    const live = typeof usage?.contextTokens === 'number' ? usage.contextTokens : undefined;
     await frameStart(s, child);
     await s.events.append({
       type: 'push',
@@ -616,6 +619,9 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       child: child.id,
       task: intent.task,
       refs,
+      ...(live !== undefined
+        ? { contextTokens: live, sinceAnchor: Math.max(0, live - (f.anchor?.contextTokens ?? 0)) }
+        : {}),
       ...(child.baseline ? { baseline: child.baseline.tree } : {}),
     });
   }

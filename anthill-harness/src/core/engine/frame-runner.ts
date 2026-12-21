@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import type { HarnessConfig } from '../../config.ts';
 import {
   ContinuationRejected,
@@ -53,6 +54,7 @@ export interface FrameRunnerDeps {
 }
 
 const WRITE_BUILTINS = new Set(['write', 'edit']);
+const READ_BUILTINS = new Set(['read', 'grep', 'glob']);
 
 function touchedPath(input: unknown): string | undefined {
   if (typeof input !== 'object' || input === null) return undefined;
@@ -131,6 +133,10 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
                 type: 'tool_call',
                 name: ev.name,
                 ...(ev.builtin ? { builtin: ev.builtin } : {}),
+                // absolute target; a search without a path covers the working directory
+                ...(ev.builtin && READ_BUILTINS.has(ev.builtin)
+                  ? { path: resolve(req.cwd, touchedPath(ev.input) ?? '').replaceAll('\\', '/') }
+                  : {}),
                 inputChars: JSON.stringify(ev.input ?? {}).length,
               });
               break;

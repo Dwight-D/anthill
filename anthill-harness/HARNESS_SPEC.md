@@ -1318,14 +1318,14 @@ One JSON object per line, `{ts, type, frame?, ...}`. Types and fields:
 | `cycle_start` | `cycle`, `pending` |
 | `usage` | `requestId`, `input`, `cacheRead`, `cacheWrite`, `output`, `contextTokens` (the request's final counts, one event per request) |
 | `provider_report` | `resumed`, `input?`, `cacheRead?`, `cacheWrite?`, `output?`, `costUsd?`, `models?` (one per provider run that ended with a provider result; `costUsd` is the provider's cumulative session estimate, never summed; a forked session starts from its origin's total) |
-| `tool_call` | `name`, `builtin?`, `inputChars` |
+| `tool_call` | `name`, `builtin?`, `path?` (`read`, `grep` and `glob` only: the absolute target with `/` separators; the frame's working directory when the call names none), `inputChars` |
 | `tool_result` | `name`, `chars`, `isError` |
 | `spill` | `tool`, `chars`, `path` |
 | `harness_tool` | `tool`, `ok` (one per harness-tool handler call) |
 | `budget_soft` / `budget_hard` | `contextTokens`, `threshold` |
 | `cap_exceeded` | `contextTokens`, `cap` |
 | `cycle_end` | `reason`, `intent`, `maxContextTokens`, `requests` |
-| `push` | `child`, `task`, `refs`, `baseline?` (the snapshot tree sha) |
+| `push` | `child`, `task`, `refs`, `contextTokens?` (the caller's live context at the push: `contextTokens` of its last `usage` event), `sinceAnchor?` (`contextTokens` minus the caller's anchor, at least 0), `baseline?` (the snapshot tree sha) |
 | `judge` | `child`, `task`, `verdict`, `by?` (`harness` for an auto-accept) |
 | `check` | `child`, `n`, `exit`, `timedOut`, `ms` (one per criterion check run at a pop, §5.10) |
 | `evidence` | `child`, `path` (run-dir relative), `diffFiles`, `checks`, `passed`, `timedOut`, `ms`, `auto` (`off`, `accepted`, `refused`) |
@@ -1382,6 +1382,18 @@ in `config.prices` (§12) and rounded to 6 decimals; a model without a price cou
 listed in `unpriced`. `provider_report.costUsd` is never summed into metrics. Runs written
 before a feature existed (no `provider_report`, partial output counts) still produce a report;
 their snapshots are completed with the current defaults.
+
+Fork-point fields (DECISIONS.md D6), on each child frame:
+- `parentAtPush` (`step` frames; each inherit handoff creates one): `sinceAnchor` and
+  `contextTokens`, copied from the frame's `push` event.
+- `reReads` (every frame with a parent, fresh children included): the frame's `read`, `grep` and
+  `glob` calls whose `path` is a file the parent had read (`read` calls) in the cycle that created
+  the child, before the child's `frame_start`. Each call counts, repeats included. A search over a
+  directory and a file read through `shell` do not count: the log does not say which files they
+  touched. Paths with a drive letter compare case-insensitively.
+
+A value the log cannot give is `null`, shown as `?` in the text: runs written before `push` had the
+context fields or `tool_call` had `path` still render.
 
 `judging` (from events): `autoAccept` (the run's config), `steps` (`evidence` events), `checks`,
 `passed`, `timedOut` (summed from `evidence`), `checkSeconds` (sum of `check.ms`), `autoAccepted`
@@ -1860,6 +1872,7 @@ anthill-harness watch [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir 
   F-0002 root large - done wall 0:12:03 req 61 in … cr … cw … out … peak 142 118 $4.20 (own req 9 $0.60)
       tools Read 12, Edit 3; delegates small 2
     F-0003 step medium T-0001 done wall … (children indented two spaces per level)
+        parent at push: since anchor 12 400, live 31 000; re-reads 2   (a fresh child: re-reads only)
   by tier:
     small req … in … cr … cw … out … peak … $…      (one line per tier)
   total: req … in … cr … cw … out … peak … $…

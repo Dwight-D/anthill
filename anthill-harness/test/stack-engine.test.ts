@@ -18,12 +18,14 @@ import {
   HEAD_TURN_SUFFIX,
   HEAD_TURN_SUFFIX_LAZY,
 } from '../src/core/engine/prompts.ts';
+import { buildMetrics, formatMetrics } from '../src/core/engine/metrics.ts';
 import { createStackEngine, type StackEngine } from '../src/core/engine/stack-engine.ts';
 import { createEscalationStore } from '../src/core/store/escalation-store.ts';
 import { createEventLog } from '../src/core/store/event-log.ts';
 import { createFrameStore } from '../src/core/store/frame-store.ts';
 import { createRunStore, type RunRecord } from '../src/core/store/run-store.ts';
 import { createTaskStore } from '../src/core/store/task-store.ts';
+import { createFreshRunner } from '../src/core/tools/fresh-runner.ts';
 import { FakeProvider, type FakeProviderOptions } from '../src/providers/fake/fake-provider.ts';
 import {
   run,
@@ -155,6 +157,7 @@ async function withEnv(o: EnvOpts, fn: (e: Env) => Promise<void>): Promise<void>
         ...(real ? {} : { runsDir }),
         ...(runDir ? { runDir } : {}),
         retryDelayMs: 0,
+        freshRunner: (tools) => createFreshRunner(tools, { provider, workdir, clock }),
         renderReport: async () => 'REPORT BODY',
         onEvent: (e) => eventTypes.push(e.type),
       });
@@ -1776,5 +1779,89 @@ test('charter from plan: a plan file without acceptance items under auto runs th
   await withEnv({ scripts: { 'F-0001': bgScripts(), 'F-0002': rootDone() }, config: LAZY }, async (env) => {
     await startPlan(env, '# My Plan\n\nbody text\n\n## One\n\n- a bullet\n');
     assert.deepEqual((await env.open().frames.list()).map((f) => f.kind), ['background', 'root']);
+  });
+});
+
+// ---------------------------------------------------------------- fork-point metrics (D6)
+
+test('metrics: parent context at each inherit push and re-reads per child, from a scripted run', async () => {
+  const read = (file_path: string): FakeCall => ({ builtin: 'read', input: { file_path } });
+  const grep = (input: unknown): FakeCall => ({ builtin: 'grep', input });
+  const scripts: Scripts = {
+    'F-0001': bgScripts(),
+    'F-0002': [
+      run({ text: 'root approach', usage: { contextTokens: 1000 } }),
+      run(
+        { calls: [read('src/a.ts'), read('src/b.ts'), grep({ pattern: 'x', path: 'src/d.ts' })], usage: { contextTokens: 5000 } },
+        { calls: [call('handoff', { context: 'fresh', brief: 'Look at a' })], usage: { contextTokens: 6000 } },
+        { calls: [push()], usage: { contextTokens: 7500 } },
+      ),
+      // the second cycle has read only c.ts: a.ts is no longer in the parent's context
+      run({ calls: [read('src/c.ts')], usage: { contextTokens: 1500 } }, { calls: [push()], usage: { contextTokens: 1800 } }),
+      once('complete_step', { outcome: 'done', summary: 'root done', assessment: 'all met' }),
+    ],
+    'F-0003': [run({ calls: [read('src/a.ts')] }, { calls: [call('report', { outcome: 'done', summary: 'looked' })] })],
+    'F-0004': [
+      approach('step approach'),
+      run(
+        {
+          calls: [
+            read('./src/a.ts'), // counts
+            grep({ pattern: 'x', path: 'src/b.ts' }), // counts
+            read('src/a.ts'), // counts again
+            grep({ pattern: 'x', path: 'src' }), // a directory
+            grep({ pattern: 'x' }), // the working directory
+            read('src/d.ts'), // the parent only searched it
+            read('src/new.ts'),
+          ],
+        },
+        { calls: [completeStep()] },
+      ),
+    ],
+    'F-0005': [approach('step approach'), run({ calls: [read('src/a.ts')] }, { calls: [completeStep()] })],
+  };
+  await withEnv({ scripts }, async (e) => {
+    assert.equal((await e.start()).status, 'done');
+    const s = e.open();
+    const pushes = await s.events.read({ types: ['push'] });
+    assert.deepEqual(
+      pushes.map((p) => [p.child, p.sinceAnchor, p.contextTokens]),
+      [['F-0004', 6500, 7500], ['F-0005', 800, 1800]],
+    );
+
+    const report = await buildMetrics(s.runDir);
+    const root = report.frames.find((f) => f.id === 'F-0002')!;
+    assert.equal(root.parentAtPush, undefined);
+    assert.equal(root.reReads, undefined);
+    assert.deepEqual(
+      root.children.map((f) => [f.id, f.kind, f.parentAtPush, f.reReads]),
+      [
+        ['F-0003', 'delegate', undefined, 1],
+        ['F-0004', 'step', { sinceAnchor: 6500, contextTokens: 7500 }, 3],
+        ['F-0005', 'step', { sinceAnchor: 800, contextTokens: 1800 }, 0],
+      ],
+    );
+    const out = formatMetrics(report);
+    assert.match(out, /^ {6}re-reads 1$/m);
+    assert.match(out, /^ {6}parent at push: since anchor 6 500, live 7 500; re-reads 3$/m);
+    assert.match(out, /^ {6}parent at push: since anchor 800, live 1 800; re-reads 0$/m);
+
+    // a run written before the fields existed: same log without them
+    const file = join(s.runDir, 'events.jsonl');
+    const old = readFileSync(file, 'utf8').trim().split('\n').map((l) => {
+      const ev = JSON.parse(l) as Record<string, unknown>;
+      if (ev.type === 'tool_call') delete ev.path;
+      if (ev.type === 'push') {
+        delete ev.contextTokens;
+        delete ev.sinceAnchor;
+      }
+      return JSON.stringify(ev);
+    });
+    writeFileSync(file, old.join('\n') + '\n');
+    const before = await buildMetrics(s.runDir);
+    const step = before.frames.find((f) => f.id === 'F-0002')!.children[1]!;
+    assert.deepEqual(step.parentAtPush, { sinceAnchor: null, contextTokens: null });
+    assert.equal(step.reReads, null);
+    assert.match(formatMetrics(before), /parent at push: since anchor \?, live \?; re-reads \?/);
   });
 });

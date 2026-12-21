@@ -74,8 +74,12 @@ waiting for data).
   task is one frame with no pushes.
   Measured under (b), 2026-12-21: demo plan $0.59 / 2.4 min / 16 requests, 9/9, peak context
   35k, the root did all five tasks itself on opus with no pushes; a two-file goal $0.14 / 6
-  requests (vs $0.23 / 15 under (a)). Not yet measured: a goal large enough to cross
-  `descent.pushAtFraction`, where tier handoffs should appear (ladder rung 2-3).
+  requests (vs $0.23 / 15 under (a)). Ladder rung 2, 2026-12-21 (a single feature in a copy of
+  this repo: fork-point metrics across engine, metrics, CLI, spec and tests, 203 lines in 7
+  files): one root frame on opus, no handoffs, $0.83 / 6.3 min / 12 requests, peak context 87k
+  (29% of the 300k cap, under the 45% push threshold), typecheck and 735 tests pass; the result
+  was merged as-is. Not yet measured: a goal large enough to cross `descent.pushAtFraction`,
+  where tier handoffs should appear (ladder rung 3).
 - **Implications.** Under (b) a frame that does several tasks itself must set each done before
   starting the next; the harness commits a task the moment it is set done (one commit per task).
   The harness serves small and large goals with one flow. The descent
@@ -100,8 +104,8 @@ waiting for data).
   distilled head only. (b) The parent's tail: the child inherits the parent's current cycle
   (warm cache, no re-reading). (c) Chosen per push by size: tail when the parent's cycle since
   its anchor is small, anchor when its exploration is large relative to what it distilled.
-- **In force: (a).** **Open (ANT-95):** decide from data. `harness metrics` shows the re-reads per step
-  (read and search tool calls) and the parent's cycle size at each push; the 2026-12-21 demo had
+- **In force: (a).** **Open (ANT-95):** decide from data. `harness metrics` shows the re-reads per child
+  (read and search calls on files the parent read in its cycle) and the parent's context at each push; the 2026-12-21 demo had
   2–4 reads per step, so (b)/(c) would save little there. Revisit after a ladder rung 2–3 run.
 - **Implications.** (b) trades context size in the child for fewer re-reads; anchor-prefix
   cache reads cost 0.1× input, so the saving is mostly the re-reads.

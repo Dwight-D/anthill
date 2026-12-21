@@ -596,6 +596,43 @@ test('metrics --json parses with frames, byTier and total', async () => {
   });
 });
 
+test('metrics --json and metrics.json carry parentAtPush and reReads', async () => {
+  const scripts: Scripts = {
+    'F-0001': [approach('bg approach'), bgDone()],
+    'F-0002': [
+      run({ text: 'root approach', usage: { contextTokens: 1000 } }),
+      run({
+        calls: [
+          { builtin: 'read', input: { file_path: 'a.ts' } },
+          call('handoff', { context: 'inherit', brief: 'Do the thing', criteria: 'it is done', next: 'start', then: 'complete' }),
+        ],
+        usage: { contextTokens: 4000 },
+      }),
+      run({ calls: [call('complete_step', { outcome: 'done', summary: 'root done', assessment: 'met' })] }),
+    ],
+    'F-0003': [
+      run({
+        text: 'step approach',
+        calls: [
+          { builtin: 'read', input: { file_path: 'a.ts' } },
+          call('complete_step', { outcome: 'done', summary: 's', assessment: 'a' }),
+        ],
+      }),
+    ],
+  };
+  await withCli(scripts, async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 0);
+    c.out.length = 0;
+    assert.equal(await c.go(['metrics', '--json']), 0);
+    const saved = JSON.parse(readFileSync(join(c.runDirs()[0]!, 'metrics.json'), 'utf8'));
+    for (const report of [JSON.parse(c.stdout()), saved]) {
+      const step = report.frames.find((f: { id: string }) => f.id === 'F-0002').children[0];
+      assert.deepEqual(step.parentAtPush, { sinceAnchor: 3000, contextTokens: 4000 });
+      assert.equal(step.reReads, 1);
+    }
+  });
+});
+
 test('metrics --log-dir finds a run placed by run --log-dir; unknown run exits 2', async () => {
   await withCli(happy(), async (c) => {
     const logDir = join(c.dir, 'logs');

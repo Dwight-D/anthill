@@ -30,6 +30,14 @@ export interface SegmentMetrics {
   own: MetricsTotals;
 }
 
+/** The caller's context when it handed off with `inherit`; null where the log has no value. */
+export interface ParentAtPush {
+  /** Live context minus the caller's anchor. */
+  sinceAnchor: number | null;
+  /** Total live context (the caller's last request, output included). */
+  contextTokens: number | null;
+}
+
 export interface FrameMetrics {
   id: string;
   kind: FrameKind;
@@ -46,6 +54,11 @@ export interface FrameMetrics {
   own: MetricsTotals;
   total: MetricsTotals;
   segments: SegmentMetrics[];
+  /** Step frames only: every inherit handoff creates one step. */
+  parentAtPush?: ParentAtPush;
+  /** Child frames only: read/grep/glob calls on a file the parent had read in the cycle that made
+   *  this child; null when the log lacks the paths (runs written before `tool_call.path`). */
+  reReads?: number | null;
   children: FrameMetrics[];
 }
 
@@ -155,6 +168,25 @@ function applyEvent(t: MetricsTotals, e: HarnessEvent): void {
   }
 }
 
+const SEARCH_BUILTINS = new Set<unknown>(['read', 'grep', 'glob']);
+const numOrNull = (v: unknown): number | null => (typeof v === 'number' ? v : null);
+/** Comparison key of a logged path: Windows paths (drive letter) ignore case. */
+const pathKey = (p: string): string => (/^[a-z]:/i.test(p) ? p.toLowerCase() : p);
+
+/** Child read/search calls on files the parent read between its cycle start and the child's start. */
+function countReReads(events: HarnessEvent[], parent: string, child: string): number | null {
+  const start = events.findIndex((e) => e.type === 'frame_start' && e.frame === child);
+  if (start < 0) return null;
+  const before = events.slice(0, start).filter((e) => e.frame === parent);
+  const cycle = before.slice(before.findLastIndex((e) => e.type === 'cycle_start') + 1);
+  const parentReads = cycle.filter((e) => e.type === 'tool_call' && e.builtin === 'read');
+  const calls = events.filter((e) => e.frame === child && e.type === 'tool_call' && SEARCH_BUILTINS.has(e.builtin));
+  if (parentReads.length === 0 || calls.length === 0) return 0;
+  if ([...parentReads, ...calls].some((e) => typeof e.path !== 'string')) return null;
+  const seen = new Set(parentReads.map((e) => pathKey(e.path as string)));
+  return calls.filter((e) => seen.has(pathKey(e.path as string))).length;
+}
+
 const hasContent = (t: MetricsTotals): boolean =>
   t.requests > 0 || Object.keys(t.toolCalls).length > 0 || TIERS.some((x) => t.delegates[x] > 0);
 
@@ -190,6 +222,8 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
     else roots.push(f);
   }
   const byId = (a: FrameRecord, b: FrameRecord): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+  const pushes = new Map(events.filter((e) => e.type === 'push').map((e) => [e.child, e]));
 
   /** Latest event timestamp in each frame's subtree. */
   const subtreeLast = new Map<string, string>();
@@ -248,6 +282,15 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
       own,
       total,
       segments,
+      ...(f.kind === 'step'
+        ? {
+            parentAtPush: {
+              sinceAnchor: numOrNull(pushes.get(f.id)?.sinceAnchor),
+              contextTokens: numOrNull(pushes.get(f.id)?.contextTokens),
+            },
+          }
+        : {}),
+      ...(f.parent ? { reReads: countReReads(events, f.parent, f.id) } : {}),
       children,
     };
     let last = evs.at(-1)?.ts;
@@ -357,6 +400,13 @@ export function formatMetrics(r: MetricsReport): string {
     const dels = TIERS.filter((x) => f.own.delegates[x] > 0);
     if (dels.length > 0) parts.push(`delegates ${dels.map((x) => `${x} ${f.own.delegates[x]}`).join(', ')}`);
     if (parts.length > 0) out.push(`${ind}    ${parts.join('; ')}`);
+    const fork: string[] = [];
+    const known = (v: number | null): string => (v === null ? '?' : fmt(v));
+    if (f.parentAtPush) {
+      fork.push(`parent at push: since anchor ${known(f.parentAtPush.sinceAnchor)}, live ${known(f.parentAtPush.contextTokens)}`);
+    }
+    if (f.reReads !== undefined) fork.push(`re-reads ${known(f.reReads)}`);
+    if (fork.length > 0) out.push(`${ind}    ${fork.join('; ')}`);
     for (const c of f.children) walk(c, depth + 1);
   };
   for (const f of r.frames) walk(f, 0);
