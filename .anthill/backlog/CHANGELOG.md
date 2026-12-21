@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-21 ANT-105 — done: Lead root head carries the goal text of a file goal (capped); 817 tests pass on Node 24
 - 2026-12-21 ANT-101 — done: Delegation steer built and merged (off by default via ANT-104); Spark rerun dropped on the user's call: reactive steer rejected in favour of lead frames (ANT-104)
 - 2026-12-21 ANT-50 — done: Merged from harness rung 3: anthill backlog search
 - 2026-12-21 ANT-4 — done: Merged from harness rung 3: hard-wrap past hyphens
