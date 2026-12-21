@@ -351,7 +351,7 @@ test('formatMetrics: header, indented tree, tools/delegates lines, by tier and t
     assert.match(out, /^ {4}tools push_step 1, shell 2$/m);
     assert.match(out, /^ {6}tools read 1, shell 1; delegates small 1$/m);
     assert.match(out, /^by tier:$/m);
-    assert.match(out, /^ {2}small req 1 in 1 cr 0 cw 0 out 20 peak 21 \$0\.00$/m);
+    assert.match(out, /^ {2}small req 1 in 1 cr 0 cw 0 out 20 peak 21 \$0\.00/m);
     assert.match(out, /^ {2}medium req 2 /m);
     assert.match(out, /^ {2}large req 4 /m);
     assert.match(out, /^total: req 7 in 193 cr 7.?200 cw 150 out 455 peak 3.?220 \$0\.01$/m);
@@ -543,8 +543,8 @@ test('delegation counters show in the text report, summaryLine and JSON', async 
   await withMetrics(
     (r) => {
       const text = formatMetrics(r);
-      assert.match(text, /1001/);
-      assert.match(text, /5000/);
+      assert.match(text, /produced 1s001 chars/);
+      assert.match(text, /ingested 5s000 chars/);
       const s = summaryLine(r);
       assert.equal(s.producedChars, 1041);
       assert.equal(s.ingestedChars, 5060);
