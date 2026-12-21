@@ -21,6 +21,7 @@ func (a *App) newBacklogCommand() *cobra.Command {
 		a.newBacklogNew(),
 		a.newBacklogReporter(),
 		a.newBacklogList(),
+		a.newBacklogSearch(),
 		a.newBacklogShow(),
 		a.newBacklogSet(),
 		a.newBacklogNext(),
