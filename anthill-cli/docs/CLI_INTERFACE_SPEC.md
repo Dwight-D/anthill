@@ -433,9 +433,10 @@ every mode. Raising still needs structured input and stays on the scriptable
 `escalation raise` verb.
 
 **Text overlay.** A free-text action (`a` answer) opens a centered text-entry
-overlay over the main area; while open it owns every key. `ctrl+s` submits
-(`enter` inserts a newline in the multi-line textarea, so it cannot be the
-submit key) and `esc` cancels; the header hint line swaps to the overlay's
+overlay over the main area; while open it owns every key. `enter` submits
+(`ctrl+s` too), `ctrl+j` or `alt+enter` inserts a newline, and `esc` cancels
+without changes; pasted text keeps its newlines and never submits. `a` on a
+record that is not open reports that in the status line and opens no overlay. The header hint line swaps to the overlay's
 keys while it is open. An empty or whitespace-only submission is rejected in
 the status line and the overlay stays open. Submission runs the same domain
 operation as the scriptable verb, then reloads in place — the answered record

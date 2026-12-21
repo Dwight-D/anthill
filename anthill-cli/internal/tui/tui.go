@@ -347,6 +347,12 @@ func (m Model) triggerAction(act Action) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if act.Input {
+		if act.Check != nil {
+			if err := act.Check(m.selected); err != nil {
+				m.setStatus("error: "+err.Error(), true)
+				return m, nil
+			}
+		}
 		m.overlay = newTextOverlay(act, m.selected, m.mode().RowID(m.selected), m.width, m.innerH())
 		return m, textarea.Blink
 	}
@@ -460,7 +466,7 @@ func (m Model) renderHeader() string {
 	var hints string
 	if m.overlay != nil {
 		// An open overlay swaps the whole hint string for its own keys.
-		hints = m.overlay.title + "  ·  [ctrl+s] submit  [esc] cancel"
+		hints = m.overlay.title + "  ·  " + overlayHint
 	} else {
 		hints = "[tab] switch pane  [↑↓] move  [enter] open"
 		if m.singlePane() {
