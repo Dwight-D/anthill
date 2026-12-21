@@ -83,7 +83,15 @@ waiting for data).
   Code on the same plan $1.48 / 6.0 min / 28 requests (BENCHMARKS.md). Rung 4 (a web task board
   in three passes, functional / UX / visual, with a self-built Playwright screenshot script that
   pins the clock and asserts stored data): background frame plus one root frame, no handoffs,
-  $1.08 / 5.3 min / 19 requests, peak 65k, 29 screenshots across the passes. Not yet measured: a goal large enough to cross `descent.pushAtFraction`,
+  $1.08 / 5.3 min / 19 requests, peak 65k, 29 screenshots across the passes. Rung 5 (the Spark
+  GUI mission, scenarios/spark-gui.md, WSL): done, $5.75 / 30 min / 66 requests, 3.4k lines in 68
+  files (a Go `internal/gui` package with tests, a seeded deterministic capture script, three
+  screenshot passes), Go build, vet and tests pass, no cap violation. **The root did not honour
+  `descent.pushAtFraction`:** it worked on opus to 241k (80% of the cap) and handed off once
+  (one medium step, $0.10) only after the watchdog's context alert at 240k; the root's own
+  requests were $5.20 of $5.75, mostly cache reads of its large context (6.1M tokens). The push
+  threshold lives only in the prompt; a harness-side steer at the threshold is the open fix
+  (ANT-97). Not yet measured: a goal large enough to cross `descent.pushAtFraction`,
   where tier handoffs should appear (ladder rung 3).
 - **Implications.** Under (b) a frame that does several tasks itself must set each done before
   starting the next; the harness commits a task the moment it is set done (one commit per task).
@@ -112,6 +120,9 @@ waiting for data).
 - **In force: (a).** **Open (ANT-95):** decide from data. `harness metrics` shows the re-reads per child
   (read and search calls on files the parent read in its cycle) and the parent's context at each push; the 2026-12-21 demo had
   2–4 reads per step, so (b)/(c) would save little there. Revisit after a ladder rung 2–3 run.
+  First data point, rung 5 (2026-12-21): one inherit push, parent at push 228k tokens since its
+  anchor (241k live), the child re-read 1 file the parent had read. Forking from the tail (b)
+  would have handed the child a 241k context to save one read: (a) was clearly right here.
 - **Implications.** (b) trades context size in the child for fewer re-reads; anchor-prefix
   cache reads cost 0.1× input, so the saving is mostly the re-reads.
 
