@@ -74,6 +74,7 @@ export function delegateTool(deps: ToolDeps, opts: DelegateToolOptions): ToolDef
           parent: caller.id,
           depth: created.depth,
           tier: created.tier,
+          cap: limits.cap,
         });
 
         const runner = createFrameRunner({

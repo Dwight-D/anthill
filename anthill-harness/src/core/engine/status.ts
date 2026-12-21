@@ -3,6 +3,7 @@ import { systemClock } from '../clock.ts';
 import { readTextIfExists } from '../fsutil.ts';
 import type { Tier } from '../provider.ts';
 import { buildMetrics } from './metrics.ts';
+import { formatWatchValue } from './watchdog.ts';
 import { createEscalationStore } from '../store/escalation-store.ts';
 import { createEventLog, type HarnessEvent } from '../store/event-log.ts';
 import { createFrameStore, type FrameRecord } from '../store/frame-store.ts';
@@ -275,5 +276,20 @@ export async function renderReport(runDir: string): Promise<string> {
     '## Context',
     `Cap ${r.context.cap}; max frame context ${r.context.maxFrameContext}${r.context.maxFrame ? ` (${r.context.maxFrame})` : ''}; cap violations ${r.context.capViolations}.`,
   );
+  const wev = await createEventLog(runDir, systemClock).read({ types: ['watchdog', 'watchdog_stop'] });
+  out.push('', '## Watchdog');
+  for (const e of wev.filter((x) => x.type === 'watchdog_stop')) {
+    const rule = String(e.rule);
+    out.push(
+      `Stopped by the watchdog at ${e.ts}: ${rule} value ${formatWatchValue(rule, Number(e.value))} >= threshold ${formatWatchValue(rule, Number(e.threshold))} (frame ${e.frame ?? '-'}); the run is interrupted and resumable.`,
+    );
+  }
+  for (const e of wev.filter((x) => x.type === 'watchdog')) {
+    const rule = String(e.rule);
+    out.push(
+      `- ${e.ts} ${rule} ${e.frame ?? '-'} value ${formatWatchValue(rule, Number(e.value))} threshold ${formatWatchValue(rule, Number(e.threshold))}`,
+    );
+  }
+  if (wev.length === 0) out.push('No alerts.');
   return out.join('\n') + '\n';
 }

@@ -6,6 +6,7 @@ import { ConfigError, loadConfig, runsDirFor, withDefaults, type HarnessConfig }
 import type { Clock } from './core/clock.ts';
 import { buildMetrics, formatMetrics } from './core/engine/metrics.ts';
 import { buildStatus, fmt, formatStatus, latestRunDir } from './core/engine/status.ts';
+import { followRun, watchLine } from './core/engine/watch-follow.ts';
 import { RunLockHeld } from './core/fsutil.ts';
 import { createGit, NotAGitRepo, type Git } from './core/git.ts';
 import { ProviderIntegrityError, type AgentProvider } from './core/provider.ts';
@@ -26,6 +27,8 @@ Commands:
                                                         frame tree with tokens, tool calls and USD (read-only)
   resume [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>] [--answer <text>]
                                                         resume an interrupted or escalated run
+  watch [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>]
+                                                        follow a run: alerts, push, pop, judge; exits with the run's exit code
 
 Exit codes: 0 done, 1 failed, 2 usage/config error, 3 escalated, 4 interrupted, 5 provider integrity error.
 `;
@@ -42,6 +45,9 @@ export interface CliDeps {
   stdout?: (text: string) => void;
   stderr?: (text: string) => void;
   retryDelayMs?: number;
+  /** `watch` poll interval (default 1000 ms) and sleep (tests inject). */
+  pollMs?: number;
+  sleep?: (ms: number) => Promise<void>;
   /** Install SIGINT/SIGTERM handlers while a run is active. Default true. */
   signals?: boolean;
 }
@@ -60,6 +66,7 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   status: ['workdir', 'config', 'json', 'events', 'log-dir'],
   metrics: ['workdir', 'config', 'json', 'log-dir'],
   resume: ['workdir', 'config', 'answer', 'log-dir'],
+  watch: ['workdir', 'config', 'log-dir'],
 };
 
 export function parseArgs(command: string, argv: string[]): Parsed {
@@ -108,6 +115,9 @@ export function progressLine(e: HarnessEvent): string | undefined {
       return `${e.frame} pop ${e.outcome} max=${fmt(Number(e.maxContextTokens ?? 0))}`;
     case 'delegate':
       return `${e.frame} delegate ${e.child} ${e.tier} ${e.outcome}`;
+    case 'watchdog':
+    case 'watchdog_stop':
+      return watchLine(e);
     default:
       return undefined;
   }
@@ -138,6 +148,7 @@ export async function main(argv: string[], deps: CliDeps = {}): Promise<number> 
     if (command === 'run') return await runCommand(rest, deps, out, err, cwd);
     if (command === 'status') return await statusCommand(rest, deps, out, cwd);
     if (command === 'metrics') return await metricsCommand(rest, deps, out, cwd);
+    if (command === 'watch') return await watchCommand(rest, deps, out, cwd);
     if (command === 'resume') return await resumeCommand(rest, deps, out, err, cwd);
     if (command === undefined || command === '--help' || command === '-h' || command === 'help') {
       out(USAGE);
@@ -281,6 +292,22 @@ async function statusCommand(argv: string[], _deps: CliDeps, out: (t: string) =>
   const report = await buildStatus(runDir, events !== undefined ? { events } : {});
   out(p.flags.has('json') ? JSON.stringify(report, null, 2) + '\n' : formatStatus(report));
   return EXIT.done;
+}
+
+async function watchCommand(argv: string[], deps: CliDeps, out: (t: string) => void, cwd: string): Promise<number> {
+  const p = parseArgs('watch', argv);
+  if (p.positionals.length > 1) throw new UsageError('watch takes at most one run id');
+  const workdir = resolve(cwd, str(p, 'workdir') ?? '.');
+  const runsDir = runsDirFor(loadConfig({ workdir, ...configFileOpt(p), flags: logDirFlag(p, cwd) }), workdir);
+  const runDir = await pickRunDir(runsDir, p.positionals[0]);
+  const rec = await createRunStore(runDir, systemClock).load();
+  out(`watch ${rec.id} ${runDir}\n`);
+  const res = await followRun(runDir, {
+    out: (l) => out(l + '\n'),
+    ...(deps.pollMs !== undefined ? { pollMs: deps.pollMs } : {}),
+    ...(deps.sleep ? { sleep: deps.sleep } : {}),
+  });
+  return res.ended === 'process_gone' ? EXIT.interrupted : exitFor({ status: res.status } as RunRecord);
 }
 
 async function metricsCommand(argv: string[], _deps: CliDeps, out: (t: string) => void, cwd: string): Promise<number> {

@@ -252,3 +252,56 @@ test('withDefaults parses a snapshot that lacks logDir and prices', () => {
   assert.deepEqual(c, DEFAULT_CONFIG);
   assert.throws(() => withDefaults({ budget: { cap: 'x' } }), ConfigError);
 });
+
+// ---------------------------------------------------------------- watchdog (ANT-87)
+
+test('watchdog defaults', () => {
+  withDir((dir) => {
+    const c = loadConfig({ workdir: dir });
+    assert.deepEqual(c.watchdog, {
+      contextFraction: 0.8,
+      windowSeconds: 300,
+      windowTokens: 400000,
+      stallSeconds: 600,
+      frameRetries: 3,
+      budgetUsd: null,
+      budgetTokens: null,
+      hardStop: false,
+      tickSeconds: 15,
+    });
+  });
+});
+
+test('watchdog rejects a bad contextFraction, a non-positive window and unknown keys', () => {
+  const w = DEFAULT_CONFIG.watchdog;
+  for (const bad of [0, -0.1, 1.5]) {
+    assert.equal(HarnessConfigSchema.safeParse({ ...DEFAULT_CONFIG, watchdog: { ...w, contextFraction: bad } }).success, false, `contextFraction ${bad}`);
+    assert.throws(() => withDefaults({ ...DEFAULT_CONFIG, watchdog: { ...w, contextFraction: bad } }), ConfigError);
+  }
+  assert.equal(HarnessConfigSchema.safeParse({ ...DEFAULT_CONFIG, watchdog: { ...w, windowSeconds: 0 } }).success, false);
+  assert.equal(HarnessConfigSchema.safeParse({ ...DEFAULT_CONFIG, watchdog: { ...w, budgetUsd: 0 } }).success, false);
+  assert.equal(HarnessConfigSchema.safeParse({ ...DEFAULT_CONFIG, watchdog: { ...w, bogus: 1 } }).success, false);
+});
+
+test('watchdog thresholds accept null (rule disabled) and 1 for contextFraction', () => {
+  const w = { ...DEFAULT_CONFIG.watchdog, contextFraction: 1, windowTokens: null, stallSeconds: null, frameRetries: null };
+  const r = HarnessConfigSchema.safeParse({ ...DEFAULT_CONFIG, watchdog: w });
+  assert.equal(r.success, true);
+});
+
+test('withDefaults fills watchdog for a snapshot that lacks it', () => {
+  const { watchdog: _w, ...old } = DEFAULT_CONFIG;
+  const c = withDefaults(old);
+  assert.deepEqual(c.watchdog, DEFAULT_CONFIG.watchdog);
+});
+
+test('loadConfig merges a partial watchdog from a config file', () => {
+  withDir((dir) => {
+    const file = join(dir, 'c.json');
+    writeFileSync(file, JSON.stringify({ watchdog: { hardStop: true, budgetTokens: 5000 } }));
+    const c = loadConfig({ workdir: dir, configFile: file });
+    assert.equal(c.watchdog.hardStop, true);
+    assert.equal(c.watchdog.budgetTokens, 5000);
+    assert.equal(c.watchdog.contextFraction, 0.8);
+  });
+});

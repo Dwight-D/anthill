@@ -33,6 +33,7 @@ import { frameToolset } from '../tools/toolsets.ts';
 import { budgetLimits } from './budget.ts';
 import { createFrameRunner, type FrameRunner, type RunResult } from './frame-runner.ts';
 import { FRAME_SYSTEM, HEAD_TURN_SUFFIX } from './prompts.ts';
+import { createWatchdog, type WatchAlert, type Watchdog } from './watchdog.ts';
 import {
   renderAutoSummary,
   renderBackgroundHead,
@@ -89,6 +90,7 @@ interface Session {
   tools: ToolDef[];
   runner: FrameRunner;
   lock: RunLock;
+  watchdog: Watchdog;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -103,6 +105,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
   let currentRunDir = deps.runDir;
   let interruptRequested = false;
   let activeRunner: FrameRunner | undefined;
+  let watchdogStop: WatchAlert | undefined;
 
   const stamp = () => isoSeconds(clock.now());
 
@@ -113,10 +116,23 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     const notes = createNoteStore(runDir, clock);
     const escalations = createEscalationStore(runDir, clock);
     const base = createEventLog(runDir, clock);
-    const events: EventLog = {
-      async append(e) {
+    const watchdog = createWatchdog({
+      config,
+      runDir,
+      runId: basename(runDir),
+      clock,
+      emit: async (e) => {
         await base.append(e);
         deps.onEvent?.({ ts: stamp(), ...e } as HarnessEvent);
+      },
+      onBudgetBreach: stopForWatchdog,
+    });
+    const events: EventLog = {
+      async append(e) {
+        const ev = { ts: stamp(), ...e } as HarnessEvent;
+        await base.append(e);
+        deps.onEvent?.(ev);
+        await watchdog.observe(ev);
       },
       read: (f) => base.read(f),
     };
@@ -134,7 +150,27 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       tools,
       runner,
       lock,
+      watchdog,
     };
+  }
+
+  /** Hard stop on a budget breach: interrupt like a user interruption; never awaits the runner. */
+  function stopForWatchdog(a: WatchAlert): void {
+    if (watchdogStop) return;
+    watchdogStop = a;
+    interruptRequested = true;
+    void activeRunner?.interrupt().catch(() => undefined);
+  }
+
+  async function recordWatchdogStop(s: Session, a: WatchAlert): Promise<void> {
+    await s.events.append({
+      type: 'watchdog_stop',
+      ...(a.frame ? { frame: a.frame } : {}),
+      rule: a.rule,
+      value: a.value,
+      threshold: a.threshold,
+    });
+    await writeReport(s);
   }
 
   // ---- frame creation -------------------------------------------------------------------------
@@ -163,6 +199,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       parent: f.parent,
       depth: f.depth,
       tier: f.tier,
+      cap: config.budget.cap,
       task: f.task,
     });
   }
@@ -664,7 +701,11 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
   async function drive(s: Session): Promise<RunRecord> {
     try {
       for (;;) {
-        if (interruptRequested) return await markInterrupted(s);
+        if (interruptRequested) {
+          const rec = await markInterrupted(s);
+          if (watchdogStop) await recordWatchdogStop(s, watchdogStop);
+          return rec;
+        }
         const run = await s.run.load();
         if (run.status !== 'running') return run;
         const bottom = run.stack.at(-1);
@@ -697,9 +738,12 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
 
   async function guarded(s: Session): Promise<RunRecord> {
     try {
+      s.watchdog.start();
       return await drive(s);
     } finally {
       activeRunner = undefined;
+      s.watchdog.stop();
+      await s.watchdog.finish((await s.run.load().catch(() => undefined))?.status ?? 'failed');
       await s.lock.release();
     }
   }
@@ -717,6 +761,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     async start(input) {
       await git.assertRepo();
       interruptRequested = false;
+      watchdogStop = undefined;
       const source = input.kind === 'file' ? resolve(input.source) : input.source;
       const fileText = input.kind === 'file' ? await readFile(source, 'utf8') : undefined;
       const heading = fileText?.split('\n').find((l) => l.startsWith('# '));
@@ -761,9 +806,12 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     async resume(opts) {
       if (!currentRunDir) throw new Error('resume: no run directory given');
       interruptRequested = false;
+      watchdogStop = undefined;
       const lock = await acquire(currentRunDir);
       const s = open(currentRunDir, lock);
       try {
+        s.watchdog.replay(await s.events.read());
+        s.watchdog.resumed();
         const run = await s.run.load();
         if (run.status === 'done' || run.status === 'failed') {
           throw new Error(`run ${run.id} is ${run.status}; nothing to resume`);
