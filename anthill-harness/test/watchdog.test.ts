@@ -42,6 +42,8 @@ interface Env {
   wd: Watchdog;
   emitted: Omit<HarnessEvent, 'ts'>[];
   breaches: WatchAlert[];
+  /** Calls of the `notify` dep, in order. */
+  notices: { kind: 'watchdog' | 'watchdog_stop'; alert: WatchAlert }[];
   /** Sets the clock `check()` and `resumed()` read, in seconds after T0. */
   at(sec: number): void;
   watchFile(): WatchFile;
@@ -66,6 +68,7 @@ async function withWd(
     const clock: Clock = { now: () => new Date(now) };
     const emitted: Omit<HarnessEvent, 'ts'>[] = [];
     const breaches: WatchAlert[] = [];
+    const notices: Env['notices'] = [];
     const wd = createWatchdog({
       config,
       runDir: dir,
@@ -73,6 +76,7 @@ async function withWd(
       clock,
       emit: opts.emit ?? (async (e) => void emitted.push(e)),
       onBudgetBreach: (a) => void breaches.push(a),
+      notify: (kind, alert) => void notices.push({ kind, alert }),
     });
     current = wd;
     await fn({
@@ -80,6 +84,7 @@ async function withWd(
       wd,
       emitted,
       breaches,
+      notices,
       config,
       at: (sec) => void (now = T0 + sec * 1000),
       watchFile: () => JSON.parse(readFileSync(join(dir, 'watch.json'), 'utf8')) as WatchFile,
@@ -443,6 +448,76 @@ test('budget_usd with hardStop also calls onBudgetBreach', async () => {
     await e.wd.observe(usage(1, 'F-0001', { input: 1_000_000 }));
     assert.equal(e.breaches.length, 1);
     assert.equal(e.breaches[0]!.rule, 'budget_usd');
+  });
+});
+
+// ---------------------------------------------------------------- notify dep (ANT-85)
+
+test('notify is called once per raised alert with kind watchdog', async () => {
+  await withWd({ contextFraction: 0.5 }, async (e) => {
+    await e.wd.observe(frameStart(0, 'F-0001', { cap: 1000 }));
+    await e.wd.observe(usage(1, 'F-0001', { contextTokens: 600 }));
+    assert.equal(e.notices.length, 1);
+    assert.equal(e.notices[0]!.kind, 'watchdog');
+    assert.equal(e.notices[0]!.alert.rule, 'context');
+    assert.equal(e.notices[0]!.alert.frame, 'F-0001');
+    await e.wd.observe(usage(2, 'F-0001', { contextTokens: 700 }));
+    assert.equal(e.notices.length, 1, 'a latched alert is not notified again');
+  });
+});
+
+test('notify: hardStop on a budget rule sends watchdog then watchdog_stop, once', async () => {
+  await withWd({ hardStop: true, budgetTokens: 1000, budgetUsd: 0.001 }, async (e) => {
+    await e.wd.observe(frameStart(0, 'F-0001', { cap: 1000, tier: 'large' }));
+    await e.wd.observe(usage(1, 'F-0001', { input: 2000 }));
+    const kinds = e.notices.map((n) => n.kind);
+    assert.equal(kinds.filter((k) => k === 'watchdog_stop').length, 1, 'one stop notice for two breaching rules');
+    assert.equal(kinds.filter((k) => k === 'watchdog').length, 2, 'one watchdog notice per rule');
+    assert.equal(kinds.indexOf('watchdog') < kinds.indexOf('watchdog_stop'), true);
+  });
+});
+
+test('notify: no watchdog_stop without hardStop or for a non-budget rule', async () => {
+  await withWd({ hardStop: false, budgetTokens: 100 }, async (e) => {
+    await e.wd.observe(frameStart(0, 'F-0001'));
+    await e.wd.observe(usage(1, 'F-0001', { input: 500 }));
+    assert.deepEqual(e.notices.map((n) => n.kind), ['watchdog']);
+  });
+  await withWd({ hardStop: true, contextFraction: 0.5 }, async (e) => {
+    await e.wd.observe(frameStart(0, 'F-0001', { cap: 1000 }));
+    await e.wd.observe(usage(1, 'F-0001', { contextTokens: 600 }));
+    assert.deepEqual(e.notices.map((n) => n.kind), ['watchdog']);
+  });
+});
+
+test('notify: a throwing notify never reaches the caller', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-watchdog-'));
+  try {
+    const emitted: Omit<HarnessEvent, 'ts'>[] = [];
+    const wd = createWatchdog({
+      config: { ...DEFAULT_CONFIG, provider: 'fake', watchdog: { ...OFF, budgetTokens: 100 } },
+      runDir: dir,
+      runId: 'run-x',
+      clock: { now: () => new Date(T0) },
+      emit: async (e) => void emitted.push(e),
+      onBudgetBreach: () => undefined,
+      notify: () => {
+        throw new Error('boom');
+      },
+    });
+    await wd.observe(frameStart(0, 'F-0001'));
+    await wd.observe(usage(1, 'F-0001', { input: 500 }));
+    assert.equal(emitted.filter((x) => x.type === 'watchdog').length, 1);
+    wd.stop();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('notify: replay of existing events does not notify', async () => {
+  await withWd({ budgetTokens: 100 }, async (e) => {
+    e.wd.replay([frameStart(0, 'F-0001'), usage(1, 'F-0001', { input: 500 })]);
+    assert.equal(e.notices.length, 0);
   });
 });
 

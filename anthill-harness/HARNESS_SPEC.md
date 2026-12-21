@@ -178,7 +178,7 @@ anthill-harness/
   tsconfig.json
   .gitignore                    node_modules/, .harness/
   src/
-    cli.ts                      argv parsing, commands run/status/resume, exit codes
+    cli.ts                      argv parsing, commands run/status/metrics/resume/answer/watch, exit codes
     app.ts                      buildHarness(config, opts?): wires provider, stores, engine
     config.ts                   HarnessConfig zod schema, defaults, loadConfig()
     core/
@@ -207,6 +207,7 @@ anthill-harness/
         status.ts               buildStatus(runDir): StatusReport; formatStatus(); renderReport()
         metrics.ts              buildMetrics(runDir): MetricsReport; formatMetrics(); priceFor(); usdOf()
         watchdog.ts             createWatchdog(): rules, latch, raise(), watch.json, replay, tick (§8.1)
+        notify.ts               createNotifier(), watchNotice(), resumeCommand(), runHook(): supervisor channel (§8.2)
         watch-follow.ts         followRun(), watchLine(): the read-only follower behind `watch` (§11)
       tools/
         frame-tools.ts          push_step, complete_step, fail_step, escalate
@@ -680,7 +681,22 @@ export interface Watchdog {
   finish(status: RunStatus): Promise<void>;        // final check; watch.json carries the final status
   snapshot(): WatchFile;
 }
-/** createWatchdog({config, runDir, runId, clock, emit, onBudgetBreach?}) */
+/** createWatchdog({config, runDir, runId, clock, emit, onBudgetBreach?, notify?}); `notify(kind, alert)`
+ *  is called from raise() only (kind `watchdog`, and `watchdog_stop` once per run session) and must return at once. */
+
+// core/engine/notify.ts (provider-neutral; §8.2)
+export type NoticeKind = 'escalation' | 'run_end' | 'watchdog' | 'watchdog_stop';
+export interface Notice { ts: string; runId: string; runDir: string; workdir: string; kind: NoticeKind;
+  frame?: string; summary: string; status?: RunStatus; error?: string;
+  escalation?: string; question?: string; options?: string[]; path?: string;
+  rule?: WatchRule; scope?: 'frame' | 'run'; value?: number; threshold?: number; resume?: string }
+export interface Notifier {
+  readonly enabled: boolean;                       // an outbox or a command is configured
+  readonly outbox: string | undefined;             // the resolved outbox path
+  send(body: Omit<Notice, 'ts' | 'runId' | 'runDir' | 'workdir'>): void;  // queue; returns at once
+  flush(): Promise<void>;                          // resolves when the queue is empty; never rejects
+}
+/** createNotifier({config: config.notify, workdir, runDir, clock, emit}) */
 ```
 
 ---
@@ -906,7 +922,7 @@ semantics differ.
 | `push_step` | `brief: string` (≤ `distill.briefMaxTokens`), `criteria: string` (≤ `briefMaxTokens`; how you will judge the step's outcome), `next: string` (≤ `BREADCRUMB_MAX_TOKENS`; the child's first moves), `then: string` (≤ `BREADCRUMB_MAX_TOKENS`; what you do after it returns: push a further step, or complete), `task?: string`, `refs?: string[]` (paths of notes, tasks, reports the child should read), `tier?: 'small' \| 'medium' \| 'large'` (the child's model tier; default `config.models.frame`) | yes | Records intent `push`. Errors: verdict gate (§5.4 B); depth would exceed `limits.maxDepth`; task unknown or `done`; a text over its cap; a ref that does not exist; caller is a delegate. A ref is an absolute path, a path relative to the run directory, or a path relative to the workdir (first that exists); the child's head lists it as an absolute path. |
 | `complete_step` | `outcome: 'done'\|'partial'\|'blocked'`, `summary: string` (≤ `summaryMaxTokens`; background frame: ≤ `backgroundMaxTokens`), `files?: string[]`, `assessment?: string` (≤ `summaryMaxTokens`; each success criterion met / not met, with evidence), `charter?: {intent: string, criteria: string[], values: string[], baseline?: string, scope?: string}` (rendered ≤ `planMaxTokens`), `next?: string` (≤ `BREADCRUMB_MAX_TOKENS`) | yes | Records intent `complete`. Errors: verdict gate; root or step frame without `assessment`; background frame without `charter` (with at least one criterion) or without `next`; `charter` or `next` from a non-background frame. Root frame: only `outcome: 'done'` accepted (others error: "use fail_step"). |
 | `fail_step` | `reason: string` (≤ `summaryMaxTokens`) | yes | Records intent `fail`. |
-| `escalate` | `question: string`, `context: string`, `options?: string[]` | yes | Creates `E-NNNN`, records intent `escalate`. |
+| `escalate` | `question: string`, `context: string`, `options?: string[]` | yes | Creates `E-NNNN`, records intent `escalate`. Used for a decision only the user can make, and when the frame is blocked by the harness or its environment (§6.4). |
 | `judge_step` | `child: string`, `verdict: 'accept'\|'rework'\|'reject'`, `reason: string` (≤ `summaryMaxTokens`; judged against the criteria you set) | no | Only for the caller's `awaitingVerdict` child (else error). Sets child.verdict, clears awaitingVerdict. Linked task: `accept` + child outcome `done` → status `done` (committed at cycle end, §5.9); `accept` + other outcome → status unchanged, Log += "accepted <outcome>: <reason first line>"; `rework` → `in-progress`, Log += "rework: <reason first line>"; `reject` → `blocked`, Log += "rejected: <reason first line>". Event `judge`. Returns the task's new one-line status (or "recorded" when no task). |
 | `task_create` | `title`, `summary`, `description`, `acceptance`, `priority?`, `order?`, `parent?` | no | Creates `T-NNNN`; returns id and path. |
 | `task_update` | `id`, `status?`, `title?`, `summary?`, `priority?`, `order?`, `acceptance?`, `evidence?` (appended), `log?` (appended) | no | Updates; returns the new one-line status. Error: a step frame sets `status: done` (a step's task becomes done when its parent accepts it with `judge_step`; the root may set done directly). |
@@ -962,7 +978,7 @@ specific text so it is byte-identical across runs) states:
 - Briefs are self-contained: the child sees your head, not your current work.
 - Never commit, push, or change git branches; the harness commits each
   completed task itself.
-- Escalate only when the goal cannot proceed without a user decision.
+- Escalate when the goal cannot proceed without a user decision, or when you are blocked. Blocked means the harness lacks a capability you need, a harness bug, or a technical restriction (environment, tooling) stops you; then stop all work and escalate and do not work around it. A feature missing from the target project is not a blocker: you may change the target within your mission.
 - Each frame is a checkpoint. When your work narrows to a subgoal, push it
   with a self-contained brief, the criteria you will judge it by, the
   child's first moves (`next`), and what you will do after it returns
@@ -977,7 +993,10 @@ specific text so it is byte-identical across runs) states:
   with evidence.
 
 `DELEGATE_SYSTEM`: you are a subagent with a small context; do exactly the
-brief; write long outputs to files; finish with `report`.
+brief; write long outputs to files; finish with `report`. A delegate has no `escalate`
+tool: when it is blocked (the harness lacks a capability it needs, a harness bug, or a technical
+restriction such as environment or tooling) it stops and reports outcome `blocked` naming the
+blocker, and does not work around it; its caller escalates.
 
 `HEAD_TURN_SUFFIX`: "State your checkpoint contract for this frame in at
 most 8 lines, under three labels. Approach: how you will proceed. Success
@@ -1107,7 +1126,8 @@ One JSON object per line, `{ts, type, frame?, ...}`. Types and fields:
 | `commit_failed` | `task`, `error` |
 | `plan_write` | `chars` |
 | `escalation` | `id` |
-| `error` | `message`, `where` |
+| `notify` | `kind` (a notice kind, §8.2), `outbox` (boolean: the line was appended), `command` (`ok`, `failed`, `timeout` or `none`), `ms` |
+| `error` | `message`, `where` (`watchdog`, `report`, `provider_integrity`, `notify`, …) |
 | `run_end` | `status`, `maxContextTokens` (max over all frames), `capViolations` |
 
 ### 7.8 `report.md`
@@ -1344,7 +1364,7 @@ A `null` threshold disables a rule. A rule fires when value >= threshold.
   `run_end`, and on a timer every `tickSeconds`, so a silent hang still trips `stall`. Watchdog
   failures never reach the run: the first is logged as `error` with `where: watchdog`, later ones
   are swallowed.
-- **`raise`.** One function emits every alert; a supervisor channel attaches there.
+- **`raise`.** One function emits every alert. After the `watchdog` event it calls `deps.notify('watchdog', alert)`; for a budget alert with `hardStop` it also calls the hard-stop hook and, once per run session (reset by `resume`), `deps.notify('watchdog_stop', alert)`. A throwing `notify` never reaches the run. Replay never notifies.
 - **`watch.json`.** Rewritten atomically on every check: `schema`, `runId`, `status` (`running`,
   then the final run status), `updatedAt`, `activeFrame`, `liveContext {frame, tokens, cap,
   fraction}`, `tokens {input, cacheRead, cacheWrite, output, churn}`, `usd`, `window {seconds,
@@ -1357,6 +1377,48 @@ A `null` threshold disables a rule. A rule fires when value >= threshold.
 - **Resume.** `resume` replays the log: totals and latches are restored and no event is emitted.
   A budget alert that stopped the run stays latched, so the resumed run continues past that
   budget without a second stop. The stall clock restarts at the resume.
+
+### 8.2 Supervisor channel (`core/engine/notify.ts`)
+
+A supervisor session (a person or an agent watching the run) learns of escalations, run ends and
+watchdog alerts through two optional channels configured by `notify` (§12): an outbox file and a
+command. Both receive the same JSON object, a `Notice`.
+
+- **Kinds.** `escalation` (the run paused for an answer), `run_end` (done, failed, interrupted, or
+  an exception escaped the engine), `watchdog` (each raised alert), `watchdog_stop` (a budget
+  breach with `hardStop` is interrupting the run; once per run session).
+- **Shape.** `ts`, `runId`, `runDir`, `workdir`, `kind`, `summary` (one line) always; `frame` when
+  known. `escalation` adds `escalation` (id), `question`, `options`, `path` (the escalation file)
+  and `resume` (`anthill-harness answer <runId> "<answer>" --workdir … --log-dir …`). `run_end`
+  adds `status`, `error` (an escaped exception) and, for `interrupted` or `running`, `resume`.
+  The watchdog kinds add `rule`, `scope`, `value`, `threshold`.
+- **Summaries.** `escalated E-0001 (F-0002): <question first line>`; `run done: <outcome first
+  line>`, `run failed: …`, `run interrupted; resumable`, `run interrupted by the watchdog: <rule>
+  value=<v> threshold=<t>; resumable`, `run stopped by an error: <first line>`;
+  `<frame|-> watchdog <rule> value=<v> threshold=<t>`; `<frame|-> watchdog STOP <rule> value=<v>
+  threshold=<t>: run interrupting, resumable`.
+- **Delivery.** `send` stamps the notice, queues it on one promise chain and returns at once; the
+  run never waits on a delivery. One delivery appends the JSON line to the outbox (parent
+  directories created; a relative path resolves against the workdir), then runs the command
+  (argv, no shell, cwd = workdir, the line plus a newline on stdin; a shell is `["sh","-c","…"]`),
+  then appends the trace event `notify`. Notices are delivered in order.
+- **Failures.** A non-zero exit, a signal, a spawn failure, an unwritable outbox or a command still
+  running after `timeoutSeconds` (it is killed) each append one `error` event with `where:
+  notify`. The run continues and its exit code is unchanged. A child that exits without reading
+  stdin is not an error by itself.
+- **Ordering.** The terminal notice (escalation or run end) is sent by the engine after the
+  watchdog's final check and after the run lock is released, so a supervisor's `answer` or
+  `resume` can take the lock at once; the engine then flushes the queue before returning.
+- **Outbox in the workdir.** An outbox path inside the workdir is excluded from task commits
+  (§5.9).
+- **Limits.** `resume` that fails before the engine starts sends nothing. A second SIGINT exits
+  the process at once and may lose queued notices.
+
+Supervisor side: start a Monitor on `tail -f <outbox>` (or on `anthill-harness watch <run>`). Each
+outbox line is one event. On an `escalation` line read the file at `path`, decide, then run
+`anthill-harness answer <run> "<text>"` (the `resume` field of the line gives the full command).
+On `run_end` with `interrupted`, run `anthill-harness resume <run>`. A command hook must return
+quickly; it is killed after `timeoutSeconds`.
 
 ---
 
@@ -1488,14 +1550,15 @@ anchors of a resumable run live in them).
 | Provider error | retry once (§5.4 B); then frame `failed` | — |
 | `ContinuationRejected` | fallback §5.6 | — |
 | Tool handler throws | the tool returns `isError` with the message; event `error`; the frame continues | — |
-| Escalation | run `escalated`; prints the escalation file path and the `resume --answer` command | 3 |
+| Escalation | run `escalated`; prints the escalation file path and the `resume --answer` / `answer` commands; notice kind `escalation` (§8.2) | 3 |
+| Notify outbox or command fails or times out | event `error` (`where: notify`); the run continues | — |
 | SIGINT / SIGTERM | first signal: interrupt the active run, mark the active frame `pending` with `pending: resumed`, run `interrupted`, release lock; second signal: exit immediately | 4 |
 | Watchdog budget breach with `hardStop` | run `interrupted` and resumable; event `watchdog_stop`; reported in `report.md` | 4 |
 | Run finished `failed` | `report.md` written | 1 |
 | Run finished `done` | `report.md` written | 0 |
 | Limits: `maxFrames` reached | run `failed`, reason "frame limit" | 1 |
 
-`resume [run-id] [--answer <text>]`:
+`resume [run-id] [--answer <text>]` (`answer <run-id> <text>` follows the same steps with the text as the answer and refuses a run that is not `escalated`, exit 2):
 1. Load `run.json` (latest run when no id); refuse `done`/`failed` runs.
 2. Acquire the lock. Frames in status `running` become `pending` with
    `pending: {kind:'resumed'}`.
@@ -1522,6 +1585,7 @@ anthill-harness run <goal-text | plan-file> [--workdir <dir>] [--config <file>]
 anthill-harness status [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>] [--json] [--events <n>]
 anthill-harness metrics [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>] [--json]
 anthill-harness resume [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>] [--answer <text>]
+anthill-harness answer <run-id> <text> [--workdir <dir>] [--config <file>] [--log-dir <dir>]
 anthill-harness watch [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>]
 ```
 
@@ -1564,6 +1628,7 @@ anthill-harness watch [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir 
   ```
   `--json` prints the `MetricsReport` object (the same data, also written as `metrics.json`).
 - `resume`: §10.
+- `answer`: `answer <run-id> <text>` answers the open escalation of an escalated run and resumes it, the same path as `resume --answer <text>` (§10). Exactly two positionals; a run that is not `escalated`, an unknown run or a wrong argument count exits 2. Otherwise the exit codes of `resume`. Text beginning with `--` is parsed as an option and rejected.
 - `watch`: read-only follower of `events.jsonl`, suited to a Claude Code Monitor. Prints
   `watch <id> <runDir>`, then one line per event as it is appended, then `run <id> <status>`, and
   exits with the run's exit code (0 done, 1 failed, 3 escalated, 4 interrupted). When the run's
@@ -1618,6 +1683,7 @@ snapshot.
     "contextFraction": 0.8, "windowSeconds": 300, "windowTokens": 400000, "stallSeconds": 600,
     "frameRetries": 3, "budgetUsd": null, "budgetTokens": null, "hardStop": false, "tickSeconds": 15
   },
+  "notify": { "outbox": null, "command": null, "timeoutSeconds": 10 },
   "claude": { "cliPath": null }
 }
 ```
@@ -1628,6 +1694,11 @@ snapshot.
 frame; `budgetUsd` and `budgetTokens` the run budget (churn tokens); `hardStop` makes a budget
 breach interrupt the run; `tickSeconds` the timer period. Every threshold except `windowSeconds`
 accepts `null` (rule off).
+
+`notify` (§8.2): `outbox` is a file path (relative: against the workdir) or null; `command` is an
+argv array (at least one element, no shell) or null; `timeoutSeconds` (positive, fractions
+allowed) bounds one command run. Both channels are off by default. The run's snapshot fixes
+`notify` at `run` time.
 
 `logDir` (string or null): when set, run directories (and `runs.jsonl`) live under it instead of
 `runsDir`; a relative value resolves against the workdir. `prices` maps a model key to USD per

@@ -178,7 +178,7 @@ export function escalateTool(deps: ToolDeps): ToolDef {
   return defineTool({
     name: 'escalate',
     description:
-      'Ask the user a question when the goal cannot proceed without a decision. The run pauses until it is answered.',
+      'Ask the user a question when the goal cannot proceed without a decision, or when you are blocked by the harness or the environment. The run pauses until it is answered.',
     schema: { question: z.string().min(1), context: z.string(), options: z.array(z.string()).optional() },
     endsFrame: true,
     handler: wrap(deps, 'escalate', async (a: { question: string; context: string; options?: string[] }, ctx) => {

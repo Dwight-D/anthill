@@ -640,3 +640,72 @@ test('the CLI runs when started through a symlink to cli.ts', (t) => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ---------------------------------------------------------------- answer (ANT-85)
+
+test('answer: parseArgs takes workdir, config and log-dir and rejects --json', () => {
+  const p = parseArgs('answer', ['run-1', 'sqlite', '--workdir', '/w', '--config', 'c.json', '--log-dir', '/l']);
+  assert.deepEqual(p.positionals, ['run-1', 'sqlite']);
+  assert.equal(p.flags.get('log-dir'), '/l');
+  assert.throws(() => parseArgs('answer', ['run-1', 'x', '--json']), /json/);
+});
+
+test('answer: USAGE names the command and its arguments', () => {
+  assert.match(USAGE, /answer <run-id> <text>/);
+});
+
+test('answer resumes an escalated run to done with the answer text', async () => {
+  await withCli(escalating(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 3);
+    const dir = c.runDirs()[0]!;
+    const id = runNames(c.runsDir)[0]!;
+    assert.match(c.stdout(), /anthill-harness answer/);
+    assert.equal(await c.go(['answer', id, 'sqlite']), 0);
+    const rec = await createRunStore(dir, fixedClock()).load();
+    assert.equal(rec.status, 'done');
+    const escDir = join(dir, 'escalations');
+    const files = readdirSync(escDir);
+    assert.ok(files.length >= 1);
+    assert.match(readFileSync(join(escDir, files[0]!), 'utf8'), /sqlite/);
+  });
+});
+
+test('answer on a run that is not escalated exits 2', async () => {
+  await withCli(happy(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 0);
+    const id = runNames(c.runsDir)[0]!;
+    c.err.length = 0;
+    assert.equal(await c.go(['answer', id, 'sqlite']), 2);
+    assert.match(c.stderr(), /escalated/);
+  });
+});
+
+test('answer with the wrong argument count exits 2', async () => {
+  await withCli(escalating(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 3);
+    const id = runNames(c.runsDir)[0]!;
+    assert.equal(await c.go(['answer', id]), 2);
+    assert.equal(await c.go(['answer']), 2);
+    assert.equal(await c.go(['answer', id, 'a', 'b']), 2);
+    const rec = await createRunStore(c.runDirs()[0]!, fixedClock()).load();
+    assert.equal(rec.status, 'escalated');
+  });
+});
+
+test('answer for an unknown run exits 2', async () => {
+  await withCli(escalating(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 3);
+    assert.equal(await c.go(['answer', 'nope', 'x']), 2);
+  });
+});
+
+test('answer --log-dir finds the run', async () => {
+  await withCli(escalating(), async (c) => {
+    const logDir = join(c.dir, 'logs');
+    assert.equal(await c.go(['run', 'Build the widget now', '--log-dir', logDir]), 3);
+    const id = runNames(logDir)[0]!;
+    assert.equal(await c.go(['answer', id, 'sqlite', '--log-dir', logDir]), 0);
+    const rec = await createRunStore(join(logDir, id), fixedClock()).load();
+    assert.equal(rec.status, 'done');
+  });
+});

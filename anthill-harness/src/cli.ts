@@ -27,6 +27,8 @@ Commands:
                                                         frame tree with tokens, tool calls and USD (read-only)
   resume [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>] [--answer <text>]
                                                         resume an interrupted or escalated run
+  answer <run-id> <text> [--workdir <dir>] [--config <file>] [--log-dir <dir>]
+                                                        answer an escalated run and resume it
   watch [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>]
                                                         follow a run: alerts, push, pop, judge; exits with the run's exit code
 
@@ -66,6 +68,7 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   status: ['workdir', 'config', 'json', 'events', 'log-dir'],
   metrics: ['workdir', 'config', 'json', 'log-dir'],
   resume: ['workdir', 'config', 'answer', 'log-dir'],
+  answer: ['workdir', 'config', 'log-dir'],
   watch: ['workdir', 'config', 'log-dir'],
 };
 
@@ -150,6 +153,7 @@ export async function main(argv: string[], deps: CliDeps = {}): Promise<number> 
     if (command === 'metrics') return await metricsCommand(rest, deps, out, cwd);
     if (command === 'watch') return await watchCommand(rest, deps, out, cwd);
     if (command === 'resume') return await resumeCommand(rest, deps, out, err, cwd);
+    if (command === 'answer') return await answerCommand(rest, deps, out, err, cwd);
     if (command === undefined || command === '--help' || command === '-h' || command === 'help') {
       out(USAGE);
       return command === undefined ? EXIT.usage : EXIT.done;
@@ -231,6 +235,7 @@ async function finish(rec: RunRecord, runDir: string, out: (t: string) => void):
     if (id) {
       out(`escalation: ${join(runDir, 'escalations', `${id}.md`)}\n`);
       out(`answer with: anthill-harness resume ${rec.id} --answer "<text>"\n`);
+      out(`or: anthill-harness answer ${rec.id} "<text>"\n`);
     }
   }
   return exitFor(rec);
@@ -341,20 +346,47 @@ async function resumeCommand(
 ): Promise<number> {
   const p = parseArgs('resume', argv);
   if (p.positionals.length > 1) throw new UsageError('resume takes at most one run id');
+  return resumeRun(p, p.positionals[0], str(p, 'answer'), false, deps, out, cwd);
+}
+
+async function answerCommand(
+  argv: string[],
+  deps: CliDeps,
+  out: (t: string) => void,
+  _err: (t: string) => void,
+  cwd: string,
+): Promise<number> {
+  const p = parseArgs('answer', argv);
+  if (p.positionals.length !== 2) throw new UsageError('answer needs a run id and the answer text');
+  return resumeRun(p, p.positionals[0], p.positionals[1], true, deps, out, cwd);
+}
+
+/** The path `resume` and `answer` share; `answerOnly` refuses a run that is not escalated. */
+async function resumeRun(
+  p: Parsed,
+  runId: string | undefined,
+  answer: string | undefined,
+  answerOnly: boolean,
+  deps: CliDeps,
+  out: (t: string) => void,
+  cwd: string,
+): Promise<number> {
   const searchDir = resolve(cwd, str(p, 'workdir') ?? '.');
   const runsDir = runsDirFor(
     loadConfig({ workdir: searchDir, ...configFileOpt(p), flags: logDirFlag(p, cwd) }),
     searchDir,
   );
-  const runDir = await pickRunDir(runsDir, p.positionals[0]);
+  const runDir = await pickRunDir(runsDir, runId);
   const record = await createRunStore(runDir, deps.clock ?? systemClock).load();
   // the snapshot is the config of the run; parse again so a corrupt snapshot is a config error
   const config = withDefaults(record.config);
   if (!deps.provider && config.provider !== 'claude') {
     throw new ConfigError(`provider "${config.provider}" is not available on the command line; only "claude" is`);
   }
+  if (answerOnly && record.status !== 'escalated') {
+    throw new UsageError(`run ${record.id} is ${record.status}; answer needs an escalated run (use resume)`);
+  }
   await (deps.git ?? createGit(record.workdir)).assertRepo();
-  const answer = str(p, 'answer');
   if (record.status === 'done' || record.status === 'failed') {
     throw new UsageError(`run ${record.id} is ${record.status}; nothing to resume`);
   }
