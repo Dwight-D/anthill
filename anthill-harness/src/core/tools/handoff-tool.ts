@@ -52,6 +52,11 @@ export function handoffTool(deps: ToolDeps): ToolDef {
       if (frame.kind === 'delegate') return fail('fresh children cannot hand off');
       const tasked = a.task !== undefined;
       const inherit = a.context === 'inherit';
+      if (frame.kind === 'background' && (inherit || tasked)) {
+        return fail(
+          'the background frame surveys and writes the charter; the root does the work. End with complete_step (summary, charter, next); only an untasked fresh handoff (a read or survey) is allowed here',
+        );
+      }
       if (inherit || tasked) {
         const g = gate(frame);
         if (g) return g;

@@ -8,6 +8,10 @@ export interface ClaudeExtensions {
   contextProbe(
     frameId: string,
   ): Promise<{ totalTokens: number; maxTokens: number; isAutoCompactEnabled: boolean } | undefined>;
+  /** The context probe taken at the frame's system/init, before its first request; undefined when none was taken. */
+  initProbe(
+    frameId: string,
+  ): { totalTokens: number; maxTokens: number; isAutoCompactEnabled: boolean } | undefined;
   /** Claude session ids created by this provider instance (for cleanup / diagnostics). */
   sessionIds(): string[];
   /** deleteSession() for each id (R§2). */
