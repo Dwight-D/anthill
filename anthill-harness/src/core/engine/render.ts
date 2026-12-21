@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { DEFAULT_CONFIG } from '../../config.ts';
 import { budgetLimits } from './budget.ts';
 import type { DoneReason } from '../provider.ts';
-import type { Charter, FrameRecord, FrameStore } from '../store/frame-store.ts';
+import type { Answer, Charter, FrameRecord, FrameStore, Way } from '../store/frame-store.ts';
 import type { EscalationStore } from '../store/escalation-store.ts';
 import type { NoteStore } from '../store/note-store.ts';
 import type { RunStore } from '../store/run-store.ts';
@@ -82,6 +82,8 @@ export interface RootHeadArgs {
   lead?: boolean;
   /** Content of the run's input file (file or plan goal), shown to a lead root so it need not inquire to read its goal. */
   goalText?: string;
+  /** A run on a line of questions: the head holds the goal and the Harness lines only. */
+  questions?: boolean;
 }
 
 /** Character cap on the goal text a lead root head carries. */
@@ -93,6 +95,13 @@ function renderGoalText(text: string, runDir: string): string {
 }
 
 export function renderRootHead(a: RootHeadArgs): string {
+  if (a.questions) {
+    const body = a.goalText ? `\n\n${renderGoalText(a.goalText, a.runDir)}` : '';
+    return (
+      `# Goal\n${a.goal}${body}\n\n# Harness\nRun directory: ${a.runDir}  Workdir: ${a.workdir}\n` +
+      `Frame: ${a.frameId} (root, depth 0). Context cap per frame: ${a.cap} tokens.\n`
+    );
+  }
   const goalBody = a.lead && a.goalText ? `\n\n${renderGoalText(a.goalText, a.runDir)}` : '';
   return (
     `# Goal\n${a.goal}${goalBody}\n\n# Goal definition (pinned)\n${a.charter}\n\n# Background (distilled)\n${a.background}\n\n` +
@@ -147,6 +156,61 @@ export function renderInquiryHead(a: InquiryHeadArgs): string {
   if (a.scope) out += `\n## Scope\n${a.scope}\n`;
   if (a.concepts) out += `\n## Concepts you were given\n${a.concepts}\n`;
   return out;
+}
+
+/** One segment of the line: the frame's want and its newest facts. */
+export function lineSegment(f: FrameRecord, goal: string): string {
+  const want = f.state?.want ?? f.descent?.question ?? firstLine(goal);
+  const newest = f.state?.newest ?? [];
+  return newest.length > 0 ? `${want}: ${newest.join('; ')}` : want;
+}
+
+/** The breadcrumb from the root down to `frameId`: each level's want and newest facts, joined with ` > `. */
+export async function renderLine(frames: FrameStore, frameId: string, goal: string): Promise<string> {
+  const segs: string[] = [];
+  for (let f: FrameRecord | undefined = await frames.get(frameId); f; f = f.parent ? await frames.get(f.parent) : undefined) {
+    segs.unshift(lineSegment(f, goal));
+  }
+  return segs.join(' > ');
+}
+
+export interface DescentHeadArgs {
+  frameId: string;
+  depth: number;
+  parent: string;
+  line: string;
+  question: string;
+  use: string;
+  way: Way;
+  scope?: string;
+  refs: string[];
+  scratch?: string;
+}
+
+const WAY_END = 'If another way fits better, use it and name it in answer (way).';
+
+/** The head of a child opened by descend (DESCENT_SPEC). It never carries the parent's open questions. */
+export function renderDescentHead(a: DescentHeadArgs): string {
+  const wayText: Record<Way, string> = {
+    look: 'Read the material and report what it shows. Change nothing.',
+    try: `Run a throwaway experiment. Its product is discarded; only what it showed is kept. Work under ${a.scratch ?? 'a scratch directory'} or restore what you change.`,
+    make: 'Produce a real increment. The harness commits the work tree when you answer. Report what now exists and what making it revealed.',
+  };
+  let out =
+    `# Frame ${a.frameId} (depth ${a.depth}), opened by ${a.parent} on a line of questions\n` +
+    `## Line\n${a.line}\n\n## Your question\n${a.question}\n\n## What the answer is used for\n${a.use}\n\n` +
+    `## Expected way: ${a.way}\n${wayText[a.way]} ${WAY_END}\n`;
+  if (a.scope) out += `\n## Where to look\n${a.scope}\n`;
+  if (a.refs.length > 0) out += `\n## References\n${a.refs.map((r) => `- ${r}`).join('\n')}\n`;
+  return out;
+}
+
+/** The answer as plain lines; also the summary of the returning frame. */
+export function renderAnswer(a: Answer): string {
+  const lines = a.facts.map((f) => `- ${f}`);
+  if (a.reframe) lines.push(`Changes the picture: ${a.reframe}`);
+  if (a.pointers.length > 0) lines.push('Pointers:', ...a.pointers.map((p) => `- ${p}`));
+  return lines.join('\n');
 }
 
 export interface FreshHeadArgs {
@@ -204,7 +268,7 @@ export async function renderFreshResult(
 /** `renderPrefix(F)`: heads (pins) and approaches (contracts) from the top ancestor down to F. */
 export async function renderPrefix(frames: FrameStore, frame: FrameRecord): Promise<string> {
   const chain: FrameRecord[] = [];
-  for (let f: FrameRecord | undefined = frame; f; f = f.parent ? await frames.get(f.parent) : undefined) {
+  for (let f: FrameRecord | undefined = frame; f; f = f.parent && !f.descent ? await frames.get(f.parent) : undefined) {
     chain.unshift(f);
   }
   let out = '# Stack context\n';
@@ -317,6 +381,77 @@ async function contextUse(d: RenderDeps, f: FrameRecord): Promise<number> {
   return 0;
 }
 
+function budgetLines(f: FrameRecord, used: number, limits: { cap: number; soft: number; hard: number }): string[] {
+  return [
+    `Context use: ${used} of ${limits.cap} tokens (${Math.round((used / limits.cap) * 100)}% of the cap).`,
+    `Anchor context ${f.anchor?.contextTokens ?? 0} tokens; soft ${limits.soft}; hard ${limits.hard}; cap ${limits.cap}.`,
+  ];
+}
+
+async function lastQuestionsResult(d: RenderDeps, f: FrameRecord): Promise<string> {
+  const p = f.pending;
+  if (!p || p.kind === 'first') return 'None (first cycle).';
+  switch (p.kind) {
+    case 'pop': {
+      const c = await d.frames.get(p.child);
+      const desc = c.descent;
+      if (c.answer) {
+        const a = c.answer;
+        const lines = [`${c.id} (${desc?.way ?? 'look'}, ${c.tier}) answered: ${desc?.question ?? ''}`];
+        if (desc) lines.push(`Used for: ${desc.use}`);
+        if (a.way && a.way !== desc?.way) lines.push(`Answered by: ${a.way}`);
+        lines.push('Facts:', ...a.facts.map((x) => `- ${x}`));
+        if (a.reframe) lines.push(`Changes the picture: ${a.reframe}`);
+        if (a.pointers.length > 0) lines.push('Pointers:', ...a.pointers.map((x) => `- ${x}`));
+        return lines.join('\n');
+      }
+      const summary = (await d.frames.summary(c.id)) ?? '';
+      return `${c.id} (${desc?.way ?? 'child'}) returned without an answer: outcome ${c.outcome ?? 'failed'}.\n${summary}`;
+    }
+    case 'nudge':
+      return 'Your last cycle ended without descend, answer, fail_step or escalate. End this cycle with one of them.';
+    case 'answer': {
+      const e = await d.escalations.get(p.escalation);
+      return `User answer to ${e.id} (${firstLine(e.question)}):\n${e.answer ?? ''}`;
+    }
+    case 'resumed':
+      return 'The run was resumed after an interruption. Check your frame before continuing.';
+    case 'overflow_retry': {
+      const auto = (await d.frames.summary(f.id)) ?? '';
+      return `Your last cycle hit the context limit and was stopped. Auto-summary:\n${auto}\nDo less per cycle: descend with a narrower question.`;
+    }
+  }
+}
+
+/** The cycle message of a frame on a line of questions (DESCENT_SPEC): last result, the frame, the line. */
+export async function renderQuestionsCycle(d: RenderDeps, f: FrameRecord): Promise<string> {
+  const run = await d.run.load();
+  const lead = run.config.lead ?? DEFAULT_CONFIG.lead;
+  const limits = budgetLimits(run.config.budget);
+  const goal = (await d.run.readText('goal.md')) ?? '';
+  const out: string[] = [`# Cycle ${f.cycles + 1} — frame ${f.id}`, '## Last result', await lastQuestionsResult(d, f)];
+  out.push('## Your frame');
+  const st = f.state;
+  if (st) {
+    out.push(`Want: ${st.want}`, `Facts (${st.facts.length} of ${lead.maxFacts}):`);
+    st.facts.forEach((x, i) => out.push(`${i + 1}. ${x}`));
+    if (lead.openQuestions) {
+      out.push('Open questions:');
+      for (const q of st.open) out.push(`- ${q}`);
+    }
+    if (st.now) out.push(`Now: ${st.now}`);
+  } else {
+    out.push('Not stated yet: state it (state) before you descend.');
+  }
+  out.push('## Line', await renderLine(d.frames, f.id, goal));
+  if (f.restateDue) {
+    out.push('## Restate', `${f.restateDue} answered. Restate your frame (state) before you descend again.`);
+  }
+  out.push('## Budget', ...budgetLines(f, await contextUse(d, f), limits));
+  out.push('## Next', 'End this cycle with descend, answer, fail_step or escalate.');
+  return out.join('\n') + '\n';
+}
+
 /**
  * `renderCycle(F)`: the message appended at the anchor each cycle. `Cycle <n>` is `F.cycles + 1`
  * (the engine increments `cycles` after the run). The auto-summary of an `overflow_retry` is read
@@ -344,11 +479,7 @@ export async function renderCycle(d: RenderDeps, f: FrameRecord): Promise<string
   if (notes.length > MAX_NOTE_LINES) out.push(`+${notes.length - MAX_NOTE_LINES} more`);
   const used = await contextUse(d, f);
   const descent = run.config.descent ?? DEFAULT_CONFIG.descent;
-  out.push(
-    '## Budget',
-    `Context use: ${used} of ${limits.cap} tokens (${Math.round((used / limits.cap) * 100)}% of the cap).`,
-    `Anchor context ${f.anchor?.contextTokens ?? 0} tokens; soft ${limits.soft}; hard ${limits.hard}; cap ${limits.cap}.`,
-  );
+  out.push('## Budget', ...budgetLines(f, used, limits));
   if (descent.mode === 'lazy') {
     const at = Math.floor(limits.cap * descent.pushAtFraction);
     out.push(`Push threshold: ${at} tokens (${Math.round(descent.pushAtFraction * 100)}% of the cap).`);
