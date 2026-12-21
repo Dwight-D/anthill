@@ -19,7 +19,7 @@ import { createEventLog } from '../src/core/store/event-log.ts';
 import type { FrameRecord } from '../src/core/store/frame-store.ts';
 import { budgetLimits, type BudgetLimits } from '../src/core/engine/budget.ts';
 import { createFrameRunner, type RunResult } from '../src/core/engine/frame-runner.ts';
-import { pushSteer } from '../src/core/engine/prompts.ts';
+import { delegationSteer, pushSteer } from '../src/core/engine/prompts.ts';
 import { FakeProvider, type FakeProviderOptions } from '../src/providers/fake/fake-provider.ts';
 import { run, text, type FakeRunScript, type TurnContext } from '../src/providers/fake/script.ts';
 
@@ -78,13 +78,14 @@ async function withRunner(
     caps?: FakeProviderOptions['capabilities'];
     budget?: typeof DEFAULT_CONFIG.budget;
     descent?: typeof DEFAULT_CONFIG.descent;
+    delegation?: typeof DEFAULT_CONFIG.delegation;
   } = {},
 ): Promise<void> {
   const runDir = mkdtempSync(join(tmpdir(), 'harness-runner-'));
   try {
     const provider = new FakeProvider({ scripts, capabilities: opts.caps, runDir });
     const events = createEventLog(runDir, fixedClock('2026-12-20T22:40:00.000Z', 1000));
-    const runner = createFrameRunner({ provider, events, runDir, budget: opts.budget ?? DEFAULT_CONFIG.budget, descent: opts.descent ?? EAGER });
+    const runner = createFrameRunner({ provider, events, runDir, budget: opts.budget ?? DEFAULT_CONFIG.budget, descent: opts.descent ?? EAGER, delegation: opts.delegation });
     await fn({ runDir, provider, runner, events, go: (r = req(), l = limits) => runner.run(frame, r, l) });
   } finally {
     rmSync(runDir, { recursive: true, force: true });
@@ -622,5 +623,243 @@ test('push threshold: fires once per run, again in the next run (cycle)', async 
       assert.equal((await events.read({ types: ['push_threshold'] })).length, 2);
     },
     { descent: LAZY_DESCENT },
+  );
+});
+
+// ---- delegation steer (ANT-101): large-tier frames hand implementation / bulk reading to cheaper tiers
+
+const DELEG = { implementChars: 100, ingestChars: 1000, steer: true } as const;
+const bigWrite = { builtin: 'write', input: { path: 'a.ts', content: 'x'.repeat(150) }, output: 'ok' } as const;
+const bigRead = { builtin: 'read', input: { path: 'a.ts' }, output: 'y'.repeat(1200) } as const;
+const steerEvents = (events: ReturnType<typeof createEventLog>) => events.read({ types: ['delegation_steer'] });
+
+test('delegation steer (steer path): implement fires once at the crossing, with the amount, and logs delegation_steer', async () => {
+  let seen: readonly string[] = [];
+  const probe = (ctx: TurnContext) => {
+    seen = ctx.steers;
+    return { text: 'done' };
+  };
+  await withRunner(
+    [run({ calls: [bigWrite] }, { calls: [bigWrite] }, probe)],
+    async ({ go, events }) => {
+      await go();
+      const ev = await steerEvents(events);
+      assert.equal(ev.length, 1);
+      assert.equal(ev[0]!.frame, 'F-0001');
+      assert.equal(ev[0]!.kind, 'implement');
+      assert.equal(ev[0]!.threshold, 100);
+      assert.ok((ev[0]!.chars as number) > 100);
+      const text = delegationSteer('implement', ev[0]!.chars as number, 100);
+      assert.equal(seen.filter((s) => s === text).length, 1);
+      assert.match(text, new RegExp(String(ev[0]!.chars)));
+      assert.match(text, /handoff/);
+    },
+    { delegation: DELEG },
+  );
+});
+
+test('delegation steer (steer path): ingest fires once at the crossing and logs kind ingest', async () => {
+  let seen: readonly string[] = [];
+  const probe = (ctx: TurnContext) => {
+    seen = ctx.steers;
+    return { text: 'done' };
+  };
+  await withRunner(
+    [run({ calls: [bigRead] }, { calls: [bigRead] }, probe)],
+    async ({ go, events }) => {
+      await go();
+      const ev = await steerEvents(events);
+      assert.equal(ev.length, 1);
+      assert.equal(ev[0]!.kind, 'ingest');
+      assert.equal(ev[0]!.threshold, 1000);
+      assert.ok((ev[0]!.chars as number) > 1000);
+      const text = delegationSteer('ingest', ev[0]!.chars as number, 1000);
+      assert.equal(seen.filter((s) => s === text).length, 1);
+    },
+    { delegation: DELEG },
+  );
+});
+
+test('delegation steer: the texts name the amount and the hand-off guidance per kind', () => {
+  const impl = delegationSteer('implement', 15000, 12000);
+  assert.match(impl, /15000/);
+  assert.match(impl, /handoff/);
+  assert.match(impl, /inherit/);
+  const ing = delegationSteer('ingest', 90000, 80000);
+  assert.match(ing, /90000/);
+  assert.match(ing, /handoff/);
+  assert.match(ing, /small/);
+  assert.notEqual(impl, ing);
+});
+
+test('delegation steer (footer path): without provider steer the next harness-tool result ends with the text, once', async () => {
+  for (const [call, kind, threshold] of [
+    [bigWrite, 'implement', 100],
+    [bigRead, 'ingest', 1000],
+  ] as const) {
+    const got: TurnContext['results'][] = [];
+    let steers: readonly string[] = ['x'];
+    const probe = (ctx: TurnContext) => {
+      got.push(ctx.results);
+      steers = ctx.steers;
+      return { calls: [{ tool: 'ping' }] };
+    };
+    const last = (ctx: TurnContext) => {
+      got.push(ctx.results);
+      return { text: 'done' };
+    };
+    await withRunner(
+      [run({ calls: [call] }, { calls: [{ tool: 'ping' }] }, probe, last)],
+      async ({ go, events }) => {
+        await go(req({ tools: [ping] }));
+        const ev = await steerEvents(events);
+        assert.equal(ev.length, 1);
+        assert.equal(ev[0]!.kind, kind);
+        const text = delegationSteer(kind, ev[0]!.chars as number, threshold);
+        assert.equal(steers.length, 0);
+        const first = got[0]![0]!.content;
+        assert.ok(first.startsWith('pong'));
+        assert.ok(first.includes(text), 'first harness-tool result carries the footer');
+        assert.ok(got[1]![0]!.content.includes(text), 'footer stays on later harness-tool results');
+      },
+      { caps: { steer: false }, delegation: DELEG },
+    );
+  }
+});
+
+test('delegation steer: implement and ingest both fire in one cycle, each once', async () => {
+  await withRunner(
+    [run({ calls: [bigWrite] }, { calls: [bigRead] }, { calls: [bigWrite] }, { calls: [bigRead] }, text('done'))],
+    async ({ go, events }) => {
+      await go();
+      const kinds = (await steerEvents(events)).map((e) => e.kind).sort();
+      assert.deepEqual(kinds, ['implement', 'ingest']);
+    },
+    { delegation: DELEG },
+  );
+});
+
+test('delegation steer: accumulates across calls and fires at the crossing', async () => {
+  const small = { builtin: 'write', input: { content: 'x'.repeat(40) }, output: 'ok' } as const;
+  await withRunner(
+    [run({ calls: [small] }, { calls: [small] }, { calls: [small] }, { calls: [small] }, text('done'))],
+    async ({ go, events }) => {
+      await go();
+      const ev = await steerEvents(events);
+      assert.equal(ev.length, 1);
+      const per = JSON.stringify(small.input).length;
+      assert.equal(ev[0]!.chars, per * 2, 'fires on the call that first exceeds 100');
+    },
+    { delegation: DELEG },
+  );
+});
+
+test('delegation steer: shell input counts as produced code only above 300 chars; reads do not count', async () => {
+  const shortShell = { builtin: 'shell', input: { command: 'x'.repeat(250) }, output: 'ok' } as const;
+  const longShell = { builtin: 'shell', input: { command: 'x'.repeat(400) }, output: 'ok' } as const;
+  await withRunner(
+    [run({ calls: [shortShell] }, { calls: [shortShell] }, { calls: [{ builtin: 'read', input: { path: 'x'.repeat(200) }, output: 'z' }] }, text('done'))],
+    async ({ go, events }) => {
+      await go();
+      assert.equal((await steerEvents(events)).length, 0);
+    },
+    { delegation: DELEG },
+  );
+  await withRunner(
+    [run({ calls: [longShell] }, text('done'))],
+    async ({ go, events }) => {
+      await go();
+      const ev = await steerEvents(events);
+      assert.equal(ev.length, 1);
+      assert.equal(ev[0]!.kind, 'implement');
+    },
+    { delegation: DELEG },
+  );
+});
+
+test('delegation steer: below the thresholds nothing fires', async () => {
+  await withRunner(
+    [run({ calls: [{ builtin: 'write', input: { content: 'x' }, output: 'ok' }] }, { calls: [{ builtin: 'read', input: {}, output: 'y'.repeat(100) }] }, text('done'))],
+    async ({ go, events }) => {
+      await go();
+      assert.equal((await steerEvents(events)).length, 0);
+    },
+    { delegation: DELEG },
+  );
+});
+
+test('delegation steer: no steer and no event on medium or small frames', async () => {
+  for (const tier of ['medium', 'small'] as const) {
+    let steers: readonly string[] = ['x'];
+    const probe = (ctx: TurnContext) => {
+      steers = ctx.steers;
+      return { text: 'done' };
+    };
+    await withRunner(
+      [run({ calls: [bigWrite] }, { calls: [bigRead] }, probe)],
+      async ({ runner, events }) => {
+        await runner.run({ ...frame, tier }, req(), limits);
+        assert.equal(steers.length, 0, tier);
+        assert.equal((await steerEvents(events)).length, 0, tier);
+      },
+      { delegation: DELEG },
+    );
+  }
+});
+
+test('delegation steer: no steer for a runner without delegation config (fresh delegate children)', async () => {
+  await withRunner(
+    [run({ calls: [bigWrite] }, { calls: [bigRead] }, text('done'))],
+    async ({ go, events }) => {
+      await go();
+      assert.equal((await steerEvents(events)).length, 0);
+    },
+    {},
+  );
+});
+
+test('delegation steer: no steer and no event with delegation.steer false', async () => {
+  await withRunner(
+    [run({ calls: [bigWrite] }, { calls: [bigRead] }, text('done'))],
+    async ({ go, events }) => {
+      await go();
+      assert.equal((await steerEvents(events)).length, 0);
+    },
+    { delegation: { ...DELEG, steer: false } },
+  );
+});
+
+test('delegation steer: a null threshold turns that kind off, the other still fires', async () => {
+  await withRunner(
+    [run({ calls: [bigWrite] }, { calls: [bigRead] }, text('done'))],
+    async ({ go, events }) => {
+      await go();
+      const ev = await steerEvents(events);
+      assert.deepEqual(ev.map((e) => e.kind), ['ingest']);
+    },
+    { delegation: { ...DELEG, implementChars: null } },
+  );
+  await withRunner(
+    [run({ calls: [bigWrite] }, { calls: [bigRead] }, text('done'))],
+    async ({ go, events }) => {
+      await go();
+      const ev = await steerEvents(events);
+      assert.deepEqual(ev.map((e) => e.kind), ['implement']);
+    },
+    { delegation: { ...DELEG, ingestChars: null } },
+  );
+});
+
+test('delegation steer: fires once per run, again in the next run (cycle)', async () => {
+  const one = () => run({ calls: [bigWrite] }, { calls: [bigWrite] }, text('done'));
+  await withRunner(
+    [one(), one()],
+    async ({ go, events }) => {
+      await go();
+      assert.equal((await steerEvents(events)).length, 1);
+      await go();
+      assert.equal((await steerEvents(events)).length, 2);
+    },
+    { delegation: DELEG },
   );
 });
