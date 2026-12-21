@@ -155,7 +155,7 @@ func (m *Model) reload() {
 func (m *Model) refreshDetail() {
 	if m.mode().Len() == 0 {
 		m.viewport.Width = m.detailInnerW()
-		m.viewport.SetContent("no items")
+		m.viewport.SetContent(wrapCells("no items", m.detailInnerW()))
 		return
 	}
 	m.viewport.Width = m.detailInnerW()

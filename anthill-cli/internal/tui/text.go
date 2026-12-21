@@ -24,7 +24,12 @@ func wrapCells(s string, w int) string {
 	// trailing padding never widens a line past w.
 	lines := strings.Split(out, "\n")
 	for i, line := range lines {
-		lines[i] = strings.TrimRight(line, " ")
+		line = strings.TrimRight(line, " ")
+		// xansi.Wrap can overrun the limit around hyphens; break what is left.
+		if lipgloss.Width(line) > w {
+			line = xansi.Hardwrap(line, w, true)
+		}
+		lines[i] = line
 	}
 	return strings.Join(lines, "\n")
 }

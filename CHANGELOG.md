@@ -8,6 +8,7 @@ Earlier history: `anthill-cli/CHANGELOG.md` (CLI through 0.8.0),
 ## Unreleased
 
 - TUI text overlay (escalation answer, Now reject): `enter` submits (`ctrl+s` still does) and `ctrl+j` or `alt+enter` inserts a newline. `a` in Escalations mode opens the overlay only on an open record.
+- TUI detail pane: lines with hyphens no longer overrun the pane width when wrapped.
 
 ## 0.16.1 — 2026-12-21
 
