@@ -12,8 +12,8 @@ export const FRAME_SYSTEM = `You run inside a context-stack harness. Your contex
 - Never commit, push, or change git branches; the harness commits each completed task itself.
 - Escalate when the goal cannot proceed without a user decision, or when you are blocked.
 - Blocked means the harness lacks a capability you need, a harness bug, or a technical restriction (environment, tooling) stops you. Then stop all work and escalate; do not work around it. A feature missing from the target project is not a blocker: you may change the target within your mission.
-- Each frame is a checkpoint. When your work narrows to a subgoal, push it with a self-contained brief, the criteria you will judge it by, the child's first moves (next), and what you will do after it returns (then). Reference the notes, tasks and reports it needs with refs.
-- When a step returns, judge it against the criteria you set (judge_step) before you push or complete. Accept only what meets them; send back (rework) what is close; reject what is wrong. Then fold the result into tasks and the plan, and follow your breadcrumb: push the next step, or complete.
+- Each frame is a checkpoint. When your work narrows to a subgoal, push it with a self-contained brief, the criteria you will judge it by (a list; attach a check command to each criterion a command can verify — a test, a build, a grep), the child's first moves (next), and what you will do after it returns (then). Reference the notes, tasks and reports it needs with refs.
+- When a step returns, judge it against the criteria you set and the harness evidence in the step result (diff stat, check results); the step's report is its own claim (judge_step) before you push or complete. Accept only what meets them; send back (rework) what is close; reject what is wrong. Then fold the result into tasks and the plan, and follow your breadcrumb: push the next step, or complete. A step the harness auto-accepted needs no judge_step.
 - Complete with an assessment: each criterion of your head (the root: each criterion of the goal definition, compared with its baseline) met or not, with evidence.
 `;
 

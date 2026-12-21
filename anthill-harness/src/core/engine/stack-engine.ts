@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { copyFile, readFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { runsDirFor, type HarnessConfig } from '../../config.ts';
 import { systemClock, isoSeconds, type Clock } from '../clock.ts';
@@ -29,7 +29,9 @@ import { createNoteStore } from '../store/note-store.ts';
 import { createRunStore, type RunRecord, type RunStore } from '../store/run-store.ts';
 import { createTaskStore, type Task, type TaskStore } from '../store/task-store.ts';
 import { firstLine, resolveRef, type ToolDeps } from '../tools/deps.ts';
+import { applyVerdict } from '../tools/frame-tools.ts';
 import { frameToolset } from '../tools/toolsets.ts';
+import { collectEvidence, decideAutoAccept, renderEvidence, type Evidence } from './evidence.ts';
 import { budgetLimits } from './budget.ts';
 import { createFrameRunner, type FrameRunner, type RunResult } from './frame-runner.ts';
 import { FRAME_SYSTEM, HEAD_TURN_SUFFIX } from './prompts.ts';
@@ -505,7 +507,11 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
           ...blankFrame('step', f.depth + 1, intent.tier ?? config.models.frame),
           parent: f.id,
           ...(intent.task ? { task: intent.task } : {}),
-          contract: { criteria: intent.criteria, then: intent.then },
+          contract: {
+            criteria: intent.criteria,
+            then: intent.then,
+            ...(intent.items ? { items: intent.items } : {}),
+          },
           next: intent.next,
         },
         (id) =>
@@ -524,9 +530,24 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       const t = await s.tasks.update(intent.task, { status: 'in-progress', frame: child.id }, f.id);
       await s.events.append({ type: 'task', frame: f.id, id: t.id, status: t.status, by: f.id });
     }
+    if (!child.baseline && git.snapshot) {
+      try {
+        const tree = await git.snapshot(harnessPaths(s));
+        child = await s.frames.update(child.id, { baseline: { tree, at: stamp() } });
+      } catch (e) {
+        await s.events.append({ type: 'error', frame: child.id, message: (e as Error).message, where: 'evidence' });
+      }
+    }
     await s.run.update({ stack: [...run.stack, child.id] });
     await frameStart(s, child);
-    await s.events.append({ type: 'push', frame: f.id, child: child.id, task: intent.task, refs });
+    await s.events.append({
+      type: 'push',
+      frame: f.id,
+      child: child.id,
+      task: intent.task,
+      refs,
+      ...(child.baseline ? { baseline: child.baseline.tree } : {}),
+    });
   }
 
   async function completeTask(s: Session, f: FrameRecord, intent: Extract<FrameIntent, { kind: 'complete' }>) {
@@ -573,14 +594,86 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
   async function finishPop(s: Session, f: FrameRecord): Promise<void> {
     const run = await s.run.load();
     const stack = run.stack.filter((id) => id !== f.id);
-    if (f.parent && stack.includes(f.parent)) {
-      await s.frames.update(f.parent, {
+    const parent = f.parent;
+    if (parent && stack.includes(parent)) {
+      if (f.kind === 'step') f = await gatherEvidence(s, f, parent);
+      await s.frames.update(parent, {
         status: 'running',
         pending: { kind: 'pop', child: f.id },
-        ...(f.kind === 'step' ? { awaitingVerdict: f.id } : {}),
+        ...(f.kind === 'step' && !f.verdict ? { awaitingVerdict: f.id } : {}),
       });
     }
     await s.run.update({ stack });
+  }
+
+  /** Step evidence (§5.10): diff since the push, the criterion checks, the auto-accept decision.
+   *  Idempotent: a frame with an evidence record is returned as is. Never throws. */
+  async function gatherEvidence(s: Session, f: FrameRecord, parent: string): Promise<FrameRecord> {
+    if (f.evidence) return f;
+    try {
+      const ev: Evidence = await collectEvidence({
+        workdir,
+        runDir: s.runDir,
+        frame: f,
+        git,
+        exclude: harnessPaths(s),
+        judge: config.judge,
+        onCheck: async (r) => {
+          await s.events.append({
+            type: 'check',
+            frame: f.id,
+            child: f.id,
+            n: r.n,
+            exit: r.exit,
+            timedOut: r.timedOut,
+            ms: r.ms,
+          });
+        },
+      });
+      const decision = decideAutoAccept(f, ev, config.judge, workdir);
+      const rel = `evidence/${f.id}/evidence.md`;
+      const dir = join(s.runDir, 'evidence', f.id);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'evidence.md'), renderEvidence(ev, decision, config.judge) + '\n', 'utf8');
+      await writeFile(join(dir, 'evidence.json'), JSON.stringify({ ...ev, decision }, null, 2) + '\n', 'utf8');
+      const passed = ev.checks.filter((c) => !c.timedOut && c.exit === 0).length;
+      const timedOut = ev.checks.filter((c) => c.timedOut).length;
+      const diffFiles = 'files' in ev.diff ? ev.diff.files.length : null;
+      f = await s.frames.update(f.id, {
+        evidence: { path: rel, diffFiles, checks: ev.checks.length, passed, timedOut, auto: decision.result },
+      });
+      await s.events.append({
+        type: 'evidence',
+        frame: f.id,
+        child: f.id,
+        path: rel,
+        diffFiles,
+        checks: ev.checks.length,
+        passed,
+        timedOut,
+        ms: ev.ms,
+        auto: decision.result,
+      });
+      if (decision.result === 'accepted') {
+        await s.events.append({ type: 'auto_accept', frame: parent, child: f.id, task: f.task, checks: ev.checks.length });
+        await applyVerdict(s, {
+          caller: parent,
+          child: f,
+          verdict: 'accept',
+          reason: `auto-accept (harness): ${decision.reason}`,
+          by: 'harness',
+        });
+        f = await s.frames.get(f.id);
+        await commitStep(s);
+      } else if (decision.result === 'refused') {
+        await s.events.append({ type: 'auto_accept_refused', frame: parent, child: f.id, reason: decision.reason });
+      }
+    } catch (e) {
+      await s.events
+        .append({ type: 'error', frame: f.id, message: (e as Error).message, where: 'evidence' })
+        .catch(() => undefined);
+    }
+    return f;
   }
 
   // ---- phase transitions ----------------------------------------------------------------------
@@ -634,9 +727,8 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
 
   // ---- commit step (§5.9) ---------------------------------------------------------------------
 
-  async function commitStep(s: Session): Promise<void> {
-    const pending = await s.tasks.uncommitted();
-    if (pending.length === 0) return;
+  /** Paths under the workdir that belong to the harness: excluded from commits and snapshots. */
+  function harnessPaths(s: Session): string[] {
     const exclude = ['.harness'];
     const rel = relative(workdir, resolve(deps.runsDir ?? runsDirFor(config, workdir))).replace(/\\/g, '/');
     if (rel && !rel.startsWith('..') && !isAbsolute(rel) && rel !== '.harness' && !rel.startsWith('.harness/')) {
@@ -646,6 +738,13 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       const orel = relative(workdir, s.notifier.outbox).replaceAll('\\', '/');
       if (orel && !orel.startsWith('..') && !isAbsolute(orel)) exclude.push(orel);
     }
+    return exclude;
+  }
+
+  async function commitStep(s: Session): Promise<void> {
+    const pending = await s.tasks.uncommitted();
+    if (pending.length === 0) return;
+    const exclude = harnessPaths(s);
     for (const t of pending) {
       try {
         const sha = await git.commitAll({ subject: `${t.id}: ${t.title}`, body: await commitBody(s, t) }, exclude);

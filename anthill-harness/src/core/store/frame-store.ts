@@ -42,7 +42,11 @@ export interface FrameRecord {
    *  and complete_step return an error (verdict gate, §5.4 B). */
   awaitingVerdict?: string; // child frame id
   /** Set on a step frame by its parent's judge_step. */
-  verdict?: { kind: Verdict; reason: string };
+  verdict?: { kind: Verdict; reason: string; by?: 'harness' };
+  /** Step frames: work-tree snapshot taken when the step was pushed. */
+  baseline?: { tree: string; at: string };
+  /** Step frames: the evidence the harness gathered at the pop. */
+  evidence?: EvidenceRef;
   /** The frame's own assessment from complete_step. */
   assessment?: string;
   createdAt: string;
@@ -58,9 +62,25 @@ export type PendingInput =
   | { kind: 'resumed' }
   | { kind: 'overflow_retry' };
 
+/** One criterion; `check` is a shell command run in the workdir, `paths` the workdir-relative
+ *  files, directories or globs the check depends on. */
+export interface Criterion {
+  text: string;
+  check?: string;
+  paths?: string[];
+}
 export interface StepContract {
   criteria: string; // how the pusher will judge the step's outcome
   then: string; // what the pusher does after the step returns
+  items?: Criterion[]; // the criteria as a list, when the pusher gave one
+}
+export interface EvidenceRef {
+  path: string; // run-dir relative: evidence/F-0003/evidence.md
+  diffFiles: number | null;
+  checks: number;
+  passed: number;
+  timedOut: number;
+  auto: 'off' | 'accepted' | 'refused';
 }
 export type Verdict = 'accept' | 'rework' | 'reject';
 
@@ -73,7 +93,7 @@ export interface Charter {
 }
 
 export type FrameIntent =
-  | { kind: 'push'; brief: string; task?: string; criteria: string; next: string; then: string; refs: string[]; tier?: Tier }
+  | { kind: 'push'; brief: string; task?: string; criteria: string; items?: Criterion[]; next: string; then: string; refs: string[]; tier?: Tier }
   | {
       kind: 'complete';
       outcome: 'done' | 'partial' | 'blocked';
