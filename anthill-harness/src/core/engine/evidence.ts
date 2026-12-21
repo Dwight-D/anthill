@@ -208,7 +208,7 @@ export function renderEvidence(e: Evidence, d: AutoDecision, judge: JudgeConfig)
     lines.push('Diff since the step began: no changes');
   } else {
     const stat = e.diff.stat;
-    lines.push(`Diff since the step began: ${stat.at(-1) ?? `${e.diff.files.length} files changed`}`);
+    lines.push(`Diff since the step began: ${(stat.at(-1) ?? `${e.diff.files.length} files changed`).trim()}`);
     const body = stat.slice(0, -1);
     const max = judge.diffStatMaxLines;
     lines.push(...body.slice(0, max));
