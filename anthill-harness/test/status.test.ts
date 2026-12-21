@@ -1,3 +1,4 @@
+import { TEST_WORKDIR } from './test-workdir.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -402,7 +403,7 @@ test('old logs: a run whose events hold push, delegate, push_step and delegate t
       id: '20261220-224000-goal',
       status: 'done',
       phase: 'finished',
-      workdir: '/w',
+      workdir: TEST_WORKDIR,
       provider: 'fake',
       input: { kind: 'text', source: 'old goal' },
       stack: [],

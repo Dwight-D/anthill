@@ -1,3 +1,4 @@
+import { TEST_WORKDIR } from './test-workdir.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -70,7 +71,7 @@ async function buildRun(
     id: '20261221-100000-goal',
     status: 'running',
     phase: 'background',
-    workdir: '/w',
+    workdir: TEST_WORKDIR,
     provider: 'fake',
     input: { kind: 'text', source: 'goal' },
     stack: [],

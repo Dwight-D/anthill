@@ -1,3 +1,4 @@
+import { TEST_WORKDIR } from './test-workdir.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -21,7 +22,7 @@ const runInput: Omit<RunRecord, 'createdAt' | 'updatedAt'> = {
   id: '20261220-224000-goal',
   status: 'running',
   phase: 'main',
-  workdir: '/w',
+  workdir: TEST_WORKDIR,
   provider: 'fake',
   input: { kind: 'text', source: 'do it' },
   stack: [],
