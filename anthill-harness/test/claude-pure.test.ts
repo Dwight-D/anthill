@@ -262,6 +262,18 @@ test('EventMapper takes the final count from stream events and emits at message_
   assert.equal(usageOf(m.drain()).length, 0);
 });
 
+test('EventMapper: a tool result that arrives mid-stream does not emit the streaming request early', () => {
+  const m = new EventMapper(() => false);
+  m.map(streamEv({ type: 'message_start', message: { id: 'req_3', usage: { input_tokens: 4, output_tokens: 6 } } }));
+  m.map(assistant('req_3', [{ type: 'tool_use', id: 'tu_1', name: 'mcp__harness__note', input: {} }], { ...usage, input_tokens: 4, output_tokens: 6 }));
+  assert.equal(usageOf(m.map(toolResultMsg()).events).length, 0);
+  m.map(streamEv({ type: 'message_delta', usage: { output_tokens: 643 } }));
+  const stop = usageOf(m.map(streamEv({ type: 'message_stop' })).events);
+  assert.equal(stop.length, 1);
+  assert.equal(stop[0]!.requestId, 'req_3');
+  assert.equal(stop[0]!.outputTokens, 643);
+});
+
 test('EventMapper: a new request id flushes the previous one; result and drain flush the rest', () => {
   const m = new EventMapper(() => false);
   m.map(assistant('req_1', [{ type: 'text', text: 'a' }], usage));

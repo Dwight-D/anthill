@@ -142,7 +142,9 @@ export class EventMapper {
   private user(msg: Obj, events: AgentEvent[]): void {
     const m = msg.message;
     if (!isObj(m) || !Array.isArray(m.content)) return;
-    this.flush(events);
+    // Tools start while the model still streams: a tool result can arrive before the
+    // request's message_delta, so the request still streaming stays open until message_stop.
+    this.flush(events, this.streamId);
     for (const b of m.content) {
       if (!isObj(b) || b.type !== 'tool_result' || typeof b.tool_use_id !== 'string') continue;
       events.push({
