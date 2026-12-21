@@ -901,6 +901,7 @@ Cycles 2 and later fork from the anchor as in B.
 | `max_turns` | outcome `exhausted`; summary = auto-summary; same handling as `overflow`. |
 | `end_turn` (no frame tool) | `nudges += 1`; when ≤ `limits.maxNudges` (default 2) F.pending = `nudge(no_frame_tool)` and run another cycle; else pop with outcome `failed`, summary = auto-summary. |
 | `error` | Retry the same cycle once after 10 s; a second error → pop with outcome `failed`. A `ContinuationRejected` triggers the fallback (§5.6) instead and does not count as an error. |
+| `error`, throttled | The error text names a usage or rate limit (`core/engine/throttle.ts`: usage limit, hit your limit, rate limit, 429, 529, overloaded). The engine logs a `throttled` event and retries the same cycle (or head turn) every `throttle.retrySeconds` (default 300) until the limit lifts; throttled attempts never count as errors. Past `throttle.maxWaitSeconds` (default null = indefinitely) it logs `throttle_gave_up` and the run becomes `interrupted` (resumable with `harness resume`). An interrupt during the wait takes effect within a second. |
 
 A successful `end_frame` resets `consecutiveOverflows` and `nudges` to 0.
 
@@ -1799,6 +1800,7 @@ anchors of a resumable run live in them).
 | Run lock held by a live process | "run <id> is held by pid <n>" | 2 |
 | `ProviderIntegrityError` | event `error`; run `failed`; message names the check | 5 |
 | Provider error | retry once (§5.4 B); then frame `failed` | — |
+| Usage or rate limit | wait and retry every `throttle.retrySeconds`; past `throttle.maxWaitSeconds` run `interrupted` (resumable) | — |
 | `ContinuationRejected` | fallback §5.6 | — |
 | Tool handler throws | the tool returns `isError` with the message; event `error`; the frame continues | — |
 | Escalation | run `escalated`; prints the escalation file path and the `resume --answer` / `answer` commands; notice kind `escalation` (§8.2) | 3 |

@@ -38,6 +38,7 @@ import { parsePlan, planBackground, planCharter } from './plan-charter.ts';
 import { frameSystem, headTurnSuffix } from './prompts.ts';
 import { createNotifier, resumeCommand, watchNotice, type NoticeBody, type Notifier } from './notify.ts';
 import { createWatchdog, formatWatchValue, type WatchAlert, type Watchdog } from './watchdog.ts';
+import { isThrottled, waitOutThrottle } from './throttle.ts';
 import {
   renderAutoSummary,
   renderBackgroundHead,
@@ -116,6 +117,28 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
   let watchdogStop: WatchAlert | undefined;
 
   const stamp = () => isoSeconds(clock.now());
+
+  /**
+   * A throttled request (usage or rate limit) waits one retry interval and is retried; it never
+   * counts as a frame error. Returns false when the throttle outlasted `throttle.maxWaitSeconds`:
+   * the run is then interrupted (resumable).
+   */
+  async function throttleWait(s: Session, frame: string, error: string | undefined, since: number): Promise<boolean> {
+    const policy = config.throttle;
+    await s.events.append({
+      type: 'throttled',
+      frame,
+      error: (error ?? '').slice(0, 300),
+      retrySeconds: policy.retrySeconds,
+      waitedSeconds: Math.round((Date.now() - since) / 1000),
+    });
+    const keep = await waitOutThrottle(policy, since, Date.now, () => interruptRequested);
+    if (!keep) {
+      await s.events.append({ type: 'throttle_gave_up', frame, waitedSeconds: Math.round((Date.now() - since) / 1000) });
+      interruptRequested = true;
+    }
+    return keep && !interruptRequested;
+  }
 
   function open(runDir: string, lock: RunLock): Session {
     const run = createRunStore(runDir, clock);
@@ -334,6 +357,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     const parentCont = reanchor || !deps.provider.capabilities.nativeContinuation ? undefined : parent?.anchor?.continuation;
     await s.frames.update(f.id, { status: 'running' });
     let why = 'unknown';
+    let throttledSince: number | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
       const continuation = attempt === 0 ? parentCont : undefined;
       const fresh = await s.frames.get(f.id);
@@ -378,6 +402,13 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
         });
         return true;
       }
+      if (isThrottled(result) && !interruptRequested) {
+        throttledSince ??= Date.now();
+        if (!(await throttleWait(s, f.id, result.error, throttledSince))) return false;
+        attempt -= 1; // a throttled attempt does not count
+        continue;
+      }
+      throttledSince = undefined;
       why = result.error ? `${result.reason}: ${result.error}` : result.reason;
       if (result.reason === 'error' && retryDelay > 0) await sleep(retryDelay);
     }
@@ -396,6 +427,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
 
     let result: RunResult;
     let errors = 0;
+    let throttledSince: number | undefined;
     let reanchored = false;
     let forkRejected = false; // a step's first cycle: the parent anchor was refused
     const noHead = !hasHeadTurn(f);
@@ -444,6 +476,12 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
         continue;
       }
       await account(s, f, result);
+      if (isThrottled(result) && !interruptRequested) {
+        throttledSince ??= Date.now();
+        if (await throttleWait(s, f.id, result.error, throttledSince)) continue;
+        return; // gave up or interrupted: drive() marks the run interrupted (resumable)
+      }
+      throttledSince = undefined;
       if (result.reason === 'error' && !interruptRequested && errors++ < 1) {
         if (retryDelay > 0) await sleep(retryDelay);
         continue;

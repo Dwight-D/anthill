@@ -96,6 +96,14 @@ export const HarnessConfigSchema = z
         guardPatterns: z.array(z.string().min(1)),
       })
       .strict(),
+    /** Usage or rate limits (core/engine/throttle.ts): wait and retry; past maxWaitSeconds the run is
+     *  interrupted (resumable). null waits indefinitely. */
+    throttle: z
+      .object({
+        retrySeconds: z.number().nonnegative(),
+        maxWaitSeconds: posInt.nullable(),
+      })
+      .strict(),
     claude: z.object({ cliPath: z.string().nullable() }).strict(),
   })
   .strict()
@@ -181,6 +189,7 @@ export const DEFAULT_CONFIG: HarnessConfig = {
   descent: { mode: 'lazy', pushAtFraction: 0.45 },
   charter: { mode: 'auto' },
   stepHeadTurn: false,
+  throttle: { retrySeconds: 300, maxWaitSeconds: null },
   claude: { cliPath: null },
 };
 

@@ -571,6 +571,46 @@ test('a provider error is retried once; the retry succeeding continues the run',
   });
 });
 
+test('throttling (usage limit) waits and retries without failing the frame', async () => {
+  const bg = (): Scripts[string] => [
+    approach(),
+    run({ error: "Claude AI usage limit reached|1734567890" }),
+    run({ error: "You've hit your limit · resets 3pm (Europe/Stockholm)" }),
+    run({ error: 'API Error: 429 rate_limit_error' }),
+    once('complete_step', {
+      outcome: 'done',
+      summary: 'bg summary',
+      charter: { intent: 'Build X', criteria: ['X works'], values: [] },
+      next: 'go',
+    }),
+  ];
+  const config = { ...BASE, throttle: { retrySeconds: 0, maxWaitSeconds: null } };
+  await withEnv({ scripts: { 'F-0001': bg(), 'F-0002': rootDone() }, config }, async (env) => {
+    const rec = await env.start();
+    assert.equal(rec.status, 'done');
+    const throttled = await env.open().events.read({ types: ['throttled'] });
+    assert.equal(throttled.length, 3);
+  });
+});
+
+test('throttling past maxWaitSeconds interrupts the run (resumable), never fails it', async () => {
+  const config = { ...BASE, throttle: { retrySeconds: 0, maxWaitSeconds: 1 } };
+  const limited = Array.from({ length: 400 }, () => run({ error: 'usage limit reached' }));
+  await withEnv({ scripts: { 'F-0001': [approach(), ...limited] }, config }, async (env) => {
+    const realNow = Date.now;
+    let t = realNow();
+    Date.now = () => (t += 600); // each check advances 0.6 s
+    try {
+      const rec = await env.start();
+      assert.equal(rec.status, 'interrupted');
+      assert.notEqual((await env.open().frames.get('F-0001')).outcome, 'failed');
+      assert.equal((await env.open().events.read({ types: ['throttle_gave_up'] })).length, 1);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+});
+
 test('two consecutive provider errors fail the frame (and the run, for the background)', async () => {
   const scripts: Scripts = { 'F-0001': [approach(), run({ error: 'down' }), run({ error: 'down again' })] };
   await withEnv({ scripts }, async (env) => {
