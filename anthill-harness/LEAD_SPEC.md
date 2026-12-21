@@ -122,7 +122,7 @@ their concepts and in the human view.
 
 ## 7. The lead's way of working (prompt)
 
-The lead's system prompt teaches a small set of patterns; the tools above are how it applies them:
+The lead's system prompt teaches a small set of patterns; the tools above are how it applies them. When the goal was given as a file or plan path, the root head carries the input file's text under `# Goal` (capped, with a truncation marker and the path to the full text), so the lead never inquires to read its own goal.
 
 1. **Frame the problem.** Restate the goal as concepts: what must exist or change, what
    constrains it, what is unknown (`question` concepts).

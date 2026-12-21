@@ -13,6 +13,7 @@ import {
   renderFreshResult,
   renderPrefix,
   renderRootHead,
+  GOAL_TEXT_CAP_CHARS,
   renderStepHead,
   type RenderDeps,
 } from '../src/core/engine/render.ts';
@@ -874,4 +875,45 @@ test('renderCycle: an untasked step pop ends with the untasked-handoff line', as
     const out = section(await renderCycle(d, parent), 'Last step result');
     assert.ok(out.includes('Untasked handoff: no judge_step needed.'), out);
   });
+});
+
+// ---------------------------------------------------------------- goal text in the lead head (ANT-105)
+
+const goalHeadBase = {
+  goal: 'THE GOAL LINE',
+  charter: 'THE CHARTER',
+  background: 'THE BACKGROUND',
+  runDir: '/run/r1',
+  workdir: '/work',
+  frameId: 'F-0001',
+  cap: 300000,
+};
+
+test('renderRootHead: lead + goalText puts the full text under # Goal, keeping the goal line', () => {
+  const out = renderRootHead({ ...goalHeadBase, lead: true, goalText: '# Plan\n\nDo the thing carefully.\n' });
+  const goalAt = out.indexOf('# Goal\n');
+  const defAt = out.indexOf('# Goal definition (pinned)');
+  assert.ok(goalAt >= 0 && defAt > goalAt);
+  const goalSection = out.slice(goalAt, defAt);
+  assert.ok(goalSection.includes('THE GOAL LINE'));
+  assert.ok(goalSection.includes('Do the thing carefully.'));
+  assert.ok(!out.includes('[goal truncated'));
+});
+
+test('renderRootHead: a goalText over the cap is truncated with a marker naming the length and the full path', () => {
+  const text = 'a'.repeat(GOAL_TEXT_CAP_CHARS) + 'TAILTAIL';
+  const out = renderRootHead({ ...goalHeadBase, lead: true, goalText: text });
+  assert.ok(!out.includes('TAILTAIL'));
+  assert.ok(out.includes('a'.repeat(100)));
+  assert.match(out, /\[goal truncated: \d+ chars; full text at \/run\/r1\/input\.md\]/);
+  const exact = renderRootHead({ ...goalHeadBase, lead: true, goalText: 'b'.repeat(GOAL_TEXT_CAP_CHARS) });
+  assert.ok(!exact.includes('[goal truncated'));
+});
+
+test('renderRootHead: goalText is ignored for a non-lead root and when absent or empty', () => {
+  const plain = renderRootHead(goalHeadBase);
+  assert.equal(renderRootHead({ ...goalHeadBase, goalText: 'SECRET BODY' }), plain);
+  assert.equal(renderRootHead({ ...goalHeadBase, lead: true }), plain);
+  assert.equal(renderRootHead({ ...goalHeadBase, lead: true, goalText: '' }), plain);
+  assert.ok(!plain.includes('SECRET BODY'));
 });

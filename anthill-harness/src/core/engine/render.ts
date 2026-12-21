@@ -80,11 +80,22 @@ export interface RootHeadArgs {
   survey?: string;
   /** The root is a lead frame: it surveys by inquiry, not by reading. */
   lead?: boolean;
+  /** Content of the run's input file (file or plan goal), shown to a lead root so it need not inquire to read its goal. */
+  goalText?: string;
+}
+
+/** Character cap on the goal text a lead root head carries. */
+export const GOAL_TEXT_CAP_CHARS = 12000;
+
+function renderGoalText(text: string, runDir: string): string {
+  if (text.length <= GOAL_TEXT_CAP_CHARS) return text;
+  return `${text.slice(0, GOAL_TEXT_CAP_CHARS)}\n[goal truncated: ${text.length - GOAL_TEXT_CAP_CHARS} chars; full text at ${runDir}/input.md]`;
 }
 
 export function renderRootHead(a: RootHeadArgs): string {
+  const goalBody = a.lead && a.goalText ? `\n\n${renderGoalText(a.goalText, a.runDir)}` : '';
   return (
-    `# Goal\n${a.goal}\n\n# Goal definition (pinned)\n${a.charter}\n\n# Background (distilled)\n${a.background}\n\n` +
+    `# Goal\n${a.goal}${goalBody}\n\n# Goal definition (pinned)\n${a.charter}\n\n# Background (distilled)\n${a.background}\n\n` +
     (a.survey
       ? `# Survey\nRoot frame: no background survey ran; the goal definition above was taken from the plan file ${a.survey}. ${
           a.lead
