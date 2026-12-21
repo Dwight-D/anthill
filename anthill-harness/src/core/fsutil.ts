@@ -109,7 +109,7 @@ export interface LockInfo {
 
 export class RunLockHeld extends Error {}
 
-function pidAlive(pid: number): boolean {
+export function pidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;

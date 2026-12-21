@@ -49,6 +49,19 @@ export const HarnessConfigSchema = z
         maxConsecutiveOverflows: z.number().int().nonnegative(),
       })
       .strict(),
+    watchdog: z
+      .object({
+        contextFraction: z.number().gt(0).lte(1).nullable(),
+        windowSeconds: posInt,
+        windowTokens: posInt.nullable(),
+        stallSeconds: posInt.nullable(),
+        frameRetries: posInt.nullable(),
+        budgetUsd: z.number().positive().nullable(),
+        budgetTokens: posInt.nullable(),
+        hardStop: z.boolean(),
+        tickSeconds: posInt,
+      })
+      .strict(),
     claude: z.object({ cliPath: z.string().nullable() }).strict(),
   })
   .strict()
@@ -99,6 +112,17 @@ export const DEFAULT_CONFIG: HarnessConfig = {
     maxTurnsPerDelegate: 80,
     maxNudges: 2,
     maxConsecutiveOverflows: 2,
+  },
+  watchdog: {
+    contextFraction: 0.8,
+    windowSeconds: 300,
+    windowTokens: 400000,
+    stallSeconds: 600,
+    frameRetries: 3,
+    budgetUsd: null,
+    budgetTokens: null,
+    hardStop: false,
+    tickSeconds: 15,
   },
   claude: { cliPath: null },
 };
