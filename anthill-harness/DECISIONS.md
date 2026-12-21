@@ -201,7 +201,7 @@ waiting for data).
   ~320k chars of build/test output and reads; opus output plus cache writes were $5.63 of $7.21.
   The prompt already asked for settled implementation on medium; rung 5 showed a prompt-only rule
   is ignored until the harness enforces it (D4, ANT-97). Analysis:
-  `.anthill/supervisor/scratchpad/2026-12-21-opus-spend-spark.md`.
+  `anthill-harness/analysis/2026-12-21-opus-spend-spark.md`.
 
 ## D10. Watchdog placement
 
