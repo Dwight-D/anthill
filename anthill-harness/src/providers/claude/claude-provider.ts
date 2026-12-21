@@ -34,6 +34,7 @@ export class ClaudeProvider implements AgentProvider {
   private readonly live = new Map<string, Query>();
   private readonly active = new Set<ClaudeRun>();
   private readonly checkedFrames = new Set<string>();
+  private readonly initProbes = new Map<string, { totalTokens: number; maxTokens: number; isAutoCompactEnabled: boolean }>();
   private subscriptionChecked = false;
   private lastAccount: { subscriptionType?: string; apiKeySource: string } | undefined;
   private lastApiKeySource = 'unknown';
@@ -51,6 +52,7 @@ export class ClaudeProvider implements AgentProvider {
         const u = await q.getContextUsage({ detail: 'summary' });
         return { totalTokens: u.totalTokens, maxTokens: u.maxTokens, isAutoCompactEnabled: u.isAutoCompactEnabled };
       },
+      initProbe: (frameId) => this.initProbes.get(frameId),
       sessionIds: () => [...this.sessions],
       deleteSessions: async (ids) => {
         for (const id of ids) {
@@ -105,7 +107,13 @@ export class ClaudeProvider implements AgentProvider {
       this.subscriptionChecked = true;
     }
     if (!this.checkedFrames.has(frameId)) {
-      assertAutoCompactOff(await q.getContextUsage({ detail: 'summary' }));
+      const usage = await q.getContextUsage({ detail: 'summary' });
+      this.initProbes.set(frameId, {
+        totalTokens: usage.totalTokens,
+        maxTokens: usage.maxTokens,
+        isAutoCompactEnabled: usage.isAutoCompactEnabled,
+      });
+      assertAutoCompactOff(usage);
       this.checkedFrames.add(frameId);
     }
   }
