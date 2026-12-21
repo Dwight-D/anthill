@@ -6,6 +6,7 @@ import type { Git } from './core/git.ts';
 import type { AgentProvider } from './core/provider.ts';
 import type { HarnessEvent } from './core/store/event-log.ts';
 import { delegateTool } from './core/tools/delegate-tool.ts';
+import type { ClaudeProvider } from './providers/claude/claude-provider.ts';
 import { createProvider } from './providers/index.ts';
 
 export interface HarnessOptions {
@@ -47,5 +48,6 @@ export async function buildHarness(config: HarnessConfig, opts: HarnessOptions):
       delegateTool(deps, { provider, workdir: opts.workdir, ...(opts.clock ? { clock: opts.clock } : {}) }),
     renderReport,
   });
+  if (provider.id === 'claude') (provider as ClaudeProvider).bindRunDir(() => engine.runDir);
   return { engine, provider, close: () => provider.close() };
 }
