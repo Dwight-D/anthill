@@ -1400,8 +1400,7 @@ command. Both receive the same JSON object, a `Notice`.
 - **Delivery.** `send` stamps the notice, queues it on one promise chain and returns at once; the
   run never waits on a delivery. One delivery appends the JSON line to the outbox (parent
   directories created; a relative path resolves against the workdir), then runs the command
-  (argv, no shell, cwd = workdir, the line plus `
-` on stdin; a shell is `["sh","-c","…"]`),
+  (argv, no shell, cwd = workdir, the line plus a newline on stdin; a shell is `["sh","-c","…"]`),
   then appends the trace event `notify`. Notices are delivered in order.
 - **Failures.** A non-zero exit, a signal, a spawn failure, an unwritable outbox or a command still
   running after `timeoutSeconds` (it is killed) each append one `error` event with `where:
