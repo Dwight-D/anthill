@@ -15,7 +15,18 @@ import {
   renderStepHead,
   type RenderDeps,
 } from '../src/core/engine/render.ts';
-import { DELEGATE_NUDGE, DELEGATE_SYSTEM, FRAME_SYSTEM, HEAD_TURN_SUFFIX, wrapUp } from '../src/core/engine/prompts.ts';
+import {
+  DELEGATE_NUDGE,
+  DELEGATE_SYSTEM,
+  FRAME_SYSTEM,
+  FRAME_SYSTEM_EAGER,
+  HEAD_TURN_SUFFIX,
+  HEAD_TURN_SUFFIX_LAZY,
+  frameSystem,
+  frameSystemLazy,
+  headTurnSuffix,
+  wrapUp,
+} from '../src/core/engine/prompts.ts';
 import { createRunStore, type RunRecord } from '../src/core/store/run-store.ts';
 import {
   createFrameStore,
@@ -26,7 +37,7 @@ import { createTaskStore } from '../src/core/store/task-store.ts';
 import { createNoteStore } from '../src/core/store/note-store.ts';
 import { createEscalationStore } from '../src/core/store/escalation-store.ts';
 import { fixedClock } from '../src/core/clock.ts';
-import { DEFAULT_CONFIG } from '../src/config.ts';
+import { DEFAULT_CONFIG, type HarnessConfig } from '../src/config.ts';
 
 const runInput: Omit<RunRecord, 'createdAt' | 'updatedAt'> = {
   schema: 1,
@@ -58,12 +69,13 @@ const taskBase = { summary: 's', description: 'd', acceptance: 'a' };
 async function withDeps(
   fn: (d: RenderDeps, dir: string) => Promise<void>,
   input: RunRecord['input'] = { kind: 'text', source: 'do it' },
+  config: HarnessConfig = DEFAULT_CONFIG,
 ): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'harness-render-'));
   try {
     const clock = fixedClock('2026-12-20T22:40:00.000Z', 1000);
     const run = createRunStore(dir, clock);
-    await run.create({ ...runInput, input });
+    await run.create({ ...runInput, input, config });
     await fn(
       {
         runDir: dir,
@@ -686,4 +698,107 @@ test('renderCycle: a model verdict adds no auto-accept line', async () => {
     const r = section(await renderCycle(d, parent), 'Last step result');
     assert.ok(!r.includes('Accepted by the harness'), r);
   });
+});
+
+// ---- lazy descent, context display (ANT-92)
+
+const EAGER_CONFIG: HarnessConfig = { ...DEFAULT_CONFIG, descent: { mode: 'eager', pushAtFraction: 0.45 } };
+
+test('renderCycle: Budget opens with the context use of the frame anchor', async () => {
+  await withDeps(async (d) => {
+    const f = await mkFrame(d, { anchor: { version: 1, contextTokens: 30000 } });
+    const b = lines(section(await renderCycle(d, f), 'Budget')).filter((l) => l !== '');
+    assert.match(b[0]!, /^Context use: 30000 of 300000 tokens \(10(\.0+)?% of the cap\)\.$/);
+    assert.ok(b[1]!.startsWith('Anchor context 30000 tokens'), b[1]);
+  });
+});
+
+test('renderCycle: a step without an anchor shows the parent anchor context', async () => {
+  await withDeps(async (d) => {
+    const parent = await mkFrame(d, { anchor: { version: 1, contextTokens: 60000 } });
+    const step = await mkFrame(d, { kind: 'step', depth: 1, parent: parent.id });
+    const b = section(await renderCycle(d, step), 'Budget');
+    assert.match(b, /Context use: 60000 of 300000 tokens \(20(\.0+)?% of the cap\)\./);
+  });
+});
+
+test('renderCycle: lazy descent adds the push threshold line, eager does not', async () => {
+  await withDeps(async (d) => {
+    const f = await mkFrame(d, { anchor: { version: 1, contextTokens: 1000 } });
+    const b = section(await renderCycle(d, f), 'Budget');
+    assert.match(b, /Push threshold: 135000 tokens \(45(\.0+)?% of the cap\)\./);
+  });
+  await withDeps(
+    async (d) => {
+      const f = await mkFrame(d, { anchor: { version: 1, contextTokens: 1000 } });
+      const b = section(await renderCycle(d, f), 'Budget');
+      assert.ok(!b.includes('Push threshold'), b);
+      assert.ok(b.includes('Context use: 1000 of 300000 tokens'), b);
+    },
+    { kind: 'text', source: 'do it' },
+    EAGER_CONFIG,
+  );
+});
+
+test('renderCycle: the push threshold follows descent.pushAtFraction', async () => {
+  await withDeps(
+    async (d) => {
+      const f = await mkFrame(d, { anchor: { version: 1, contextTokens: 1000 } });
+      const b = section(await renderCycle(d, f), 'Budget');
+      assert.match(b, /Push threshold: 90000 tokens \(30(\.0+)?% of the cap\)\./);
+    },
+    { kind: 'text', source: 'do it' },
+    { ...DEFAULT_CONFIG, descent: { mode: 'lazy', pushAtFraction: 0.3 } },
+  );
+});
+
+test('renderCycle: root first cycle with no tasks says to create tasks and work them (lazy), planning step (eager)', async () => {
+  await withDeps(async (d) => {
+    const f = await mkFrame(d);
+    const next = section(await renderCycle(d, f), 'Next');
+    assert.ok(next.includes('Create the tasks for the goal (task_create) and write the plan (plan_write), then work them.'), next);
+  });
+  await withDeps(
+    async (d) => {
+      const f = await mkFrame(d);
+      const next = section(await renderCycle(d, f), 'Next');
+      assert.ok(!next.includes('then work them.'), next);
+      assert.ok(next.includes('No tasks exist.'), next);
+      assert.ok(next.includes('push_step'), next);
+    },
+    { kind: 'text', source: 'do it' },
+    EAGER_CONFIG,
+  );
+});
+
+test('prompts: lazy system states the objective, the push conditions and the threshold', () => {
+  const s = frameSystemLazy(0.45);
+  assert.ok(s.includes('cost efficiency with output quality and preserved context'), s);
+  assert.ok(s.includes('Delegation has no value in itself'), s);
+  assert.ok(s.includes('about 45% of the cap'), s);
+  assert.ok(s.includes('push_step'));
+  assert.ok(s.includes('judge_step'));
+  assert.ok(s.includes('escalate'));
+  assert.ok(frameSystemLazy(0.3).includes('about 30% of the cap'));
+  assert.ok(!frameSystemLazy(0.3).includes('about 45% of the cap'));
+  assert.equal(FRAME_SYSTEM, frameSystemLazy(0.45));
+});
+
+test('prompts: eager system keeps plan-and-push and omits the lazy objective', () => {
+  assert.ok(FRAME_SYSTEM_EAGER.includes('push_step'));
+  assert.ok(FRAME_SYSTEM_EAGER.includes('judge_step'));
+  assert.ok(!FRAME_SYSTEM_EAGER.includes('Delegation has no value in itself'));
+  assert.notEqual(FRAME_SYSTEM_EAGER, FRAME_SYSTEM);
+});
+
+test('prompts: frameSystem and headTurnSuffix select by descent mode', () => {
+  const lazy = { mode: 'lazy' as const, pushAtFraction: 0.45 };
+  const eager = { mode: 'eager' as const, pushAtFraction: 0.45 };
+  assert.equal(frameSystem(lazy), frameSystemLazy(0.45));
+  assert.equal(frameSystem({ mode: 'lazy', pushAtFraction: 0.2 }), frameSystemLazy(0.2));
+  assert.equal(frameSystem(eager), FRAME_SYSTEM_EAGER);
+  assert.equal(headTurnSuffix(lazy), HEAD_TURN_SUFFIX_LAZY);
+  assert.equal(headTurnSuffix(eager), HEAD_TURN_SUFFIX);
+  assert.notEqual(HEAD_TURN_SUFFIX_LAZY, HEAD_TURN_SUFFIX);
+  assert.ok(HEAD_TURN_SUFFIX_LAZY.startsWith('\n'));
 });

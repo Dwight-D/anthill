@@ -392,3 +392,38 @@ test('loadConfig merges a partial judge from a config file', () => {
     assert.deepEqual(c.judge.guardPatterns, DEFAULT_CONFIG.judge.guardPatterns);
   });
 });
+
+// ---------------------------------------------------------------- lazy descent (ANT-92)
+
+test('descent and stepHeadTurn defaults', () => {
+  withDir((dir) => {
+    const c = loadConfig({ workdir: dir });
+    assert.deepEqual(c.descent, { mode: 'lazy', pushAtFraction: 0.45 });
+    assert.equal(c.stepHeadTurn, false);
+  });
+});
+
+test('descent and stepHeadTurn merge from flags', () => {
+  withDir((dir) => {
+    const c = loadConfig({ workdir: dir, flags: { descent: { mode: 'eager' }, stepHeadTurn: true } });
+    assert.deepEqual(c.descent, { mode: 'eager', pushAtFraction: 0.45 });
+    assert.equal(c.stepHeadTurn, true);
+  });
+});
+
+test('descent rejects a bad mode, a fraction outside (0,1) and unknown keys', () => {
+  withDir((dir) => {
+    assert.throws(() => loadConfig({ workdir: dir, flags: { descent: { mode: 'sometimes' } } }), ConfigError);
+    assert.throws(() => loadConfig({ workdir: dir, flags: { descent: { pushAtFraction: 0 } } }), ConfigError);
+    assert.throws(() => loadConfig({ workdir: dir, flags: { descent: { pushAtFraction: 1 } } }), ConfigError);
+    assert.throws(() => loadConfig({ workdir: dir, flags: { descent: { nope: 1 } } }), ConfigError);
+    assert.throws(() => loadConfig({ workdir: dir, flags: { stepHeadTurn: 'yes' } }), ConfigError);
+  });
+});
+
+test('withDefaults completes a snapshot that lacks descent and stepHeadTurn', () => {
+  const { descent: _d, stepHeadTurn: _s, ...old } = DEFAULT_CONFIG;
+  const c = withDefaults(old);
+  assert.deepEqual(c.descent, { mode: 'lazy', pushAtFraction: 0.45 });
+  assert.equal(c.stepHeadTurn, false);
+});
