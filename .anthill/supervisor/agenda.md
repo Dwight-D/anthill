@@ -16,6 +16,16 @@ Updated: 2026-12-21 (harness MVP done; maturing it toward the Spark proof)
 
 ## Now (2026-12-21): mature the context-stack harness toward the Spark proof
 
+- **In flight: ladder rung 5 (the Spark GUI mission, scenarios/spark-gui.md).** User chose a
+  fresh clone `~/code/spark-gui` (WSL, branch `spark-gui`; the real `~/code/spark` is untouched)
+  with a $20 hard budget stop. Run `20261221-111533-goal-md`, logs
+  `E:/Dev/harness-runs/rung5/logs/`. Launch/resume scripts: `E:/Dev/harness-runs/rung5/start.sh`,
+  `resume.sh` (run `wsl -- bash /mnt/e/Dev/harness-runs/rung5/resume.sh`). The harness waits out
+  usage limits by itself (throttle, commit 7d80878); if the process died, `resume.sh` continues it.
+  Check with `wsl.sh status <run> --log-dir /mnt/e/Dev/harness-runs/rung5/logs`. Rungs 1-4 passed
+  (DECISIONS.md D4, BENCHMARKS.md). After rung 5: report to the user, ANT-95 with whatever handoff
+  data exists, ANT-96.
+
 - Done: `ANT-74` (MVP), `ANT-86` (metrics), `ANT-87` (watchdogs),
   `ANT-85` (escape hatch + notify). Next, in order: `ANT-91` (judge on
   evidence), `ANT-92` (lazy descent, no step head turn), `ANT-93`
