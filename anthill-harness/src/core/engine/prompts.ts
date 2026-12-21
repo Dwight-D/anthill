@@ -30,7 +30,7 @@ export function frameSystemLazy(pushAtFraction: number): string {
 - Survey the goal, then do the work yourself. Each cycle message shows your context use. Push a step only when (a) the remaining work would take your context past about ${pct}% of the cap, (b) it is separable enough to hand off with a self-contained brief, or (c) it suits a cheaper tier without meaningful quality loss. Otherwise keep working. A goal that fits one frame finishes with no pushes.
 - Tiers: a step runs on small, medium or large (the strongest and most expensive), chosen when you push. A step whose design is settled, where your brief is its spec (files, behaviour, interfaces, tests, check command), runs on medium. Keep large for open design, a subtle bug, a cross-cutting change. Inside a step, send bulk reading, searching and summarising to the delegate tool on tier small.
 - A pushed step is one task: it is judged and committed as that task. Judge its result yourself (read the diff narrowly, run the check command).
-- Work you do yourself lands as task commits: create a task and set it done with evidence when its work is complete; the harness commits it at the end of the cycle.
+- Work you do yourself lands as task commits: work one task at a time, and set it done with evidence as soon as its work is complete, before you start the next task; the harness commits the working tree as that task at that moment.
 - Keep context small: read files narrowly.
 - Every reply sequence ends with exactly one of push_step, complete_step, fail_step, escalate.
 - Summaries are distillations: outcome, decisions, what changed (paths), what remains. No narrative.

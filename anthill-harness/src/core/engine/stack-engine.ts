@@ -153,7 +153,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     const tools = frameToolset(toolDeps, deps.delegateTool?.(toolDeps));
     const runner = createFrameRunner({ provider: deps.provider, events, runDir, budget: config.budget });
     activeRunner = runner;
-    return {
+    const session: Session = {
       runDir,
       run,
       frames,
@@ -166,6 +166,10 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       watchdog,
       notifier,
     };
+    // A frame that sets a task done gets that task committed at once, so each task's changes
+    // land in their own commit even when one cycle finishes several tasks (§5.9).
+    toolDeps.onTaskDone = () => commitStep(session);
+    return session;
   }
 
   /** Hard stop on a budget breach: interrupt like a user interruption; never awaits the runner. */

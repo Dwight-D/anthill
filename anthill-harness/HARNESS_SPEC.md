@@ -976,7 +976,9 @@ the agent — commits the workdir changes on the current branch:
    `TaskStore.uncommitted()`. A task reaches `done` through the
    parent's `judge_step` verdict `accept` on the step that worked it, through the harness's
    auto-accept (§5.10; committed at the pop, before the parent's next cycle), or
-   through `task_update`. Commits run only between model runs.
+   through `task_update` by a non-step frame, which commits at once, inside the tool call
+   (`ToolDeps.onTaskDone`), so a frame that finishes several tasks in one cycle gets one
+   commit per task. The other paths commit between model runs.
 2. Message: subject `<T-id>: <title>`; body = the first line of the
    accepted step's summary (judge_step path), else the first line of the
    `evidence` text given to `task_update`, else the task's `summary`.
@@ -1127,8 +1129,8 @@ instead of the checkpoint and division-of-labour bullets of the eager text:
   fits one frame finishes with no pushes;
 - the tier guidance (settled-design steps on medium, large for open design,
   subtle bugs, cross-cutting work; bulk reading to `delegate` on small);
-- work done in the frame itself lands as task commits (create the task, set it
-  done with evidence; the harness commits at the cycle end).
+- work done in the frame itself lands as task commits (one task at a time; set it
+  done with evidence before starting the next; the harness commits it at that moment).
 
 The eager `FRAME_SYSTEM_EAGER` states:
 - You run inside a context-stack harness. Your context is a stack: the goal,

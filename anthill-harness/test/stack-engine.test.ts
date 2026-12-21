@@ -944,6 +944,36 @@ test('commit step (real repo): task_update to done commits at cycle end with the
   });
 });
 
+test('commit step (real repo): a frame setting a task done commits it at once, before its next tool call', async () => {
+  const holder: Scripts = {};
+  await withEnv({ scripts: holder, git: 'real' }, async (env) => {
+    Object.assign(holder, {
+      'F-0001': bgScripts(),
+      'F-0002': [
+        approach('root approach'),
+        run(
+          writes('a.txt', env.workdir, {
+            calls: [
+              taskCreate('Task A'),
+              taskCreate('Task B'),
+              call('task_update', { id: 'T-0001', status: 'done', evidence: 'a done' }),
+              call('task_update', { id: 'T-0002', status: 'done', evidence: 'b done' }),
+              completeStep({ summary: 'root done' }),
+            ],
+          }),
+        ),
+      ],
+    } satisfies Scripts);
+    const rec = await env.start();
+    assert.equal(rec.status, 'done');
+    assert.equal(sh(env.workdir, 'log', '-1', '--format=%s'), 'T-0001: Task A');
+    const evs = (await env.open().events.read()) as unknown as { type: string; id?: string; task?: string; status?: string }[];
+    const commitA = evs.findIndex((e) => e.type === 'commit' && e.task === 'T-0001');
+    const doneB = evs.findIndex((e) => e.type === 'task' && e.id === 'T-0002' && e.status === 'done');
+    assert.ok(commitA >= 0 && doneB > commitA, `commit of T-0001 (${commitA}) precedes T-0002 done (${doneB})`);
+  });
+});
+
 test('commit step (real repo): rework makes no commit; the later accept makes one commit with both changes', async () => {
   const holder: Scripts = {};
   const countAtThirdCycle: string[] = [];

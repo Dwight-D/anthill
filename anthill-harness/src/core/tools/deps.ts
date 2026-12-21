@@ -21,6 +21,8 @@ export interface ToolDeps {
   notes: NoteStore;
   escalations: EscalationStore;
   events: EventLog;
+  /** Called after a non-step frame sets a task done: the harness commits it at once (D2, §5.9). */
+  onTaskDone?: () => Promise<void>;
 }
 
 /** Typed definition helper: keeps handler arguments inferred from the schema. */
