@@ -238,7 +238,7 @@ test('run prints one progress line per push, pop and delegate event', async () =
     'F-0001': [approach(), bgDone()],
     'F-0002': [
       approach('root approach'),
-      run({ calls: [call('push_step', { brief: 'Do the thing', criteria: 'it is done', next: 'start', then: 'complete' })] }),
+      run({ calls: [call('task_create', { title: 'T', summary: 's', description: 'd', acceptance: 'a' }), call('handoff', { context: 'inherit', task: 'T-0001', brief: 'Do the thing', criteria: 'it is done', next: 'start', then: 'complete' })] }),
       run({
         calls: [
           call('judge_step', { child: 'F-0003', verdict: 'accept', reason: 'ok' }),
@@ -248,7 +248,7 @@ test('run prints one progress line per push, pop and delegate event', async () =
     ],
     'F-0003': [
       approach('step approach'),
-      run({ calls: [call('delegate', { tier: 'small', brief: 'look around' })] }, { calls: [call('complete_step', { outcome: 'done', summary: 's', assessment: 'a' })] }),
+      run({ calls: [call('handoff', { context: 'fresh', tier: 'small', brief: 'look around' })] }, { calls: [call('complete_step', { outcome: 'done', summary: 's', assessment: 'a' })] }),
     ],
     'F-0004': [run({ calls: [call('report', { outcome: 'done', summary: 'looked' })] })],
   };
@@ -416,7 +416,7 @@ test('buildHarness exposes the delegate tool to the frames', async () => {
     'F-0001': [approach(), bgDone()],
     'F-0002': [
       approach('root approach'),
-      run({ calls: [call('delegate', { tier: 'small', brief: 'look' })] }),
+      run({ calls: [call('handoff', { context: 'fresh', tier: 'small', brief: 'look' })] }),
       run({ calls: [call('complete_step', { outcome: 'done', summary: 'root done', assessment: 'met' })] }),
     ],
     'F-0003': [run({ calls: [call('report', { outcome: 'done', summary: 'looked' })] })],

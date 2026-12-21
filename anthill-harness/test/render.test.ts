@@ -8,8 +8,8 @@ import {
   renderBackgroundHead,
   renderCharter,
   renderCycle,
-  renderDelegateHead,
-  renderDelegateResult,
+  renderFreshHead,
+  renderFreshResult,
   renderPrefix,
   renderRootHead,
   renderStepHead,
@@ -211,19 +211,29 @@ test('renderStepHead: References and Task sections are omitted when there are no
   assert.ok(!out.includes('## Task'));
 });
 
-test('renderDelegateHead: brief heading, brief, Files list only when files are given', () => {
-  const a = renderDelegateHead('read the config', ['a.ts', 'b.ts']);
-  assert.ok(a.startsWith('# Delegate brief'));
-  assert.ok(a.includes('read the config'));
-  assert.ok(a.includes('## Files'));
-  assert.ok(a.includes('- a.ts'));
-  assert.ok(a.includes('- b.ts'));
-  const b = renderDelegateHead('read the config', []);
-  assert.ok(b.startsWith('# Delegate brief'));
-  assert.ok(!b.includes('## Files'));
+test('renderFreshHead: brief heading, brief; optional sections only when given', () => {
+  const bare = renderFreshHead({ brief: 'read the config', refs: [] });
+  assert.ok(bare.startsWith('# Fresh handoff brief\nread the config'));
+  assert.ok(!bare.includes('## Success criteria'));
+  assert.ok(!bare.includes('## First moves'));
+  assert.ok(!bare.includes('## References'));
+  assert.ok(!bare.includes('## Task'));
+  const full = renderFreshHead({
+    brief: 'read the config',
+    refs: ['/abs/a.ts', '/abs/b.ts'],
+    next: 'open a.ts first',
+    criteria: 'every key listed',
+    task: { id: 'T-0001', title: 'Config', path: '/abs/t.md', summary: 'sum', acceptance: 'acc' },
+  });
+  assert.ok(full.includes('## Success criteria\nevery key listed'));
+  assert.ok(full.includes('## First moves\nopen a.ts first'));
+  assert.ok(full.includes('## References'));
+  assert.ok(full.includes('- /abs/a.ts'));
+  assert.ok(full.includes('- /abs/b.ts'));
+  assert.ok(full.includes('## Task T-0001: Config'));
 });
 
-test('renderDelegateResult: the four-line result text', async () => {
+test('renderFreshResult: untasked child is the four-line result text', async () => {
   await withDeps(async (d) => {
     const c = await mkFrame(d, {
       kind: 'delegate',
@@ -233,14 +243,33 @@ test('renderDelegateResult: the four-line result text', async () => {
       maxContextTokens: 4321,
       files: ['a.ts', 'b.ts'],
     });
-    assert.deepEqual(lines(renderDelegateResult(c, 'did the thing')), [
-      'delegate F-0001 (small) outcome: done; max context 4321',
+    const out = await renderFreshResult(d.frames, d.runDir, c, 'did the thing');
+    assert.deepEqual(lines(out), [
+      'handoff F-0001 fresh (small) task none outcome: done; max context 4321',
       'did the thing',
       'files: a.ts, b.ts',
       'transcript events: events.jsonl frame=F-0001',
     ]);
     const n = await mkFrame(d, { kind: 'delegate', tier: 'medium', outcome: 'failed' as never, maxContextTokens: 1 });
-    assert.ok(lines(renderDelegateResult(n, 's'))[2] === 'files: none');
+    assert.ok(lines(await renderFreshResult(d.frames, d.runDir, n, 's'))[2] === 'files: none');
+  });
+});
+
+test('renderFreshResult: a tasked child names the task, its criteria and the judge call', async () => {
+  await withDeps(async (d) => {
+    const c = await mkFrame(d, {
+      kind: 'delegate',
+      depth: 1,
+      tier: 'small',
+      outcome: 'done',
+      maxContextTokens: 10,
+      task: 'T-0001',
+      contract: { criteria: 'CRIT-TEXT' },
+    });
+    const out = await renderFreshResult(d.frames, d.runDir, c, 'sum');
+    assert.match(lines(out)[0]!, /^handoff F-0001 fresh \(small\) task T-0001 outcome: done; max context 10/);
+    assert.ok(out.includes('Criteria you set:\nCRIT-TEXT'));
+    assert.ok(out.includes('Judge it now: judge_step child=F-0001.'));
   });
 });
 
@@ -342,7 +371,7 @@ test('renderCycle: first cycle of a root frame has every section in order', asyn
     assert.ok(section(out, 'Last step result').includes(FIRST_SENTENCE));
     assert.ok(section(out, 'Plan').includes('No plan yet.'));
     assert.ok(!out.includes('## Awaiting your judgement'));
-    assert.ok(out.trimEnd().endsWith('End this cycle with push_step, complete_step, fail_step or escalate.'));
+    assert.ok(out.trimEnd().endsWith('End this cycle with handoff (context inherit), complete_step, fail_step or escalate.'));
   });
 });
 
@@ -376,7 +405,7 @@ test('renderCycle: last-step-result sentences for resumed, nudge and overflow_re
     const nudge = await result({ kind: 'nudge', reason: 'no_frame_tool' });
     assert.ok(
       nudge.includes(
-        'Your last cycle ended without push_step, complete_step, fail_step or escalate. End this cycle with one of them.',
+        'Your last cycle ended without handoff, complete_step, fail_step or escalate. End this cycle with one of them.',
       ),
     );
     const toolError = await result({ kind: 'nudge', reason: 'tool_error' });
@@ -458,7 +487,7 @@ test('renderCycle: awaiting-judgement section appears when awaitingVerdict is se
     const out = await renderCycle(d, f);
     assert.ok(
       section(out, 'Awaiting your judgement').includes(
-        'Step F-0007 returned and is not judged. Call judge_step before push_step or complete_step.',
+        'Step F-0007 returned and is not judged. Call judge_step before complete_step or a further handoff.',
       ),
     );
     assert.ok(section(out, 'Next').includes('Judge F-0007 first (judge_step).'));
@@ -618,7 +647,7 @@ test('prompts: constants and wrapUp', () => {
   assert.ok(w.includes('250000'));
   assert.ok(w.includes('300000'));
   assert.ok(w.includes('complete_step'));
-  assert.ok(FRAME_SYSTEM.includes('push_step'));
+  assert.ok(FRAME_SYSTEM.includes('handoff'));
   assert.ok(FRAME_SYSTEM.includes('judge_step'));
   assert.ok(DELEGATE_SYSTEM.includes('report'));
   assert.notEqual(FRAME_SYSTEM, DELEGATE_SYSTEM);
@@ -764,7 +793,7 @@ test('renderCycle: root first cycle with no tasks says to create tasks and work 
       const next = section(await renderCycle(d, f), 'Next');
       assert.ok(!next.includes('then work them.'), next);
       assert.ok(next.includes('No tasks exist.'), next);
-      assert.ok(next.includes('push_step'), next);
+      assert.ok(next.includes('handoff'), next);
     },
     { kind: 'text', source: 'do it' },
     EAGER_CONFIG,
@@ -776,7 +805,7 @@ test('prompts: lazy system states the objective, the push conditions and the thr
   assert.ok(s.includes('cost efficiency with output quality and preserved context'), s);
   assert.ok(s.includes('Delegation has no value in itself'), s);
   assert.ok(s.includes('about 45% of the cap'), s);
-  assert.ok(s.includes('push_step'));
+  assert.ok(s.includes('handoff'));
   assert.ok(s.includes('judge_step'));
   assert.ok(s.includes('escalate'));
   assert.ok(frameSystemLazy(0.3).includes('about 30% of the cap'));
@@ -785,7 +814,7 @@ test('prompts: lazy system states the objective, the push conditions and the thr
 });
 
 test('prompts: eager system keeps plan-and-push and omits the lazy objective', () => {
-  assert.ok(FRAME_SYSTEM_EAGER.includes('push_step'));
+  assert.ok(FRAME_SYSTEM_EAGER.includes('handoff'));
   assert.ok(FRAME_SYSTEM_EAGER.includes('judge_step'));
   assert.ok(!FRAME_SYSTEM_EAGER.includes('Delegation has no value in itself'));
   assert.notEqual(FRAME_SYSTEM_EAGER, FRAME_SYSTEM);
@@ -821,4 +850,27 @@ test('renderRootHead: survey adds a # Survey section between Background and Harn
   assert.ok(section.includes('/run/r1/input.md'));
   assert.match(section, /[Ss]urvey the project yourself/);
   assert.ok(!renderRootHead(base).includes('# Survey'));
+});
+
+test('prompts: both descent texts name handoff, context fresh, tier small and the lean-context use; no push_step or delegate tool', () => {
+  for (const sys of [frameSystemLazy(0.45), FRAME_SYSTEM_EAGER]) {
+    assert.ok(sys.includes('handoff'), 'handoff');
+    assert.ok(sys.includes('fresh'), 'fresh');
+    assert.ok(sys.includes('small'), 'small');
+    assert.match(sys, /lean/i);
+    assert.ok(!sys.includes('push_step'), 'no push_step');
+    assert.ok(!/delegate/.test(sys), 'no delegate tool');
+  }
+  assert.ok(!HEAD_TURN_SUFFIX.includes('push_step'));
+  assert.ok(!HEAD_TURN_SUFFIX_LAZY.includes('push_step'));
+  assert.ok(!wrapUp(250000, 300000).includes('push_step'));
+  assert.ok(wrapUp(250000, 300000).includes('handoff'));
+});
+
+test('renderCycle: an untasked step pop ends with the untasked-handoff line', async () => {
+  await withDeps(async (d) => {
+    const { parent } = await popFixture(d);
+    const out = section(await renderCycle(d, parent), 'Last step result');
+    assert.ok(out.includes('Untasked handoff: no judge_step needed.'), out);
+  });
 });

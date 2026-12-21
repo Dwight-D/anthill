@@ -196,7 +196,12 @@ const approach = (t = 'approach'): FakeRunScript => run(text(t));
 const call = (tool: string, input: unknown): FakeCall => ({ tool, input });
 const once = (tool: string, input: unknown): FakeRunScript => run({ calls: [call(tool, input)] });
 const push = (extra: Record<string, unknown> = {}): FakeCall =>
-  call('push_step', { brief: 'Do the thing', criteria: 'it is done', next: 'start', then: 'complete', ...extra });
+  call('handoff', { context: 'inherit', brief: 'Do the thing', criteria: 'it is done', next: 'start', then: 'complete', ...extra });
+/** A task plus a tasked inherit handoff on it (judged, committed on accept); `n` is the task's number. */
+const tpush = (n: number, extra: Record<string, unknown> = {}): FakeCall[] => [
+  taskCreate(`Task ${n}`),
+  push({ task: `T-000${n}`, ...extra }),
+];
 const judge = (child: string, verdict: 'accept' | 'rework' | 'reject' = 'accept'): FakeCall =>
   call('judge_step', { child, verdict, reason: `${verdict} ${child}` });
 const completeStep = (extra: Record<string, unknown> = {}): FakeCall =>
@@ -236,7 +241,7 @@ function lifecycleScripts(): Scripts {
     'F-0002': [
       approach('root approach'),
       run({ calls: [push({ brief: 'Plan the work', criteria: 'tasks and plan exist', next: 'create the tasks', then: 'push the step for T-0001' })] }),
-      run({ calls: [judge('F-0003'), push({ brief: 'Do A', criteria: 'A is done', next: 'start A', then: 'push the step for T-0002', task: 'T-0001' })] }),
+      run({ calls: [push({ brief: 'Do A', criteria: 'A is done', next: 'start A', then: 'push the step for T-0002', task: 'T-0001' })] }),
       run({ calls: [judge('F-0004'), push({ brief: 'Do B', criteria: 'B is done', next: 'start B', then: 'push the step for T-0003', task: 'T-0002' })] }),
       run({ calls: [judge('F-0005'), push({ brief: 'Do C', criteria: 'C is done', next: 'start C', then: 'complete', task: 'T-0003' })] }),
       run({ calls: [judge('F-0006'), call('complete_step', { outcome: 'done', summary: 'all done', assessment: 'every criterion met' })] }),
@@ -445,7 +450,7 @@ test('child gets `next`; parent gets `then` after the pop; rewind keeps exactly 
     assert.match(msg.text, /push the step for T-0001/);
     // nothing from the parent's previous cycle
     const text2 = cycle2.conversation.map((m) => m.text).join('\n');
-    assert.ok(!text2.includes('[tool_call push_step]'));
+    assert.ok(!text2.includes('[tool_call handoff]'));
     // nothing from the child's own conversation
     assert.ok(!text2.includes('[tool_call task_create]'));
     assert.ok(!text2.includes('step approach') && !text2.includes('plan approach'));
@@ -516,7 +521,7 @@ test('nudge: a cycle ending without a frame tool gets a nudge cycle', async () =
     const rec = await env.start();
     assert.equal(rec.status, 'done');
     const second = env.provider.calls.filter((c) => c.request.frameId === 'F-0001')[2]!.request.append;
-    assert.match(second, /ended without push_step, complete_step, fail_step or escalate/);
+    assert.match(second, /ended without handoff, complete_step, fail_step or escalate/);
   });
 });
 
@@ -655,7 +660,7 @@ test('interrupt then resume: the active frame becomes pending/resumed and the ru
     'F-0001': bgScripts(),
     'F-0002': [
       approach('root approach'),
-      run({ calls: [push()] }),
+      run({ calls: tpush(1) }),
       run(() => {
         reached();
         return { hang: true };
@@ -680,7 +685,7 @@ test('interrupt then resume: the active frame becomes pending/resumed and the ru
 
     const final = await env.makeEngine(dir).resume({});
     assert.equal(final.status, 'done');
-    // the resumed cycle renders the child's result and still gates push_step
+    // the resumed cycle renders the child's result and still gates handoff
     const resumedCycle = env.provider.calls.filter((c) => c.request.frameId === 'F-0002')[3]!.request.append;
     assert.match(resumedCycle, /Step F-0003/);
     assert.match(resumedCycle, /Judge F-0003 first/);
@@ -726,13 +731,13 @@ test('interrupting a frame without a pending pop resumes with the "resumed" noti
 
 // ---------------------------------------------------------------- verdict gate, limits, refusals
 
-test('verdict gate survives an overflow retry: push_step errors until judge_step is called', async () => {
+test('verdict gate survives an overflow retry: handoff errors until judge_step is called', async () => {
   const seen: { content: string; isError: boolean }[] = [];
   const scripts: Scripts = {
     'F-0001': bgScripts(),
     'F-0002': [
       approach('root approach'),
-      run({ calls: [push()] }),
+      run({ calls: tpush(1) }),
       run({ calls: [{ builtin: 'read', input: {}, output: 'x' }], usage: { contextTokens: 46000 } }),
       run(grab(seen, [push()]), grab(seen, [judge('F-0003'), completeStep({ summary: 'root done' })])),
     ],
@@ -755,7 +760,7 @@ test('verdict gate: complete_step is refused before judge_step', async () => {
     'F-0001': bgScripts(),
     'F-0002': [
       approach('root approach'),
-      run({ calls: [push()] }),
+      run({ calls: tpush(1) }),
       run(grab(seen, [completeStep()]), grab(seen, [judge('F-0003'), completeStep({ summary: 'root done' })])),
     ],
     'F-0003': stepDone(),
@@ -768,13 +773,13 @@ test('verdict gate: complete_step is refused before judge_step', async () => {
   });
 });
 
-test('push_step tier: the child runs on the pushed tier; without a tier it runs on models.frame', async () => {
+test('handoff tier: the child runs on the pushed tier; without a tier it runs on models.frame', async () => {
   const scripts: Scripts = {
     'F-0001': bgScripts(),
     'F-0002': [
       approach('root approach'),
-      run({ calls: [push({ tier: 'medium' })] }),
-      run({ calls: [judge('F-0003'), push()] }),
+      run({ calls: tpush(1, { tier: 'medium' }) }),
+      run({ calls: [judge('F-0003'), ...tpush(2)] }),
       run({ calls: [judge('F-0004'), completeStep({ summary: 'root done' })] }),
     ],
     'F-0003': stepDone(),
@@ -795,7 +800,7 @@ test('maxDepth: a step at the depth limit cannot push', async () => {
     'F-0001': bgScripts(),
     'F-0002': [
       approach('root approach'),
-      run({ calls: [push()] }),
+      run({ calls: tpush(1) }),
       run({ calls: [judge('F-0003'), completeStep({ summary: 'root done' })] }),
     ],
     'F-0003': [approach('step approach'), run(grab(seen, [push()]), grab(seen, [completeStep()]))],
@@ -808,7 +813,7 @@ test('maxDepth: a step at the depth limit cannot push', async () => {
   });
 });
 
-test('anchor at or above the soft threshold: push_step is refused', async () => {
+test('anchor at or above the soft threshold: handoff is refused', async () => {
   const seen: { content: string; isError: boolean }[] = [];
   const scripts: Scripts = {
     'F-0001': bgScripts(),
@@ -829,7 +834,7 @@ test('anchor at or above the soft threshold: push_step is refused', async () => 
 test('maxFrames: creating a frame beyond the limit fails the run with "frame limit"', async () => {
   const scripts: Scripts = {
     'F-0001': bgScripts(),
-    'F-0002': [approach('root approach'), run({ calls: [push()] }), run({ calls: [judge('F-0003'), push()] })],
+    'F-0002': [approach('root approach'), run({ calls: tpush(1) }), run({ calls: [judge('F-0003'), ...tpush(2)] })],
     'F-0003': stepDone(),
   };
   await withEnv({ scripts, config: cfg({ maxFrames: 3 }) }, async (env) => {
@@ -845,7 +850,7 @@ test('maxFrames: creating a frame beyond the limit fails the run with "frame lim
 test('head turn with a rejected continuation reruns without it, from the prefix', async () => {
   const scripts: Scripts = {
     'F-0001': bgScripts(),
-    'F-0002': [approach('root approach'), run({ calls: [push()] }), run({ calls: [judge('F-0003'), completeStep({ summary: 'root done' })] })],
+    'F-0002': [approach('root approach'), run({ calls: tpush(1) }), run({ calls: [judge('F-0003'), completeStep({ summary: 'root done' })] })],
     'F-0003': [{ rejectContinuation: true, turns: [] }, approach('step approach'), run({ calls: [completeStep()] })],
   };
   await withEnv({ scripts }, async (env) => {
@@ -864,7 +869,7 @@ test('cycle with a rejected continuation re-anchors: head turn rerun, version + 
     'F-0001': bgScripts(),
     'F-0002': [
       approach('root approach'),
-      run({ calls: [push()] }),
+      run({ calls: tpush(1) }),
       { rejectContinuation: true, turns: [] },
       approach('root approach again'),
       run({ calls: [judge('F-0003'), completeStep({ summary: 'root done' })] }),
@@ -1025,7 +1030,7 @@ test('commit step: a failing commit is logged, the run continues, and the next c
     'F-0002': [
       approach('root approach'),
       run({ calls: [taskCreate('Task A'), push({ task: 'T-0001' })] }),
-      run({ calls: [judge('F-0003'), push()] }),
+      run({ calls: [judge('F-0003'), ...tpush(2)] }),
       run({ calls: [judge('F-0004'), completeStep({ summary: 'root done' })] }),
     ],
     'F-0003': stepDone(),
@@ -1111,7 +1116,7 @@ test('kill + resume: a push in flight (parent waiting, child created, stack not 
     'F-0001': bgScripts(),
     'F-0002': [
       approach('root approach'),
-      run({ calls: [push()] }),
+      run({ calls: tpush(1) }),
       run(grab([], [judge('F-0003'), completeStep({ summary: 'root done' })])),
     ],
     'F-0003': [
@@ -1157,7 +1162,7 @@ test('re-anchor re-renders the cycle message: the Budget line shows the new anch
     'F-0001': bgScripts(),
     'F-0002': [
       run(text('root approach', { contextTokens: 1000 })),
-      run({ calls: [push()] }),
+      run({ calls: tpush(1) }),
       { rejectContinuation: true, turns: [] },
       run(text('root approach again', { contextTokens: 3000 })),
       run({ calls: [judge('F-0003'), completeStep({ summary: 'root done' })] }),
@@ -1372,7 +1377,7 @@ test('auto-accept on (real repo): the harness accepts, commits before the parent
   });
 });
 
-test('auto-accept off (real repo): awaitingVerdict is set, push_step is refused until judge_step, no auto_accept events', async () => {
+test('auto-accept off (real repo): awaitingVerdict is set, handoff is refused until judge_step, no auto_accept events', async () => {
   const holder: Scripts = {};
   const seen: { content: string; isError: boolean }[] = [];
   await withEnv({ scripts: holder, git: 'real' }, async (env) => {
@@ -1506,7 +1511,7 @@ function oneStepScripts(step: FakeRunScript[]): Scripts {
     'F-0001': bgScripts(),
     'F-0002': [
       approach('root approach'),
-      run({ calls: [push()] }),
+      run({ calls: tpush(1) }),
       run({ calls: [judge('F-0003'), call('complete_step', { outcome: 'done', summary: 'root done', assessment: 'met' })] }),
     ],
     'F-0003': step,
