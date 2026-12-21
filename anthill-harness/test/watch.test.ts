@@ -442,6 +442,7 @@ test('run exits 4 on a hard stop and prints the alert and stop lines; the run di
     writeFileSync(
       cfgFile,
       JSON.stringify({
+        lead: { mode: 'plan', map: true },
         watchdog: {
           contextFraction: null,
           windowTokens: null,
