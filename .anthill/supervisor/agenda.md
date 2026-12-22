@@ -80,8 +80,14 @@ ung3\patches`,
   of visualizing and reasoning about the system. An application developer should be able to
   recognize the abstractions they held in their heads when they thought about how to build it,
   without getting bogged down in the details. Important abstractions rise to the top of their
-  attention, and insignificant boilerplate like glue code and config fall away. Staged at
-  `~/code/harness-runs/portal-see1/`.
+  attention, and insignificant boilerplate like glue code and config fall away. Added by the user
+  (2026-12-22, evening): the run may ignore the constraints to use Paper for UI development and other
+  prescriptive development techniques; experiment freely with concepts and UX techniques in the pursuit
+  of novel ideas, UI design will be refined and folded into Paper later. What the row is for (user): the
+  harness finds and evaluates approaches together in one horizontal frame, descends to try one, receives
+  a report, judges progress and how promising the approach is, then goes down again or moves laterally;
+  no up-front waterfall plan run in sequence, an experimental stance that weighs approaches against each
+  other. Run `~/code/harness-runs/portal-see1/` (clone `~/code/portal-portal-see1`, $10 hard stop).
 - Settled 2026-12-22 (`anthill-harness/DESCENT_SPEC.md` §7): tools at every frame including the
   root, on trial (`lead.rootTools`; revise if the root starts from a tool-filled context); no
   distillation step; children default to sonnet, opus by choice; parallel forks / split and join
