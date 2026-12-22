@@ -32,7 +32,7 @@ test('defaults match spec section 12', () => {
     const c = loadConfig({ workdir: dir });
     assert.equal(c.provider, 'claude');
     assert.equal(c.runsDir, '.harness/runs');
-    assert.deepEqual(c.models, { frame: 'large', background: 'large' });
+    assert.deepEqual(c.models, { frame: 'large', child: 'medium', background: 'large' });
     assert.deepEqual(c.tiers, { claude: { small: 'haiku', medium: 'sonnet', large: 'opus' } });
     assert.deepEqual(c.budget, {
       cap: 300000,
@@ -57,6 +57,15 @@ test('defaults match spec section 12', () => {
       maxConsecutiveOverflows: 2,
     });
     assert.deepEqual(c.claude, { cliPath: null });
+  });
+});
+
+test('models.child defaults to medium and a workdir file overrides it, keeping the other models keys', () => {
+  withDir((dir) => {
+    assert.equal(loadConfig({ workdir: dir }).models.child, 'medium');
+    writeFileSync(join(dir, 'harness.config.json'), JSON.stringify({ models: { child: 'large' } }));
+    const c = loadConfig({ workdir: dir });
+    assert.deepEqual(c.models, { frame: 'large', child: 'large', background: 'large' });
   });
 });
 

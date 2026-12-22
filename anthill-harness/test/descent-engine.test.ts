@@ -179,6 +179,62 @@ test('children of every tier, changing and read-only: built-ins by rights, frame
   });
 });
 
+async function childTiers(config: HarnessConfig, descends: Record<string, unknown>[]): Promise<{ root: string; children: string[] }> {
+  const rootCycles: FakeRunScript[] = [];
+  const queues: Queues = {};
+  descends.forEach((d, i) => {
+    rootCycles.push(stateCall('W', Array.from({ length: i + 1 }, (_, k) => `f${k}`)));
+    rootCycles.push(act('descend', { question: `Q${i}`, use: 'u', ...d }));
+    queues[`F-${String(i + 2).padStart(4, '0')}`] = [childAnswer(`c${i}`)];
+  });
+  rootCycles.push(rootAnswer());
+  queues['F-0001'] = rootCycles;
+  let out = { root: '', children: [] as string[] };
+  await withEnv(queues, config, async (e) => {
+    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
+    const frames = await createFrameStore(e.runDir(), clk).list();
+    out = {
+      root: frames.find((f) => f.id === 'F-0001')!.tier,
+      children: descends.map((_, i) => frames.find((f) => f.id === `F-${String(i + 2).padStart(4, '0')}`)!.tier),
+    };
+  });
+  return out;
+}
+
+test('ANT-112: a changing child naming no tier runs on models.child (default medium), the root on models.frame', async () => {
+  const r = await childTiers(BASE, [{ readOnly: false }]);
+  assert.equal(r.root, 'large');
+  assert.deepEqual(r.children, ['medium']);
+});
+
+test('ANT-112: a descend with readOnly omitted counts as changing and runs on models.child', async () => {
+  const r = await childTiers(BASE, [{}]);
+  assert.deepEqual(r.children, ['medium']);
+});
+
+test('ANT-112: models.child large puts the changing child on large; the root stays on models.frame', async () => {
+  const config: HarnessConfig = { ...BASE, models: { ...BASE.models, frame: 'medium', child: 'large' } };
+  const r = await childTiers(config, [{ readOnly: false }]);
+  assert.equal(r.root, 'medium');
+  assert.deepEqual(r.children, ['large']);
+});
+
+test('ANT-112: an explicit tier on descend wins over models.child', async () => {
+  const r = await childTiers(BASE, [
+    { readOnly: false, tier: 'small' },
+    { readOnly: false, tier: 'large' },
+  ]);
+  assert.deepEqual(r.children, ['small', 'large']);
+});
+
+test('ANT-112: a read-only child naming no tier stays on the survey tier, whatever models.child says', async () => {
+  const config: HarnessConfig = { ...BASE, models: { ...BASE.models, child: 'large' } };
+  const withChild = await childTiers(config, [{ readOnly: true }]);
+  const plain = await childTiers(BASE, [{ readOnly: true }]);
+  assert.deepEqual(withChild.children, plain.children);
+  assert.equal(withChild.children[0], BASE.lead.inquiryTiers.survey);
+});
+
 test('perf1 chain: large frames descending with change rights to the depth limit; the last frame can work', async () => {
   const down = { question: 'Narrower question', use: 'u', tier: 'large', readOnly: false };
   const mid = (id: string): FakeRunScript[] => [
