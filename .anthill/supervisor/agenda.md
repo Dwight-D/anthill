@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-12-22 (perf1 reviewed; decoupling model, depth and do-or-descend, then rerun)
+Updated: 2026-12-22 (dogfood on real work; next: acceptance testing of factory PRs)
 
 > The supervisor's survival file: user intent ONLY â€” goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -34,21 +34,29 @@ Updated: 2026-12-22 (perf1 reviewed; decoupling model, depth and do-or-descend, 
   bulk reads to small under the threshold (D7). Rung 3 CLI patches (`E:\Dev\harness-runs
 ung3\patches`,
   ANT-3/4/50) await the user's merge decision.
-- **Next steps (user, 2026-12-22).** perf1 was reviewed
-  (`anthill-harness/analysis/2026-12-21-perf1-questions-mode.md`). The user's reading: the run was
-  on the right track as long as the harness explores and weighs approaches, makes small experiments
-  that answer specific questions which pick the next step, and keeps making progress. Focus now on
-  depth, problem framing and the planning approach:
-  1. Decouple three things the code ties together: how hard a problem is (which model), how deep a
-     frame sits, and whether it descends or does the work. Picking opus for a hard problem is a
-     good instinct and must not leave the frame without tools. Fix the endless descent
-     (`DESCENT_SPEC.md` §4, decision 7; `ANT-108`), then run perf1 again.
-  2. If perf1 looks roughly right, run onboard1 (the abstract test).
-  3. Deferred, not a concern now: parallel forks / split and join (`ANT-109`). Keep the fork choice
-     on descend available; whether models use it is not judged yet. Serial building at one level
-     is fine while a piece is one well-scoped question; optimise later.
-  4. `ANT-106` (the background lead still inquires to read its goal), small.
-  Live runs: `~/code/harness-runs/run-scenario.sh <name>` (fresh Spark clone, $5 hard stop). Do not
+- **Dogfood on real work (user, 2026-12-22).** Do not rerun the same experiment over and over:
+  every harness attempt should, as the baseline, be pointed at work worth doing, accepting that
+  more variables make changes harder to observe. Rerunning a scenario to reproduce or target one
+  issue is allowed on occasion.
+  1. perf2 (perf1 again on the revised mode, `ANT-108`) runs to its end; review it with the user,
+     including how the return and restatement carry understanding upward (the user is unsure how
+     that works now). `ANT-108` stays in validation until then.
+  2. Next attempt, real work: the harness comes up with an approach for verifying and acceptance
+     testing pull requests in the anthill-factory (`~/code/anthill-factory`, driven mostly through
+     Slack). Today people review the PRs. Wanted: correctness asserted beyond unit tests, by a test
+     that represents the intent of the task, with an agent testing the feature as a real user
+     would or as close to it as possible. Staged at `~/code/harness-runs/factory-accept1/`.
+     What the user expects to see (do not put this in the goal): the harness realises it needs a
+     Slack test user and escalates, or uses the user's own Slack credentials (allowed for this
+     session; safeguards are not the focus), or builds a Slack simulator. Anything else is an
+     interesting finding. Progress counts as success.
+  3. Settled: tools at every frame including the root are on trial (`lead.rootTools`); revise if
+     the root starts from a tool-filled context instead of a clean framing. No distillation step
+     and no side-by-side (`DESCENT_SPEC.md` decision 9). Parallel forks / split and join
+     (`ANT-109`) deferred; serial building at one level is fine for now.
+  4. Small, when convenient: `ANT-110` (fork point of a from-context child), `ANT-106`, `ANT-111`.
+  Live runs: `~/code/harness-runs/run-scenario.sh <name>` (fresh Spark clone, $5 hard stop) or
+  `~/code/harness-runs/run-goal.sh <name> <source-repo>` (fresh clone of any local repo). Do not
   switch branches in this checkout while a run is live: the harness runs from its source here.
   The harness needs Node 24, at `~/.local/node/current/bin` (the machine default stays Node 21,
   user's call); `HANDOVER.md` describes the old Windows/WSL machine and is kept for its run rules.

@@ -4,7 +4,7 @@ value: Keeps the plan-mode and CLI tests testing what they claim
 status: new
 dispatch: proposed
 priority: normal
-reporter: worker
+reporter: supervisor
 created-at: "2026-12-22T12:06:17Z"
 ---
 
@@ -21,3 +21,4 @@ Follow-up reported by the ANT-108 task-loop run (test-writer stage, result field
 
 ## Log
 - 2026-12-22T12:06:17Z new by worker:0fac7fbb
+- 2026-12-22T12:06:19Z reporter: worker → supervisor

@@ -147,6 +147,11 @@ instead of stopping at the first acceptable answer.
 8. **Split and join is deferred** (2026-12-22). Serial building at one level is acceptable while a
    piece answers one well-scoped question; the fork choice on descend stays available.
 
+9. **No separate distillation step** (2026-12-22). A frame's context is not rebuilt or trimmed
+   after it restates. The distillation is the answer a child returns and the restatement it
+   shapes. Children start from the line, so a parent's own reading does not travel down; revisit
+   only if runs show chained forks carrying baggage.
+
 Tunable, not decided: the cap on facts per frame (`lead.maxFacts`, start at 7; the frame merges
 older facts itself when it is over).
 
