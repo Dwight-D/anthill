@@ -17,8 +17,6 @@ export type FrameStatus =
   | 'escalated';
 export type Outcome = 'done' | 'partial' | 'blocked' | 'failed' | 'overflow' | 'exhausted';
 
-/** How a question is expected to be answered (DESCENT_SPEC). */
-export type Way = 'look' | 'try' | 'make';
 /** A frame's stated want, facts and open questions. `newest` holds the facts new in this version (at most 2). */
 export interface FrameState {
   want: string;
@@ -33,14 +31,21 @@ export interface FrameState {
 export interface Descent {
   question: string;
   use: string;
-  way: Way;
+  from: DescentFrom;
+  readOnly: boolean;
 }
+/** What a descent child starts from: the line and its question, or a fork of the parent's context. */
+export type DescentFrom = 'line' | 'context';
+/** Old run records carry no `from`/`readOnly`: they read as `line` and `false`. */
+export const descentFrom = (d?: Partial<Descent>): DescentFrom => d?.from ?? 'line';
+export const descentReadOnly = (d?: Partial<Descent>): boolean => d?.readOnly === true;
 /** What a frame on a line of questions returns. */
 export interface Answer {
   facts: string[];
   pointers: string[];
   reframe?: string;
-  way?: Way;
+  /** What stays in the world: "nothing", or the increment. Absent only on old records. */
+  left?: string;
 }
 
 export interface FrameRecord {
@@ -149,8 +154,8 @@ export type FrameIntent =
     }
   | { kind: 'fail'; reason: string }
   | { kind: 'escalate'; escalation: string }
-  | { kind: 'descend'; question: string; use: string; way: Way; tier?: Tier; scope?: string; refs: string[]; line: string; child?: string }
-  | { kind: 'answer'; facts: string[]; pointers: string[]; reframe?: string; way?: Way }
+  | { kind: 'descend'; question: string; use: string; from: DescentFrom; readOnly: boolean; tier?: Tier; scope?: string; refs: string[]; line: string }
+  | { kind: 'answer'; facts: string[]; pointers: string[]; reframe?: string; left: string }
   /** Fresh handoff children: the result recorded by the `report` tool. */
   | { kind: 'report'; outcome: 'done' | 'partial' | 'blocked' | 'failed'; summary: string; files: string[]; proposal?: InquiryProposal };
 

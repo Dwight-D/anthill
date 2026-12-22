@@ -90,11 +90,14 @@ export const HarnessConfigSchema = z
         steer: z.boolean(),
       })
       .strict(),
-    /** Lead frames (LEAD_SPEC §2, §8): frames on a tier in `tiers` start as leads (no built-in
-     *  tools); all others, and fresh children, are workers. `mode` picks how a lead moves the goal
-     *  (DESCENT_SPEC): questions = a line of questions (state, descend, answer), plan = the
-     *  LEAD_SPEC §1-7 architect (map/inquire/decide/tasks). `map` offers the map tools (plan mode
-     *  default off); `openQuestions` keeps open questions in the frame; `maxFacts` caps facts. */
+    /** Lead frames (LEAD_SPEC §2, §8): in plan mode frames on a tier in `tiers` start as leads (no
+     *  built-in tools); all others, and fresh children, are workers. `mode` picks how a lead moves the
+     *  goal (DESCENT_SPEC): questions = a line of questions (state, descend, answer; every frame has
+     *  the built-ins, the tier picks the model only), plan = the LEAD_SPEC §1-7 architect
+     *  (map/inquire/decide/tasks). `map` offers the map tools (plan mode default off);
+     *  `openQuestions` keeps open questions in the frame; `maxFacts` caps the facts of a frame's
+     *  state, `maxAnswerFacts` the facts of an answer. `rootTools` (questions mode): false gives the
+     *  root the frame tools only, no built-ins (DECISIONS: tools at the root are on trial). */
     lead: z
       .object({
         tiers: z.array(tier),
@@ -105,6 +108,8 @@ export const HarnessConfigSchema = z
         map: z.boolean(),
         openQuestions: z.boolean(),
         maxFacts: posInt,
+        maxAnswerFacts: posInt,
+        rootTools: z.boolean(),
       })
       .strict(),
     /** Where the charter comes from (DECISIONS D8): auto pins a plan's acceptance items without a
@@ -226,6 +231,8 @@ export const DEFAULT_CONFIG: HarnessConfig = {
     map: false,
     openQuestions: true,
     maxFacts: 7,
+    maxAnswerFacts: 5,
+    rootTools: true,
   },
   charter: { mode: 'auto' },
   stepHeadTurn: false,

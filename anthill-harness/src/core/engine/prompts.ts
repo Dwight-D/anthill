@@ -165,8 +165,12 @@ export function delegationSteer(kind: 'implement' | 'ingest', chars: number, thr
 /** Sent as `append` for the delegate nudge run (§5.7). */
 export const DELEGATE_NUDGE = 'Call report now with what you have.';
 
-/** System prompt of frames on a line of questions (DESCENT_SPEC): leads and the children a descent opens. */
-export function questionsSystem(o: { role: 'lead' | 'worker'; openQuestions: boolean; maxFacts: number; map: boolean }): string {
+/**
+ * System prompt of frames on a line of questions (DESCENT_SPEC): every frame of a questions run, the
+ * root included. The same text for every frame (it is the cache prefix); the model tier changes
+ * nothing in it. Depth and read-only rights are told in the frame's own messages.
+ */
+export function questionsSystem(o: { openQuestions: boolean; maxFacts: number; maxAnswerFacts: number; map: boolean }): string {
   const oq = o.openQuestions;
   const lines: string[] = [];
   lines.push(
@@ -182,27 +186,28 @@ export function questionsSystem(o: { role: 'lead' | 'worker'; openQuestions: boo
   );
   lines.push('');
   lines.push(
-    '- descend opens a child for one question: the question, what its answer will be used for (the decision or step it unlocks), and the way you expect it answered: look (read the material and report), try (a throwaway experiment whose product is discarded; only what it showed is kept) or make (produce a real increment and report what now exists and what making it revealed). Making is a way of answering, not a separate phase. The child sees the line above it and its question, nothing else; it may say another way fitted better. Its tier (small, medium, large: the strongest and most expensive) is a cost decision.',
+    '- descend opens a child for one question: the question, and what its answer will be used for (the decision or step it unlocks). Descend with a narrower question than your own; if you would hand your whole question down, do the work yourself. By default the child sees the line above it and its question, nothing else (from: line). With from: context it gets a fork of your context, for when your understanding cannot be cheaply written down. With readOnly the child reads and reports and changes nothing; otherwise it may build, run and change. Its tier (small, medium, large: the strongest and most expensive) picks the model only: how hard the question is and what it may cost. It does not change what the child can do.',
   );
   lines.push(
     `- descend ends your cycle. When the answer returns, the reasoning that led to the question is gone: you resume from your frame with the answer. Restate your frame with state — fold the answer into your facts, ${oq ? 'revise your open questions, ' : ''}say what you now want to do. You cannot descend again before you have.`,
   );
   lines.push(
-    `- answer returns from your frame when you can answer the question it was opened for (the root: when ${oq ? 'no open question' : 'nothing unknown'} still matters to its want): a few facts, anything that changes the picture above, and pointers to what you left in the world (files, commits, reports). Your context is discarded with the return; detail stays reachable only through the pointers.`,
+    `- answer returns from your frame when you can answer the question it was opened for (the root: when ${oq ? 'no open question' : 'nothing unknown'} still matters to its want): at most ${o.maxAnswerFacts} facts, anything that changes the picture above, pointers to where the detail lives (files, commits, reports), and left: what you left in the world ("nothing", or the increment that stays). When you have more to report than fits, write it to a report file and point to it. Your context is discarded with the return; detail stays reachable only through the pointers.`,
   );
   lines.push(
     '- Answer a question yourself when you can within your own context; descend with a narrower question when you cannot.' +
       (oq ? ' Keeping several open questions alive is how a frame goes broad instead of stopping at the first acceptable answer.' : ''),
   );
-  lines.push('');
   lines.push(
-    'Example line, each level with its want and newest facts: `Improve performance > I want to measure: there is no telemetry; we have to build a baseline`. The frame that wanted to measure asked how measuring works here (look) and learned there is no telemetry. It restated: its want became a baseline, and its next question was the smallest telemetry that gives one, answered by making it.',
+    '- Your messages tell you your depth. When descend is not among your tools you are on the last level: answer your question yourself.',
   );
   lines.push('');
   lines.push(
-    o.role === 'lead'
-      ? 'You have no tools that touch the material (no files, no shell); what you know of it comes back as answers.'
-      : 'You have the built-in tools to read and change the material; use them for what you can answer within your context.',
+    'Example line, each level with its want and newest facts: `Improve performance > I want to measure: there is no telemetry; we have to build a baseline`. The frame that wanted to measure opened a read-only child to ask how measuring works here and learned there is no telemetry. It restated: its want became a baseline, and its next question was the smallest telemetry that gives one, which a child built and answered.',
+  );
+  lines.push('');
+  lines.push(
+    'You have the built-in tools to read the material (read, glob, grep) and, unless your frame was opened read-only, to change it (edit, write, shell); use them for what you can answer within your context. What you read with them stays in your context until you return, so descend with a clear question rather than carrying a long exploration.',
   );
   if (o.map) {
     lines.push(
@@ -210,22 +215,15 @@ export function questionsSystem(o: { role: 'lead' | 'worker'; openQuestions: boo
     );
   }
   lines.push('- Each cycle ends with exactly one of descend, answer, fail_step or escalate.');
-  lines.push('- Never commit, push or change git branches; the harness commits what a make answer produced.');
+  lines.push('- Never commit, push or change git branches; the harness commits the work tree when a frame that may change things answers.');
   lines.push(
     '- Escalate when the goal cannot proceed without a user decision, or when you are blocked (the harness lacks a capability you need, a harness bug, or the environment stops you); do not work around it.',
   );
   return lines.join('\n') + '\n';
 }
 
-/** System prompt of a look child (DESCENT_SPEC): read-only, answers one question. */
-export const LOOK_SYSTEM =
-  'You answer one question for a frame above you that will not read the material. Read what you need (read, glob, grep, shell; you change nothing), then call answer: a few facts, as plain statements that matter for what the answer is used for; anything that changes the picture above; pointers to where the detail lives. Stay within the question and say what you could not determine. If trying or making would answer it better, say so in a fact.\n';
-
 /** Appended to a questions frame's head on its head turn. */
 export const HEAD_TURN_SUFFIX_QUESTIONS = 'Say in one or two sentences what this frame wants. Do not plan steps. Do not call tools in this reply.';
-
-/** Sent as `append` for the look nudge run. */
-export const LOOK_NUDGE = 'Call answer now with what you have.';
 
 /** Soft-threshold steer on a line of questions. */
 export function wrapUpQuestions(contextTokens: number, cap: number): string {

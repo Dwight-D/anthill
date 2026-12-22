@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { DEFAULT_CONFIG, type HarnessConfig } from '../src/config.ts';
 import { fixedClock } from '../src/core/clock.ts';
 import type { Git } from '../src/core/git.ts';
-import type { FrameRequest } from '../src/core/provider.ts';
+import { ALL_BUILTINS, type FrameRequest } from '../src/core/provider.ts';
 import { buildMetrics, formatMetrics } from '../src/core/engine/metrics.ts';
 import { HEAD_TURN_SUFFIX_QUESTIONS } from '../src/core/engine/prompts.ts';
 import { createStackEngine, type StackEngine } from '../src/core/engine/stack-engine.ts';
@@ -84,23 +84,32 @@ const promptsOf = (p: FakeProvider, frame: string): string =>
     .join('\n');
 
 const stateCall = (want: string, facts: string[], open: string[] = ['SENTINEL-OPEN']) => act('state', { want, facts, open });
-const rootAnswer = () => act('answer', { facts: ['root finished'] });
+const rootAnswer = () => act('answer', { facts: ['root finished'], left: 'nothing' });
+const childAnswer = (fact: string, extra: Record<string, unknown> = {}) => act('answer', { facts: [fact], left: 'nothing', ...extra });
+const NO_LABELS = /\b(look|try|make|way)\b/;
+const ALL_SIX = [...ALL_BUILTINS].sort();
+const FRAME_TOOLS = ['state', 'descend', 'answer'];
 
-test('questions run: no background frame; the root offers state/descend/answer and no plan or map tools, no built-ins', async () => {
-  await withEnv({ 'F-0001': [rootAnswer()] }, BASE, async (e) => {
-    const rec = await e.engine.start({ kind: 'text', source: 'Improve the widget' });
-    assert.equal(rec.status, 'done');
-    const frames = await createFrameStore(e.runDir(), clk).list();
-    assert.equal(frames.length, 1);
-    assert.equal(frames[0]!.id, 'F-0001');
-    const req = requestsOf(e.provider, 'F-0001')[0]!.request;
-    assert.deepEqual(req.builtins, []);
-    const names = req.tools.map((t) => t.name);
-    for (const n of ['state', 'descend', 'answer']) assert.ok(names.includes(n), `lacks ${n}`);
-    assert.ok(!names.some((x) => x.startsWith('task_') || x === 'plan_write' || x.startsWith('map_')), names.join(','));
-    assert.ok(!existsSync(join(e.runDir(), 'charter.md')));
+for (const tier of ['small', 'medium', 'large'] as const) {
+  test(`questions run, root of tier ${tier}: no background frame; all built-ins with state, descend and answer`, async () => {
+    const config: HarnessConfig = { ...BASE, models: { ...BASE.models, frame: tier } };
+    await withEnv({ 'F-0001': [rootAnswer()] }, config, async (e) => {
+      const rec = await e.engine.start({ kind: 'text', source: 'Improve the widget' });
+      assert.equal(rec.status, 'done');
+      const frames = await createFrameStore(e.runDir(), clk).list();
+      assert.equal(frames.length, 1);
+      assert.equal(frames[0]!.id, 'F-0001');
+      assert.equal(frames[0]!.role, undefined, 'no frame is labelled lead or worker in questions mode');
+      const req = requestsOf(e.provider, 'F-0001')[0]!.request;
+      assert.deepEqual([...req.builtins].sort(), ALL_SIX);
+      const names = req.tools.map((t) => t.name);
+      for (const n of FRAME_TOOLS) assert.ok(names.includes(n), `lacks ${n}`);
+      assert.ok(!names.some((x) => x.startsWith('task_') || x === 'plan_write' || x.startsWith('map_')), names.join(','));
+      assert.ok(!existsSync(join(e.runDir(), 'charter.md')));
+      assert.doesNotMatch(req.system, NO_LABELS);
+    });
   });
-});
+}
 
 test('plan mode with map true offers the map tools again', async () => {
   const config: HarnessConfig = { ...BASE, lead: { ...BASE.lead, mode: 'plan', map: true } };
@@ -132,15 +141,107 @@ test('plan mode with map true offers the map tools again', async () => {
   }
 });
 
-test('try child: first prompt has the line, question and use, not the parent\'s open questions, and no continuation fork', async () => {
+test('children of every tier, changing and read-only: built-ins by rights, frame tools always', async () => {
+  const queues: Queues = {
+    'F-0001': [
+      stateCall('W', ['f1']),
+      act('descend', { question: 'Q small', use: 'u', tier: 'small', readOnly: false }),
+      stateCall('W', ['f1', 'f2']),
+      act('descend', { question: 'Q medium', use: 'u', tier: 'medium', readOnly: false }),
+      stateCall('W', ['f1', 'f2', 'f3']),
+      act('descend', { question: 'Q large', use: 'u', tier: 'large', readOnly: false }),
+      stateCall('W', ['f1', 'f2', 'f3', 'f4']),
+      act('descend', { question: 'Q reading', use: 'u', tier: 'small', readOnly: true }),
+      rootAnswer(),
+    ],
+    'F-0002': [childAnswer('a')],
+    'F-0003': [childAnswer('b')],
+    'F-0004': [childAnswer('c')],
+    'F-0005': [childAnswer('d')],
+  };
+  await withEnv(queues, BASE, async (e) => {
+    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
+    const frames = await createFrameStore(e.runDir(), clk).list();
+    assert.deepEqual(
+      ['F-0002', 'F-0003', 'F-0004'].map((id) => frames.find((f) => f.id === id)!.tier),
+      ['small', 'medium', 'large'],
+    );
+    for (const id of ['F-0002', 'F-0003', 'F-0004']) {
+      const req = requestsOf(e.provider, id)[0]!.request;
+      assert.deepEqual([...req.builtins].sort(), ALL_SIX, id);
+      const names = req.tools.map((t) => t.name);
+      for (const n of FRAME_TOOLS) assert.ok(names.includes(n), `${id} lacks ${n}`);
+    }
+    const ro = requestsOf(e.provider, 'F-0005')[0]!.request;
+    assert.deepEqual([...ro.builtins].sort(), ['glob', 'grep', 'read']);
+    const roNames = ro.tools.map((t) => t.name);
+    for (const n of FRAME_TOOLS) assert.ok(roNames.includes(n), `read-only child lacks ${n}`);
+  });
+});
+
+test('perf1 chain: large frames descending with change rights to the depth limit; the last frame can work', async () => {
+  const down = { question: 'Narrower question', use: 'u', tier: 'large', readOnly: false };
+  const mid = (id: string): FakeRunScript[] => [
+    stateCall(`W-${id}`, ['f1']),
+    act('descend', down),
+    stateCall(`W-${id}`, ['f1', 'f2']),
+    childAnswer(`done-${id}`),
+  ];
+  const queues: Queues = {
+    'F-0001': [stateCall('W-1', ['f1']), act('descend', down), stateCall('W-1', ['f1', 'f2']), rootAnswer()],
+    'F-0002': mid('2'),
+    'F-0003': mid('3'),
+    'F-0004': mid('4'),
+    'F-0005': [act('answer', { facts: ['did the work'], left: 'an increment' })],
+  };
+  const config: HarnessConfig = { ...BASE, models: { ...BASE.models, frame: 'large' } };
+  await withEnv(queues, config, async (e) => {
+    const rec = await e.engine.start({ kind: 'text', source: 'Improve the widget' });
+    assert.equal(rec.status, 'done');
+    const frames = await createFrameStore(e.runDir(), clk).list();
+    assert.equal(frames.length, 5);
+    assert.equal(frames.find((f) => f.id === 'F-0005')!.depth, 4);
+    const last = requestsOf(e.provider, 'F-0005')[0]!.request;
+    const lastNames = last.tools.map((t) => t.name);
+    assert.ok(!lastNames.includes('descend'), lastNames.join(','));
+    for (const n of ['state', 'answer']) assert.ok(lastNames.includes(n), `last frame lacks ${n}`);
+    assert.deepEqual([...last.builtins].sort(), ALL_SIX);
+    assert.match(last.append, /Depth 4 of 4/);
+    assert.match(last.append, /last level/);
+    const above = requestsOf(e.provider, 'F-0004')[0]!.request;
+    assert.ok(above.tools.map((t) => t.name).includes('descend'));
+    assert.match(above.append, /1 level/);
+    // the depth backstop in the descend handler is covered at unit level in descent.test.ts
+  });
+});
+
+test('with maxDepth 1 the child on the last level is not offered descend and answers itself', async () => {
+  const down = { question: 'Narrower question', use: 'u', readOnly: false };
+  const config: HarnessConfig = { ...BASE, limits: { ...BASE.limits, maxDepth: 1 } };
+  const queues: Queues = {
+    'F-0001': [stateCall('W', ['f1']), act('descend', down), rootAnswer()],
+    'F-0002': [stateCall('W2', ['g1']), act('answer', { facts: ['did it myself'], left: 'nothing' })],
+  };
+  await withEnv(queues, config, async (e) => {
+    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
+    const req = requestsOf(e.provider, 'F-0002')[0]!.request;
+    const names = req.tools.map((t) => t.name);
+    assert.ok(!names.includes('descend'), names.join(','));
+    for (const n of ['state', 'answer']) assert.ok(names.includes(n), `last frame lacks ${n}`);
+    assert.deepEqual([...req.builtins].sort(), ALL_SIX);
+    assert.match(req.append, /last level/);
+  });
+});
+
+test('line child (from omitted): first prompt has the line, question and use, not the parent\'s open questions, and no continuation fork', async () => {
   const queues: Queues = {
     'F-0001': [
       stateCall('Improve performance', ['no telemetry yet']),
-      act('descend', { question: 'What is cheapest to measure?', use: 'pick the first baseline', way: 'try' }),
+      act('descend', { question: 'What is cheapest to measure?', use: 'pick the first baseline' }),
       stateCall('Improve performance', ['no telemetry yet', 'timing works'], ['ANOTHER-SENTINEL']),
       rootAnswer(),
     ],
-    'F-0002': [act('answer', { facts: ['timing is cheap'], pointers: ['scratch/t.md'] })],
+    'F-0002': [childAnswer('timing is cheap', { pointers: ['scratch/t.md'] })],
   };
   await withEnv(queues, BASE, async (e) => {
     assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
@@ -155,6 +256,32 @@ test('try child: first prompt has the line, question and use, not the parent\'s 
     assert.doesNotMatch(prompt, /SENTINEL-OPEN/);
     const head = await createFrameStore(e.runDir(), clk).head('F-0002');
     assert.doesNotMatch(head, /SENTINEL-OPEN/);
+    const f2 = (await createFrameStore(e.runDir(), clk).list()).find((f) => f.id === 'F-0002')!;
+    assert.equal(f2.descent?.from, 'line');
+    assert.equal(f2.descent?.readOnly, false);
+  });
+});
+
+test('from context: the child forks the parent\'s anchor and its first message starts with the child head', async () => {
+  const queues: Queues = {
+    'F-0001': [
+      stateCall('W', ['f1']),
+      act('descend', { question: 'FORK-QUESTION', use: 'u', from: 'context' }),
+      rootAnswer(),
+    ],
+    'F-0002': [childAnswer('forked answer')],
+  };
+  await withEnv(queues, BASE, async (e) => {
+    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
+    const store = createFrameStore(e.runDir(), clk);
+    const parent = await store.get('F-0001');
+    assert.ok(parent.anchor?.continuation, 'the parent has an anchor to fork');
+    const first = requestsOf(e.provider, 'F-0002')[0]!.request;
+    assert.deepEqual(first.continuation, parent.anchor!.continuation);
+    assert.match(first.append, /^# Frame F-0002/);
+    assert.match(first.append, /FORK-QUESTION/);
+    const f2 = (await store.list()).find((f) => f.id === 'F-0002')!;
+    assert.equal(f2.descent?.from, 'context');
   });
 });
 
@@ -163,28 +290,29 @@ test('the answer reaches the parent\'s next cycle; a second descent without rest
   const queues: Queues = {
     'F-0001': [
       stateCall('W', ['f1']),
-      act('descend', { question: 'Q1', use: 'U1', way: 'try' }),
+      act('descend', { question: 'Q1', use: 'U1' }),
       // next cycle: descend again without restating
       {
         turns: [
-          (ctx) => ({ calls: [call('descend', { question: 'Q2', use: 'U2', way: 'try' })] }),
+          () => ({ calls: [call('descend', { question: 'Q2', use: 'U2' })] }),
           (ctx) => {
             refusal = ctx.results.map((r) => r.content).join('\n');
             return { calls: [call('state', { want: 'W', facts: ['f1', 'learned'] })] };
           },
-          () => ({ calls: [call('descend', { question: 'Q2', use: 'U2', way: 'try' })] }),
+          () => ({ calls: [call('descend', { question: 'Q2', use: 'U2' })] }),
         ],
       },
       rootAnswer(),
     ],
-    'F-0002': [act('answer', { facts: ['ANSWER-FACT-1'], pointers: ['PTR-ONE'] })],
-    'F-0003': [act('answer', { facts: ['ANSWER-FACT-2'] })],
+    'F-0002': [childAnswer('ANSWER-FACT-1', { pointers: ['PTR-ONE'], left: 'LEFT-ONE' })],
+    'F-0003': [childAnswer('ANSWER-FACT-2')],
   };
   await withEnv(queues, BASE, async (e) => {
     assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
     const msgs = requestsOf(e.provider, 'F-0001').map((c) => c.request.append).join('\n=====\n');
     assert.match(msgs, /ANSWER-FACT-1/);
     assert.match(msgs, /PTR-ONE/);
+    assert.match(msgs, /Left in the world: LEFT-ONE/);
     assert.match(msgs, /Restate your frame/);
     assert.match(refusal, /restate/i);
     assert.match(refusal, /second descent without a restatement is refused/);
@@ -193,73 +321,85 @@ test('the answer reaches the parent\'s next cycle; a second descent without rest
   });
 });
 
-test('a look descent ends the cycle and its answer opens the next one', async () => {
+test('a changing child\'s answer commits with a commit pointer; a read-only child\'s does not', async () => {
   const queues: Queues = {
     'F-0001': [
       stateCall('W', ['f1']),
-      act('descend', { question: 'What is in the repo?', use: 'choose where to start', way: 'look' }),
+      act('descend', { question: 'Read the thing', use: 'u', readOnly: true }),
+      stateCall('W', ['f1', 'read']),
+      act('descend', { question: 'Change the thing', use: 'u', readOnly: false }),
       rootAnswer(),
     ],
-    'F-0002': [act('answer', { facts: ['LOOK-FACT'], pointers: ['src/a.ts'] })],
+    'F-0002': [childAnswer('read it')],
+    'F-0003': [childAnswer('changed it', { left: 'a new file' })],
   };
   await withEnv(queues, BASE, async (e) => {
     assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
-    const look = requestsOf(e.provider, 'F-0002')[0]!.request;
-    assert.deepEqual(look.tools.map((t) => t.name), ['answer']);
-    assert.deepEqual([...look.builtins].sort(), ['glob', 'grep', 'read', 'shell']);
-    const next = requestsOf(e.provider, 'F-0001').map((c) => c.request.append).join('\n=====\n');
-    assert.match(next, /LOOK-FACT/);
-    assert.match(next, /src\/a\.ts/);
-    const f2 = (await createFrameStore(e.runDir(), clk).list()).find((f) => f.id === 'F-0002')!;
-    assert.equal(f2.descent?.way, 'look');
-  });
-});
-
-test('a make answer commits and its pointer shows the sha; a try answer does not commit', async () => {
-  const queues: Queues = {
-    'F-0001': [
-      stateCall('W', ['f1']),
-      act('descend', { question: 'Try the thing', use: 'u', way: 'try' }),
-      stateCall('W', ['f1', 'tried']),
-      act('descend', { question: 'Make the thing', use: 'u', way: 'make' }),
-      rootAnswer(),
-    ],
-    'F-0002': [act('answer', { facts: ['tried it'] })],
-    'F-0003': [act('answer', { facts: ['made it'] })],
-  };
-  await withEnv(queues, BASE, async (e) => {
-    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
-    assert.equal(e.commits.length, 1);
-    assert.match(e.commits[0]!, /^F-0003: Make the thing/);
-    const f3 = (await createFrameStore(e.runDir(), clk).list()).find((f) => f.id === 'F-0003')!;
+    assert.ok(e.commits.some((c) => /^F-0003: Change the thing/.test(c)), e.commits.join('|'));
+    assert.ok(!e.commits.some((c) => /^F-0002:/.test(c)), 'a read-only answer does not commit');
+    const frames = await createFrameStore(e.runDir(), clk).list();
+    const f3 = frames.find((f) => f.id === 'F-0003')!;
     assert.ok(f3.answer?.pointers.some((p) => /^commit sha\d+/.test(p)), JSON.stringify(f3.answer));
-    const f2 = (await createFrameStore(e.runDir(), clk).list()).find((f) => f.id === 'F-0002')!;
+    assert.equal(f3.answer?.left, 'a new file');
+    const f2 = frames.find((f) => f.id === 'F-0002')!;
     assert.ok(!f2.answer?.pointers.some((p) => /^commit /.test(p)));
   });
 });
 
-test('line.md records the states, descent and answer; metrics count descents by way and restatements', async () => {
+test('the root answer commits too, since the root may change things', async () => {
+  await withEnv({ 'F-0001': [rootAnswer()] }, BASE, async (e) => {
+    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
+    assert.ok(e.commits.some((c) => /^F-0001:/.test(c)), e.commits.join('|'));
+  });
+});
+
+test('line.md records the states, descent and answer; metrics count descents by from and readOnly and restatements', async () => {
   const queues: Queues = {
     'F-0001': [
       stateCall('LINE-WANT', ['LINE-FACT'], ['LINE-OPEN']),
-      act('descend', { question: 'LINE-QUESTION', use: 'LINE-USE', way: 'try' }),
+      act('descend', { question: 'LINE-QUESTION', use: 'LINE-USE' }),
       stateCall('LINE-WANT', ['LINE-FACT', 'LINE-FACT-2'], ['LINE-OPEN']),
       rootAnswer(),
     ],
-    'F-0002': [act('answer', { facts: ['LINE-ANSWER'] })],
+    'F-0002': [childAnswer('LINE-ANSWER', { left: 'LINE-LEFT' })],
   };
   await withEnv(queues, BASE, async (e) => {
     assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
     const line = readFileSync(join(e.runDir(), 'line.md'), 'utf8');
-    for (const s of ['LINE-WANT', 'LINE-FACT', 'LINE-OPEN', 'LINE-QUESTION', 'LINE-USE', 'LINE-ANSWER']) {
+    for (const s of ['LINE-WANT', 'LINE-FACT', 'LINE-OPEN', 'LINE-QUESTION', 'LINE-USE', 'LINE-ANSWER', 'LINE-LEFT']) {
       assert.match(line, new RegExp(s), s);
     }
-    assert.match(line, /F-0001 descends to F-0002 \(try/);
+    assert.match(line, /F-0001 descends to F-0002 \(from line, may change/);
+    assert.doesNotMatch(line, NO_LABELS);
     const m = await buildMetrics(e.runDir());
-    assert.equal(m.lead.descents.try.count, 1);
-    assert.equal(m.lead.descents.look.count, 0);
-    assert.equal(m.lead.descents.make.count, 0);
+    assert.equal(m.lead.descents.line.count, 1);
+    assert.equal(m.lead.descents.line.readOnly, 0);
+    assert.equal(m.lead.descents.context.count, 0);
     assert.equal(m.lead.restatements, 1);
-    assert.match(formatMetrics(m), /descents:/);
+    const text = formatMetrics(m);
+    assert.match(text, /descents:/);
+    const descentsLine = text.split('\n').find((l) => l.includes('descents:')) ?? '';
+    assert.doesNotMatch(descentsLine, /\b(look|try|make)\b/);
+    assert.match(descentsLine, /from line 1/);
+  });
+});
+
+test('metrics: a read-only descent from context counts under context with a read-only count', async () => {
+  const queues: Queues = {
+    'F-0001': [
+      stateCall('W', ['f1']),
+      act('descend', { question: 'Q', use: 'u', from: 'context', readOnly: true }),
+      rootAnswer(),
+    ],
+    'F-0002': [childAnswer('seen')],
+  };
+  await withEnv(queues, BASE, async (e) => {
+    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
+    const line = readFileSync(join(e.runDir(), 'line.md'), 'utf8');
+    assert.match(line, /F-0001 descends to F-0002 \(from context, read-only/);
+    const m = await buildMetrics(e.runDir());
+    assert.equal(m.lead.descents.context.count, 1);
+    assert.equal(m.lead.descents.context.readOnly, 1);
+    assert.equal(m.lead.descents.line.count, 0);
   });
 });

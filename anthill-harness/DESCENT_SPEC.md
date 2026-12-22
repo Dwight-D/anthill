@@ -1,7 +1,8 @@
 # Descent as a line of questions
 
 Status: **agreed with the user 2026-12-21; first version built in ANT-107; §3-4 revised the same day
-(one descend move with two choices, split and join, every frame works this way), to be built** (mapping: `HARNESS_SPEC.md` §6.1b). Replaces `LEAD_SPEC.md` §13 and gives a
+(one descend move with two choices, every frame works this way) and built in ANT-108, except split and
+join (ANT-109)** (mapping: `HARNESS_SPEC.md` §6.1b). Replaces `LEAD_SPEC.md` §13 and gives a
 first answer to §12.
 Sources: the user's direction (2026-12-21), the planning probe
 (`analysis/2026-12-21-planning-probe.md`), `DECISIONS.md` D4 and D11.
@@ -116,7 +117,7 @@ instead of stopping at the first acceptable answer.
 - **Concept map** (`map_*`, `concepts` on briefs): parked behind `lead.map: false`, not removed.
   It was a way to give the lead abstractions instead of code; question and answer does that job.
   Revisit as a persistence aid if a later run shows a need.
-- **`inquire`** stays and becomes the *look* descent.
+- **`inquire`** stays in plan mode; read-only descents replace it in questions mode.
 - **`task_*`, `plan_write`** are not offered to frames working this way. The task board as a
   human-facing record of increments (phase 2) is a separate question.
 - **Judging**: no independent check of a returned answer for now. The parent takes the returned

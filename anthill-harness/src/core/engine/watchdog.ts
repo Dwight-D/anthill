@@ -264,7 +264,7 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
         lastStep = { type: 'push', ...(frame ? { frame } : {}), at: e.ts };
         break;
       case 'answer':
-        // a look child answers inside its parent's tool call and never pops
+        // an answer event with a parent (a read-only fresh child of older runs) never pops; a descent child's answer carries none
         if (frame && typeof e.parent === 'string') endFrame(frame);
         break;
       case 'watchdog':

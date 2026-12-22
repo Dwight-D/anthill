@@ -133,14 +133,14 @@ export function inquireTool(deps: ToolDeps): ToolDef {
 }
 
 /**
- * A read-only fresh child (inquiry or look): creates the frame, logs `frame_start`, runs the child,
- * records the result and its summary. Shared by `inquire` and `descend` with way look.
+ * A read-only fresh child (inquiry): creates the frame, logs `frame_start`, runs the child,
+ * records the result and its summary.
  */
 export async function runReadOnlyChild(
   deps: ToolDeps,
   ctx: ToolContext,
   caller: FrameRecord,
-  o: { head: string | ((id: string) => string); tier: Tier; mode: 'inquiry' | 'look'; extra: Partial<FrameRecord> },
+  o: { head: string | ((id: string) => string); tier: Tier; mode: 'inquiry'; extra: Partial<FrameRecord> },
 ): Promise<{ child: FrameRecord; r: FreshOutcome }> {
   if (!deps.runFresh) throw new Error('fresh runner is not available');
   let child = await deps.frames.create(
@@ -170,7 +170,6 @@ export async function runReadOnlyChild(
     tier: o.tier,
     role: 'worker',
     ...(o.extra.inquiry ? { inquiry: o.extra.inquiry } : {}),
-    ...(o.extra.descent ? { way: o.extra.descent.way } : {}),
     cap: delegateLimits(deps.config.budget).cap,
   });
   const r = await deps.runFresh(child, head, ctx, o.mode);

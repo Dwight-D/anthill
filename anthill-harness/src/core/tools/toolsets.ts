@@ -53,21 +53,16 @@ function mapTools(deps: ToolDeps): ToolDef[] {
   return [mapNoteTool(deps), mapRelateTool(deps), mapKindTool(deps), mapViewTool(deps)];
 }
 
-/** The toolset of frames on a line of questions (DESCENT_SPEC): state, descend, answer, fail_step, escalate, plus the map when `lead.map`. */
-export function questionToolset(deps: ToolDeps): ToolDef[] {
+/** The toolset of frames on a line of questions (DESCENT_SPEC): state, descend, answer, fail_step, escalate, plus the map when `lead.map`. `descend: false` leaves out `descend` (the last level). */
+export function questionToolset(deps: ToolDeps, o: { descend?: boolean } = {}): ToolDef[] {
   return [
     stateTool(deps),
-    descendTool(deps),
+    ...(o.descend === false ? [] : [descendTool(deps)]),
     answerTool(deps),
     failStepTool(deps),
     escalateTool(deps),
     ...(deps.config.lead.map ? mapTools(deps) : []),
   ];
-}
-
-/** The toolset of look children: `answer` only. */
-export function lookToolset(deps: ToolDeps): ToolDef[] {
-  return [answerTool(deps)];
 }
 
 /** The toolset of inquiry children (LEAD_SPEC §4): the inquiry `report` only. */

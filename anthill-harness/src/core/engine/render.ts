@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { DEFAULT_CONFIG } from '../../config.ts';
 import { budgetLimits } from './budget.ts';
 import type { DoneReason } from '../provider.ts';
-import type { Answer, Charter, FrameRecord, FrameStore, Way } from '../store/frame-store.ts';
+import { descentFrom, descentReadOnly, type Answer, type Descent, type Charter, type DescentFrom, type FrameRecord, type FrameStore } from '../store/frame-store.ts';
 import type { EscalationStore } from '../store/escalation-store.ts';
 import type { NoteStore } from '../store/note-store.ts';
 import type { RunStore } from '../store/run-store.ts';
@@ -183,26 +183,37 @@ export interface DescentHeadArgs {
   line: string;
   question: string;
   use: string;
-  way: Way;
+  from: DescentFrom;
+  readOnly: boolean;
+  maxDepth: number;
   scope?: string;
   refs: string[];
   scratch?: string;
 }
 
-const WAY_END = 'If another way fits better, use it and name it in answer (way).';
+/** The depth section: where the frame stands and how many levels remain below it. */
+export function depthText(depth: number, maxDepth: number): string {
+  const remain = maxDepth - depth;
+  return remain > 0
+    ? `Depth ${depth} of ${maxDepth}: ${remain} level${remain === 1 ? '' : 's'} remain${remain === 1 ? 's' : ''} below you.`
+    : `Depth ${depth} of ${maxDepth}: the last level. descend is not offered; answer your question yourself.`;
+}
 
-/** The head of a child opened by descend (DESCENT_SPEC). It never carries the parent's open questions. */
+/** The head of a child opened by descend (DESCENT_SPEC). A line child never carries the parent's open questions. */
 export function renderDescentHead(a: DescentHeadArgs): string {
-  const wayText: Record<Way, string> = {
-    look: 'Read the material and report what it shows. Change nothing.',
-    try: `Run a throwaway experiment. Its product is discarded; only what it showed is kept. Work under ${a.scratch ?? 'a scratch directory'} or restore what you change.`,
-    make: 'Produce a real increment. The harness commits the work tree when you answer. Report what now exists and what making it revealed.',
-  };
+  const start =
+    a.from === 'context'
+      ? `A fork of ${a.parent}'s context: you continue from what ${a.parent} knew, with the question below.`
+      : `The line and your question below; you see nothing else of ${a.parent}'s work.`;
+  const rights = a.readOnly
+    ? 'Read-only: read, glob and grep. Change nothing; children you open are read-only too.'
+    : `You may build, run and change. Say in answer (left) what you left in the world. The harness commits the work tree when you answer. Put throwaway files under ${a.scratch ?? 'a scratch directory'}.`;
   let out =
     `# Frame ${a.frameId} (depth ${a.depth}), opened by ${a.parent} on a line of questions\n` +
+    `## Start\n${start}\n\n` +
     `## Line\n${a.line}\n\n## Your question\n${a.question}\n\n## What the answer is used for\n${a.use}\n\n` +
-    `## Expected way: ${a.way}\n${wayText[a.way]} ${WAY_END}\n`;
-  if (a.scope) out += `\n## Where to look\n${a.scope}\n`;
+    `## Rights\n${rights}\n\n## Depth\n${depthText(a.depth, a.maxDepth)}\n`;
+  if (a.scope) out += `\n## Where to read\n${a.scope}\n`;
   if (a.refs.length > 0) out += `\n## References\n${a.refs.map((r) => `- ${r}`).join('\n')}\n`;
   return out;
 }
@@ -211,6 +222,7 @@ export function renderDescentHead(a: DescentHeadArgs): string {
 export function renderAnswer(a: Answer): string {
   const lines = a.facts.map((f) => `- ${f}`);
   if (a.reframe) lines.push(`Changes the picture: ${a.reframe}`);
+  if (a.left) lines.push(`Left in the world: ${a.left}`);
   if (a.pointers.length > 0) lines.push('Pointers:', ...a.pointers.map((p) => `- ${p}`));
   return lines.join('\n');
 }
@@ -267,10 +279,13 @@ export async function renderFreshResult(
   return out;
 }
 
+/** A frame continues its parent's conversation: a plan-mode step, or a descent child opened `from: context`. */
+export const forksParent = (f: FrameRecord): boolean => !f.descent || descentFrom(f.descent) === 'context';
+
 /** `renderPrefix(F)`: heads (pins) and approaches (contracts) from the top ancestor down to F. */
 export async function renderPrefix(frames: FrameStore, frame: FrameRecord): Promise<string> {
   const chain: FrameRecord[] = [];
-  for (let f: FrameRecord | undefined = frame; f; f = f.parent && !f.descent ? await frames.get(f.parent) : undefined) {
+  for (let f: FrameRecord | undefined = frame; f; f = f.parent && forksParent(f) ? await frames.get(f.parent) : undefined) {
     chain.unshift(f);
   }
   let out = '# Stack context\n';
@@ -379,7 +394,7 @@ function taskTable(tasks: Task[]): string {
  */
 async function contextUse(d: RenderDeps, f: FrameRecord): Promise<number> {
   if (f.anchor) return f.anchor.contextTokens;
-  if (f.parent) return (await d.frames.get(f.parent)).anchor?.contextTokens ?? 0;
+  if (f.parent && forksParent(f)) return (await d.frames.get(f.parent)).anchor?.contextTokens ?? 0;
   return 0;
 }
 
@@ -388,6 +403,11 @@ function budgetLines(f: FrameRecord, used: number, limits: { cap: number; soft: 
     `Context use: ${used} of ${limits.cap} tokens (${Math.round((used / limits.cap) * 100)}% of the cap).`,
     `Anchor context ${f.anchor?.contextTokens ?? 0} tokens; soft ${limits.soft}; hard ${limits.hard}; cap ${limits.cap}.`,
   ];
+}
+
+/** `from line, read-only, small`: how a descent child was opened. */
+export function descentTag(d: Partial<Descent> | undefined, tier: string): string {
+  return `from ${descentFrom(d)}, ${descentReadOnly(d) ? 'read-only' : 'may change'}, ${tier}`;
 }
 
 async function lastQuestionsResult(d: RenderDeps, f: FrameRecord): Promise<string> {
@@ -399,16 +419,16 @@ async function lastQuestionsResult(d: RenderDeps, f: FrameRecord): Promise<strin
       const desc = c.descent;
       if (c.answer) {
         const a = c.answer;
-        const lines = [`${c.id} (${desc?.way ?? 'look'}, ${c.tier}) answered: ${desc?.question ?? ''}`];
+        const lines = [`${c.id} (${descentTag(desc, c.tier)}) answered: ${desc?.question ?? ''}`];
         if (desc) lines.push(`Used for: ${desc.use}`);
-        if (a.way && a.way !== desc?.way) lines.push(`Answered by: ${a.way}`);
         lines.push('Facts:', ...a.facts.map((x) => `- ${x}`));
         if (a.reframe) lines.push(`Changes the picture: ${a.reframe}`);
+        if (a.left) lines.push(`Left in the world: ${a.left}`);
         if (a.pointers.length > 0) lines.push('Pointers:', ...a.pointers.map((x) => `- ${x}`));
         return lines.join('\n');
       }
       const summary = (await d.frames.summary(c.id)) ?? '';
-      return `${c.id} (${desc?.way ?? 'child'}) returned without an answer: outcome ${c.outcome ?? 'failed'}.\n${summary}`;
+      return `${c.id} (${desc ? descentTag(desc, c.tier) : 'child'}) returned without an answer: outcome ${c.outcome ?? 'failed'}.\n${summary}`;
     }
     case 'nudge':
       return 'Your last cycle ended without descend, answer, fail_step or escalate. End this cycle with one of them.';
@@ -429,6 +449,8 @@ async function lastQuestionsResult(d: RenderDeps, f: FrameRecord): Promise<strin
 export async function renderQuestionsCycle(d: RenderDeps, f: FrameRecord): Promise<string> {
   const run = await d.run.load();
   const lead = run.config.lead ?? DEFAULT_CONFIG.lead;
+  const maxDepth = (run.config.limits ?? DEFAULT_CONFIG.limits).maxDepth;
+  const lastLevel = f.depth >= maxDepth;
   const limits = budgetLimits(run.config.budget);
   const goal = (await d.run.readText('goal.md')) ?? '';
   const out: string[] = [`# Cycle ${f.cycles + 1} — frame ${f.id}`, '## Last result', await lastQuestionsResult(d, f)];
@@ -445,12 +467,14 @@ export async function renderQuestionsCycle(d: RenderDeps, f: FrameRecord): Promi
   } else {
     out.push('Not stated yet: state it (state) before you descend.');
   }
+  out.push('## Depth', depthText(f.depth, maxDepth));
+  if (descentReadOnly(f.descent)) out.push('Read-only frame: you change nothing; children you open are read-only too.');
   out.push('## Line', await renderLine(d.frames, f.id, goal));
   if (f.restateDue) {
     out.push('## Restate', `${f.restateDue} answered. Restate your frame (state) before you descend again.`);
   }
   out.push('## Budget', ...budgetLines(f, await contextUse(d, f), limits));
-  out.push('## Next', 'End this cycle with descend, answer, fail_step or escalate.');
+  out.push('## Next', lastLevel ? 'End this cycle with answer, fail_step or escalate.' : 'End this cycle with descend, answer, fail_step or escalate.');
   return out.join('\n') + '\n';
 }
 

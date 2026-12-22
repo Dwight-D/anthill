@@ -3,7 +3,7 @@ import { systemClock } from '../clock.ts';
 import type { Tier, TokenCounts } from '../provider.ts';
 import { readTextIfExists } from '../fsutil.ts';
 import { createEventLog, type HarnessEvent } from '../store/event-log.ts';
-import { createFrameStore, type Way, type FrameKind, type FrameRecord, type FrameStatus, type Outcome } from '../store/frame-store.ts';
+import { createFrameStore, descentFrom, descentReadOnly, type DescentFrom, type FrameKind, type FrameRecord, type FrameStatus, type Outcome } from '../store/frame-store.ts';
 import { mapSize } from '../store/map-store.ts';
 import { createRunStore, type RunStatus } from '../store/run-store.ts';
 import { createTaskStore, type TaskStatus } from '../store/task-store.ts';
@@ -44,6 +44,8 @@ export interface SegmentMetrics {
 export interface ParentAtPush {
   /** Live context minus the caller's anchor. */
   sinceAnchor: number | null;
+  /** Descent children only: the parent's own built-in tool calls since its last state; null where the log lacks it. */
+  toolCallsSinceState?: number | null;
   /** Total live context (the caller's last request, output included). */
   contextTokens: number | null;
 }
@@ -56,8 +58,9 @@ export interface FrameMetrics {
   role?: 'lead' | 'worker';
   /** Inquiry children: the depth they were commissioned at. */
   inquiry?: 'glance' | 'survey' | 'study';
-  /** Frames opened by descend: the way the question was expected to be answered. */
-  way?: Way;
+  /** Frames opened by descend: what they started from, and whether they were read-only. */
+  from?: DescentFrom;
+  readOnly?: boolean;
   /** Questions mode: facts and open questions in the frame's state; state calls that followed a return. */
   facts?: number;
   openQuestions?: number;
@@ -85,8 +88,8 @@ export interface FrameMetrics {
 export interface LeadMetrics {
   frames: { lead: number; worker: number };
   inquiries: Record<'glance' | 'survey' | 'study', { count: number; usd: number }>;
-  /** Descents by way: count and subtree USD. */
-  descents: Record<Way, { count: number; usd: number }>;
+  /** Descents by what the child started from: count, subtree USD and how many were read-only. */
+  descents: Record<DescentFrom, { count: number; usd: number; readOnly: number }>;
   restatements: number;
   map: { concepts: number; relations: number; kinds: number };
   decisions: number;
@@ -323,7 +326,7 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
       tier: f.tier,
       ...(f.role ? { role: f.role } : {}),
       ...(f.inquiry ? { inquiry: f.inquiry } : {}),
-      ...(f.descent ? { way: f.descent.way } : {}),
+      ...(f.descent ? { from: descentFrom(f.descent), readOnly: descentReadOnly(f.descent) } : {}),
       ...(f.state ? { facts: f.state.facts.length, openQuestions: f.state.open.length } : {}),
       ...(f.state || f.descent
         ? { restatements: (byFrame.get(f.id) ?? []).filter((e) => e.type === 'state' && e.restated === true).length }
@@ -345,6 +348,7 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
             parentAtPush: {
               sinceAnchor: numOrNull(pushes.get(f.id)?.sinceAnchor),
               contextTokens: numOrNull(pushes.get(f.id)?.contextTokens),
+              ...(f.descent ? { toolCallsSinceState: numOrNull(pushes.get(f.id)?.toolCallsSinceState) } : {}),
             },
           }
         : {}),
@@ -372,16 +376,16 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
     study: { count: 0, usd: 0 },
   };
   const descents: LeadMetrics['descents'] = {
-    look: { count: 0, usd: 0 },
-    try: { count: 0, usd: 0 },
-    make: { count: 0, usd: 0 },
+    line: { count: 0, usd: 0, readOnly: 0 },
+    context: { count: 0, usd: 0, readOnly: 0 },
   };
   let restatements = 0;
   const visit = (fm: FrameMetrics): void => {
     restatements += fm.restatements ?? 0;
-    if (fm.way) {
-      descents[fm.way].count += 1;
-      descents[fm.way].usd = round6(descents[fm.way].usd + fm.total.usd);
+    if (fm.from) {
+      descents[fm.from].count += 1;
+      descents[fm.from].usd = round6(descents[fm.from].usd + fm.total.usd);
+      if (fm.readOnly) descents[fm.from].readOnly += 1;
     }
     addInto(byTier[fm.tier], fm.own);
     if (fm.role) leadFrames[fm.role] += 1;
@@ -456,7 +460,7 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
   };
 }
 
-const WAYS: Way[] = ['look', 'try', 'make'];
+const FROMS: DescentFrom[] = ['line', 'context'];
 const hms = (s: number): string => {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
@@ -493,14 +497,18 @@ export function formatMetrics(r: MetricsReport): string {
     if (f.own.producedChars > 0 || f.own.ingestedChars > 0) parts.push(`produced ${fmt(f.own.producedChars)} chars, ingested ${fmt(f.own.ingestedChars)} chars`);
     if (f.own.delegationSteers > 0) parts.push(`delegation steers ${f.own.delegationSteers}`);
     if (f.facts !== undefined) parts.unshift(`facts ${f.facts}, open ${f.openQuestions ?? 0}, restatements ${f.restatements ?? 0}`);
-    if (f.way) parts.unshift(`descent ${f.way}`);
+    if (f.from) parts.unshift(`descent from ${f.from}${f.readOnly ? ', read-only' : ''}`);
     if (f.role === 'lead') parts.unshift('role lead');
     if (f.inquiry) parts.unshift(`inquiry ${f.inquiry}`);
     if (parts.length > 0) out.push(`${ind}    ${parts.join('; ')}`);
     const fork: string[] = [];
     const known = (v: number | null): string => (v === null ? '?' : fmt(v));
     if (f.parentAtPush) {
-      fork.push(`parent at push: since anchor ${known(f.parentAtPush.sinceAnchor)}, live ${known(f.parentAtPush.contextTokens)}`);
+      const calls = f.parentAtPush.toolCallsSinceState;
+      fork.push(
+        `parent at push: since anchor ${known(f.parentAtPush.sinceAnchor)}, live ${known(f.parentAtPush.contextTokens)}` +
+          (calls !== undefined ? `, own tool calls since its last state ${known(calls)}` : ''),
+      );
     }
     if (f.reReads !== undefined) fork.push(`re-reads ${known(f.reReads)}`);
     if (fork.length > 0) out.push(`${ind}    ${fork.join('; ')}`);
@@ -520,9 +528,9 @@ export function formatMetrics(r: MetricsReport): string {
         `map ${l.map.concepts} concepts, ${l.map.relations} relations, ${l.map.kinds} kinds; decisions ${l.decisions}`,
     );
   }
-  if (l.restatements > 0 || WAYS.some((w) => l.descents[w].count > 0)) {
+  if (l.restatements > 0 || FROMS.some((w) => l.descents[w].count > 0)) {
     out.push(
-      `descents: ${WAYS.map((w) => `${w} ${l.descents[w].count} ${usd(l.descents[w].usd)}`).join(', ')}; restatements ${l.restatements}`,
+      `descents: ${FROMS.map((w) => `from ${w} ${l.descents[w].count} ${usd(l.descents[w].usd)} (${l.descents[w].readOnly} read-only)`).join(', ')}; restatements ${l.restatements}`,
     );
   }
   const j = r.judging;
