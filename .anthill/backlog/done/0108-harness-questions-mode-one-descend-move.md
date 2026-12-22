@@ -1,8 +1,7 @@
 ---
 title: 'Harness questions mode: one descend move (from line or context, readOnly), answer cap, frames at every tier'
 value: Removes the look/try/make labels the user found to be ceremony and lets a building child descend in turn
-status: validation
-stage: deliver
+status: done
 dispatch: proposed
 priority: normal
 reporter: worker
@@ -14,6 +13,7 @@ claimed-at: "2026-12-22T11:48:58Z"
 claimed-by: task-loop:ANT-108
 session: 0fac7fbb-89ec-4546-99ce-720fd3dfc345
 delivered-at: "2026-12-22T12:05:47Z"
+closed-at: "2026-12-22T13:18:30Z"
 ---
 
 ## Description
@@ -135,3 +135,4 @@ See git log: `ANT-108: tests` on task-loop-ANT-108.
 - 2026-12-22T12:04:31Z stage run-tests by task-loop:ANT-108
 - 2026-12-22T12:05:47Z stage deliver by task-loop:ANT-108
 - 2026-12-22T12:05:47Z deliver by task-loop:ANT-108
+- 2026-12-22T13:18:30Z close --done by worker:0fac7fbb: perf2 live run: no frame without tools, no relay chain (anthill-harness/analysis/2026-12-22-perf2-revised-mode.md)
