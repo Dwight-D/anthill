@@ -4,6 +4,8 @@ Status: **agreed with the user 2026-12-21; first version built in ANT-107; §3-4
 (one descend move with two choices, every frame works this way) and built in ANT-108, except split and
 join (ANT-109)** (mapping: `HARNESS_SPEC.md` §6.1b). Replaces `LEAD_SPEC.md` §13 and gives a
 first answer to §12.
+**The concepts themselves are stated in `CONCEPTS.md`**; this document is their specification and
+the record of how they were decided.
 Sources: the user's direction (2026-12-21), the planning probe
 (`analysis/2026-12-21-planning-probe.md`), `DECISIONS.md` D4 and D11.
 
@@ -121,7 +123,7 @@ instead of stopping at the first acceptable answer.
 - **`task_*`, `plan_write`** are not offered to frames working this way. The task board as a
   human-facing record of increments (phase 2) is a separate question.
 - **Judging**: no independent check of a returned answer for now. The parent takes the returned
-  facts and asks a *look* question when in doubt. Evidence checks come back later, for correctness
+  facts and asks a read-only question when in doubt. Evidence checks come back later, for correctness
   and reliability, once runs show the approach works.
 - **The switch.** `lead.mode: "questions" | "plan"` (default `questions`); `plan` is the
   behaviour of `LEAD_SPEC.md` §1–7, kept for comparison (`DECISIONS.md`).
@@ -152,12 +154,18 @@ instead of stopping at the first acceptable answer.
    shapes. Children start from the line, so a parent's own reading does not travel down; revisit
    only if runs show chained forks carrying baggage.
 
+10. **A child defaults to the medium model** (2026-12-22, `models.child`, ANT-112); a frame picks
+    the large one for a hard question.
+11. **Runs are pointed at work worth doing** (2026-12-22). No repeated reruns of one experiment;
+    a rerun to reproduce or target one issue is allowed on occasion (§8).
+
 Tunable, not decided: the cap on facts per frame (`lead.maxFacts`, start at 7; the frame merges
 older facts itself when it is over).
 
 ## 8. Validation (controller, live)
 
-The exploratory problems of `scenarios/exploratory.md`: perf1 first, as the sanity check, then
-onboard1. Read each run's `line.md` and metrics against the planning probe
-(`analysis/2026-12-21-planning-probe.md`): what the root holds, how far ahead it committed, what
-each descent asked, what was kept after each return, whether an answer changed the next step.
+Each live run is pointed at real work (decision 11): `scenarios/exploratory.md` lists the goals
+and what each run showed. Read a run's `line.md` and metrics for: what the root holds, how far
+ahead it committed, whether each descent asked something the asker could not have answered,
+what was kept after each return, and whether an answer changed the next step. Record each run
+under `analysis/` and move what it teaches into `CONCEPTS.md` §5 and §6.

@@ -2,6 +2,8 @@
 
 Context-stack agent harness. Build contract: `HARNESS_SPEC.md`.
 
+The ideas the harness gives its agents are in `CONCEPTS.md`; read that first.
+
 ## Setup
 
 Node 24 or later; Claude subscription login (no API key).

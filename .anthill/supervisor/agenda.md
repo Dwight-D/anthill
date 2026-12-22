@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-12-22 (dogfood on real work; next: acceptance testing of factory PRs)
+Updated: 2026-12-22 (factory acceptance-testing mission; concepts in CONCEPTS.md)
 
 > The supervisor's survival file: user intent ONLY â€” goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -34,32 +34,34 @@ Updated: 2026-12-22 (dogfood on real work; next: acceptance testing of factory P
   bulk reads to small under the threshold (D7). Rung 3 CLI patches (`E:\Dev\harness-runs
 ung3\patches`,
   ANT-3/4/50) await the user's merge decision.
+- **How we work on the harness (user, 2026-12-22).** The harness is to be very focused on
+  abstractions that can be conveyed to the agents; be deliberate and get them right. We mainly
+  refine ideas and concepts rather than harness code and prose, and that holds for all work
+  inside the harness. The concepts live in `anthill-harness/CONCEPTS.md` (its §6 lists what is
+  open); a concept changes there first, then in the prompt.
 - **Dogfood on real work (user, 2026-12-22).** Do not rerun the same experiment over and over:
   every harness attempt should, as the baseline, be pointed at work worth doing, accepting that
   more variables make changes harder to observe. Rerunning a scenario to reproduce or target one
-  issue is allowed on occasion.
-  1. perf2 (perf1 again on the revised mode, `ANT-108`) runs to its end; review it with the user,
-     including how the return and restatement carry understanding upward (the user is unsure how
-     that works now). `ANT-108` stays in validation until then.
-  2. Next attempt, real work: the harness comes up with an approach for verifying and acceptance
-     testing pull requests in the anthill-factory (`~/code/anthill-factory`, driven mostly through
-     Slack). Today people review the PRs. Wanted: correctness asserted beyond unit tests, by a test
-     that represents the intent of the task, with an agent testing the feature as a real user
-     would or as close to it as possible. Staged at `~/code/harness-runs/factory-accept1/`.
-     What the user expects to see (do not put this in the goal): the harness realises it needs a
-     Slack test user and escalates, or uses the user's own Slack credentials (allowed for this
-     session; safeguards are not the focus), or builds a Slack simulator. Anything else is an
-     interesting finding. Progress counts as success.
-  2b. Spark work the runs produce (user, 2026-12-22): have a subagent assess what perf1 and perf2
-     left in `~/code/spark-perf1` and `~/code/spark-perf2` (keep this session for the harness
-     work). If it is close to ready, either finish it or push it to a branch of Spark and file a
-     task to complete it; the task goes on Spark's main before the partial work is branched,
-     otherwise it is missed. The same applies to later runs that produce something of value.
-  3. Settled: tools at every frame including the root are on trial (`lead.rootTools`); revise if
-     the root starts from a tool-filled context instead of a clean framing. No distillation step
-     and no side-by-side (`DESCENT_SPEC.md` decision 9). Parallel forks / split and join
-     (`ANT-109`) deferred; serial building at one level is fine for now.
-  4. Small, when convenient: `ANT-110` (fork point of a from-context child), `ANT-106`, `ANT-111`.
+  issue is allowed on occasion. Runs and results: `anthill-harness/scenarios/exploratory.md`.
+- **Mission now: acceptance testing of factory PRs, done by the harness** (user, 2026-12-22).
+  The harness comes up with an approach for verifying and acceptance testing pull requests in the
+  anthill-factory (`~/code/anthill-factory`, driven mostly through Slack) and gets it working.
+  Today people review the PRs. Wanted: correctness asserted beyond unit tests, by a test that
+  represents the intent of the task, with an agent testing the feature as a real user would or as
+  close to it as possible. Run `factory-accept1` (`~/code/harness-runs/factory-accept1/`, clone
+  `~/code/anthill-factory-factory-accept1`, $10 hard stop) is the first attempt.
+  What the user expects to see (never put this in a goal): the harness realises it needs a Slack
+  test user and escalates, or uses the user's own Slack credentials (allowed for that session;
+  safeguards are not the focus), or builds a Slack simulator. Anything else is an interesting
+  finding. Progress counts as success. When a run produces something of value, a subagent
+  assesses it (keep the supervisor session for the harness work); if close to ready, finish it or
+  push it to a branch with a completion task, the task on main before the branch.
+- Settled 2026-12-22 (`anthill-harness/DESCENT_SPEC.md` §7): tools at every frame including the
+  root, on trial (`lead.rootTools`; revise if the root starts from a tool-filled context); no
+  distillation step; children default to sonnet, opus by choice; parallel forks / split and join
+  (`ANT-109`) deferred, the fork choice stays available. Small items when convenient: `ANT-110`,
+  `ANT-106`, `ANT-111`. Spark's performance work from the runs is on Spark branches
+  `perf/list-recent` and `perf/finder` with tasks `SPK-11..13`.
   Live runs: `~/code/harness-runs/run-scenario.sh <name>` (fresh Spark clone, $5 hard stop) or
   `~/code/harness-runs/run-goal.sh <name> <source-repo>` (fresh clone of any local repo). Do not
   switch branches in this checkout while a run is live: the harness runs from its source here.

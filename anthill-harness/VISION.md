@@ -1,7 +1,11 @@
 # Anthill harness — operating vision
 
-Date: 2026-12-21. Status: long-term operating model. The build spec
-(`HARNESS_SPEC.md`) implements a first milestone of it.
+Date: 2026-12-21. Status: the original operating model, kept as background. **The current
+concepts are in `CONCEPTS.md`** (2026-12-22). What still holds from this document: the stack of
+bounded levels, distil then rewind, details in stores, bounded context (§1, §2.1–2.3, §2.7, §6).
+What has been replaced: the checkpoint contract (§2.4), judgement and verdict (§2.6), task lists
+as the unit of descent (§2.5), and a mandatory aligned goal definition (§3); a level now holds a
+want, facts and open questions, descends with one question and restates on the answer.
 
 ---
 
