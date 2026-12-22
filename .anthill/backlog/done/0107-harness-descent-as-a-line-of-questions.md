@@ -1,8 +1,7 @@
 ---
 title: 'Harness: descent as a line of questions (lead mode questions)'
 value: 'The harness''s core concept: leads move a loose goal forward by questions and answers instead of a waterfall plan'
-status: validation
-stage: deliver
+status: done
 dispatch: proposed
 priority: normal
 reporter: worker
@@ -14,6 +13,7 @@ claimed-at: "2026-12-21T18:53:15Z"
 claimed-by: task-loop:ANT-107
 session: 0fac7fbb-89ec-4546-99ce-720fd3dfc345
 delivered-at: "2026-12-21T19:50:10Z"
+closed-at: "2026-12-22T11:48:52Z"
 ---
 
 ## Description
@@ -157,3 +157,4 @@ c99efe6
 - 2026-12-21T19:49:06Z stage run-tests by task-loop:ANT-107
 - 2026-12-21T19:50:10Z stage deliver by task-loop:ANT-107
 - 2026-12-21T19:50:10Z deliver by task-loop:ANT-107
+- 2026-12-22T11:48:52Z close --done by worker:0fac7fbb: Live probe perf1 run and reviewed (anthill-harness/analysis/2026-12-21-perf1-questions-mode.md): mode works as specified; defects go to ANT-108/ANT-109

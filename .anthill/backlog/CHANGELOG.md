@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-22 ANT-107 — done: Live probe perf1 run and reviewed (anthill-harness/analysis/2026-12-21-perf1-questions-mode.md): mode works as specified; defects go to ANT-108/ANT-109
 - 2026-12-21 ANT-104 — done: Planning probe run and reviewed (anthill-harness/analysis/2026-12-21-planning-probe.md): lead plans Spark GUI from inquiries, $1.74 to first handoff, opus $0.55
 - 2026-12-21 ANT-105 — done: Lead root head carries the goal text of a file goal (capped); 817 tests pass on Node 24
 - 2026-12-21 ANT-101 — done: Delegation steer built and merged (off by default via ANT-104); Spark rerun dropped on the user's call: reactive steer rejected in favour of lead frames (ANT-104)

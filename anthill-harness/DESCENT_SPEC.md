@@ -83,7 +83,19 @@ Every frame works this way, whatever its model tier: a child opened to build som
 want, facts and open questions like its parent, and can descend or split in turn. A frame answers
 its question itself when it can do so within its own context, descends with a narrower question
 when it does not know enough, and splits when it knows enough and the work is large and
-separable. Which tier a child runs on stays a cost decision (D1), separate from this.
+separable.
+
+Three things are independent and the harness keeps them so:
+
+- **Which model** a child runs on. Chosen for how hard the question is (and cost, D1). It changes
+  nothing else about the frame.
+- **Do or descend.** Every frame has both: the tools to work on the material (reading always;
+  changing unless it was opened read-only) and the frame tools. No tier is a frame without hands.
+- **Depth.** Position on the stack, nothing more. Each frame is told its depth and how many levels
+  remain. A frame on the last level is not offered descend and answers its question itself.
+
+A descent carries a narrower question than the one the frame holds. A frame that would hand its
+whole question to a child does the work itself instead.
 
 ## 5. What makes it not a waterfall
 
@@ -127,6 +139,12 @@ instead of stopping at the first acceptable answer.
 6. **Context of a child**: the line by default; the parent's context when the understanding
    cannot be cheaply written down. (The first idea, children always keeping the parent's context,
    does not pay for the handover ceremony when the parent is a small thinking frame.)
+
+7. **Difficulty, depth and do-or-descend are decoupled** (2026-12-22, after perf1:
+   `analysis/2026-12-21-perf1-questions-mode.md`). Picking a stronger model for a hard problem is
+   right and must not take the tools away (§4).
+8. **Split and join is deferred** (2026-12-22). Serial building at one level is acceptable while a
+   piece answers one well-scoped question; the fork choice on descend stays available.
 
 Tunable, not decided: the cap on facts per frame (`lead.maxFacts`, start at 7; the frame merges
 older facts itself when it is over).
