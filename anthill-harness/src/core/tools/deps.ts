@@ -27,8 +27,8 @@ export type FreshRunner = (
   child: FrameRecord,
   head: string,
   ctx: ToolContext,
-  /** `inquiry`: a read-only worker (read, glob, grep, shell) with the inquiry `report` tool (LEAD_SPEC §4). `look`: the same read-only worker with the `answer` tool (DESCENT_SPEC). */
-  mode?: 'delegate' | 'inquiry' | 'look',
+  /** `inquiry`: a read-only worker (read, glob, grep, shell) with the inquiry `report` tool (LEAD_SPEC §4). */
+  mode?: 'delegate' | 'inquiry',
 ) => Promise<FreshOutcome>;
 
 /** Stores and settings every harness tool handler works against. */

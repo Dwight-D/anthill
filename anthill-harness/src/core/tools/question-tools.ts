@@ -1,16 +1,14 @@
 import { z } from 'zod';
-import { renderAnswer, renderDescentHead, renderLine } from '../engine/render.ts';
-import type { ToolContext, ToolDef, ToolResult } from '../provider.ts';
-import type { Answer, FrameState, Way } from '../store/frame-store.ts';
+import { join } from 'node:path';
+import { renderAnswer, renderLine } from '../engine/render.ts';
+import type { ToolDef, ToolResult } from '../provider.ts';
+import { descentReadOnly, type Answer, type DescentFrom, type FrameState } from '../store/frame-store.ts';
 import { createLineLog } from '../store/line-log.ts';
 import { estimateTokens } from '../tokens.ts';
 import { defineTool, fail, isoStamp, limitsOf, ok, resolveRef, wrap, type ToolDeps } from './deps.ts';
 import { BREADCRUMB_MAX_TOKENS, overCap } from './frame-tools.ts';
-import { runReadOnlyChild } from './inquire-tool.ts';
 
 export { renderAnswer };
-
-const wayEnum = z.enum(['look', 'try', 'make']);
 
 /** The newest facts: those not in the previous state (at most 2), else the last fact, else none. */
 export function newestFacts(prev: string[], facts: string[]): string[] {
@@ -94,7 +92,8 @@ export function stateTool(deps: ToolDeps): ToolDef {
 interface DescendArgs {
   question: string;
   use: string;
-  way: Way;
+  from?: DescentFrom;
+  readOnly?: boolean;
   tier?: 'small' | 'medium' | 'large';
   scope?: string;
   refs?: string[];
@@ -105,14 +104,17 @@ export function descendTool(deps: ToolDeps): ToolDef {
   return defineTool({
     name: 'descend',
     description:
-      'Open a child for one question. question: what you need answered. use: what the answer will be used for (the decision or step it unlocks). ' +
-      'way: look (read the material and report), try (a throwaway experiment; only what it showed is kept) or make (produce a real increment; the harness commits it). ' +
-      'tier: small, medium or large (the strongest and most expensive). scope: where to look. refs: files the child needs. ' +
+      'Open a child for one question. question: what you need answered; it must be narrower than your own question, and if you would hand your whole question down, do the work yourself. ' +
+      'use: what the answer will be used for (the decision or step it unlocks). ' +
+      'from: line (default; the child gets the line above it and the question, nothing else) or context (the child gets a fork of your context, for when your understanding cannot be cheaply written down). ' +
+      'readOnly: true opens a child that reads and reports and changes nothing (default false: the child may build, run and change; the harness commits the work tree when it answers). ' +
+      'tier: small, medium or large; it picks the model only, by how hard the question is and by cost. scope: where to read. refs: files the child needs. ' +
       'It ends your cycle; the answer opens your next one. State your frame first, and restate it after each answer before you descend again.',
     schema: {
       question: z.string().min(1),
       use: z.string().min(1),
-      way: wayEnum,
+      from: z.enum(['line', 'context']).optional(),
+      readOnly: z.boolean().optional(),
       tier: z.enum(['small', 'medium', 'large']).optional(),
       scope: z.string().optional(),
       refs: z.array(z.string()).optional(),
@@ -129,9 +131,6 @@ export function descendTool(deps: ToolDeps): ToolDef {
           `restate your frame first: ${caller.restateDue} answered and you have not restated since. Call state, then descend; a second descent without a restatement is refused`,
         );
       }
-      if (a.way !== 'look' && caller.depth + 1 > deps.config.limits.maxDepth) {
-        return fail(`maximum depth ${deps.config.limits.maxDepth} reached; answer or fail_step`);
-      }
       const d = deps.config.distill;
       const problem =
         overCap('question', a.question, BREADCRUMB_MAX_TOKENS) ??
@@ -143,83 +142,32 @@ export function descendTool(deps: ToolDeps): ToolDef {
       const resolved = refs.map((r) => resolveRef(runDirOf(deps, ctx), workdir, r));
       const missing = refs.filter((_, i) => resolved[i] === undefined);
       if (missing.length > 0) return fail(`refs not found: ${missing.join(', ')}`);
+      if (caller.depth + 1 > deps.config.limits.maxDepth) {
+        return fail(`maximum depth ${deps.config.limits.maxDepth} reached; you are on the last level: answer your question yourself (or fail_step)`);
+      }
+      const callerReadOnly = descentReadOnly(caller.descent);
+      if (callerReadOnly && a.readOnly === false) {
+        return fail('this frame is read-only; its children are read-only too');
+      }
+      const readOnly = callerReadOnly || a.readOnly === true;
+      const from: DescentFrom = a.from ?? 'line';
+      if (from === 'context' && caller.anchor && caller.anchor.contextTokens >= limitsOf(deps).soft) {
+        return fail('frame anchor too large; answer or fail_step');
+      }
       const goal = (await deps.run.readText('goal.md')) ?? '';
       const line = await renderLine(deps.frames, caller.id, goal);
-      const abs = resolved as string[];
-
-      if (a.way !== 'look') {
-        if (caller.depth + 1 > deps.config.limits.maxDepth) {
-          return fail(`maximum depth ${deps.config.limits.maxDepth} reached; answer or fail_step`);
-        }
-        if (caller.anchor && caller.anchor.contextTokens >= limitsOf(deps).soft) {
-          return fail('frame anchor too large; answer or fail_step');
-        }
-        await deps.frames.setIntent(caller.id, {
-          kind: 'descend',
-          question: a.question,
-          use: a.use,
-          way: a.way,
-          ...(a.tier ? { tier: a.tier } : {}),
-          ...(a.scope ? { scope: a.scope } : {}),
-          refs: abs,
-          line,
-        });
-        return ok('recorded');
-      }
-
-      if (!deps.runFresh) return fail('look is not available');
-      const max = deps.config.limits.maxFrames;
-      if ((await deps.frames.list()).length >= max) return fail(`frame limit reached (${max})`);
-      const tier = a.tier ?? deps.config.lead.inquiryTiers.survey;
-      const descent = { question: a.question, use: a.use, way: 'look' as const };
-      const head = (id: string) => renderDescentHead({
-        frameId: id,
-        depth: caller.depth + 1,
-        parent: caller.id,
-        line,
-        question: a.question,
-        use: a.use,
-        way: 'look',
-        ...(a.scope ? { scope: a.scope } : {}),
-        refs: abs,
-      });
-      const { child, r } = await runReadOnlyChild(deps, { ...(ctx as ToolContext), runDir: runDirOf(deps, ctx) }, caller, {
-        head,
-        tier,
-        mode: 'look',
-        extra: { descent },
-      });
-      const ai = await deps.frames.intent(child.id);
-      const answer: Answer | undefined =
-        ai?.kind === 'answer'
-          ? { facts: ai.facts, pointers: ai.pointers, ...(ai.reframe ? { reframe: ai.reframe } : {}), ...(ai.way ? { way: ai.way } : {}) }
-          : undefined;
-      const updated = answer ? await deps.frames.update(child.id, { answer }) : child;
-      const log = createLineLog(runDirOf(deps, ctx), () => isoStamp(deps));
-      await deps.events.append({ type: 'descent', frame: caller.id, child: child.id, way: 'look', tier });
-      await deps.events.append({
-        type: 'answer',
-        frame: child.id,
-        parent: caller.id,
-        way: answer?.way ?? 'look',
-        facts: answer?.facts.length ?? 0,
-        pointers: answer?.pointers.length ?? 0,
-        outcome: r.outcome,
-      });
-      await log.descent(caller.id, child.id, descent, tier);
-      await log.returned(updated, r.outcome, r.summary);
       await deps.frames.setIntent(caller.id, {
         kind: 'descend',
         question: a.question,
         use: a.use,
-        way: 'look',
-        tier,
+        from,
+        readOnly,
+        ...(a.tier ? { tier: a.tier } : {}),
         ...(a.scope ? { scope: a.scope } : {}),
-        refs: abs,
+        refs: resolved as string[],
         line,
-        child: child.id,
       });
-      return ok(`${child.id} answered; your cycle ends and the answer opens your next cycle`);
+      return ok('recorded');
     }),
   });
 }
@@ -228,7 +176,7 @@ interface AnswerArgs {
   facts: string[];
   pointers?: string[];
   reframe?: string;
-  way?: Way;
+  left: string;
 }
 
 /** `answer`: returns from the frame with facts and pointers; ends the frame. */
@@ -237,33 +185,41 @@ export function answerTool(deps: ToolDeps): ToolDef {
   return defineTool({
     name: 'answer',
     description:
-      'Return from this frame: facts (a few plain statements that matter for what the answer is used for), pointers (where the detail lives: files, commits, reports), ' +
-      'reframe (anything that changes the picture above, optional), way (look, try or make, when another way fitted better than expected). Your context is discarded with the return.',
+      `Return from this frame: facts (a few plain statements that matter for what the answer is used for, at most ${lead.maxAnswerFacts}; write longer detail to a report file and put its path in pointers), ` +
+      'pointers (where the detail lives: files, commits, reports), ' +
+      'reframe (anything that changes the picture above, optional), ' +
+      'left (what you left in the world: "nothing", or the increment that stays). Your context is discarded with the return.',
     schema: {
       facts: z.array(z.string().min(1)).min(1),
       pointers: z.array(z.string().min(1)).optional(),
       reframe: z.string().min(1).optional(),
-      way: wayEnum.optional(),
+      left: z.string().min(1),
     },
     endsFrame: true,
     handler: wrap(deps, 'answer', async (a: AnswerArgs, ctx): Promise<ToolResult> => {
       const frame = await deps.frames.get(ctx.frameId);
-      if (frame.kind === 'delegate' && !frame.descent) return fail('answer is for frames on a line of questions');
+      if (frame.kind === 'delegate') return fail('answer is for frames on a line of questions');
       if (!Array.isArray(a.facts) || a.facts.length === 0 || a.facts.some((f) => !f || !f.trim())) {
         return fail('answer needs at least one non-empty fact');
       }
-      if (a.facts.length > lead.maxFacts) {
-        return fail(`too many facts: ${a.facts.length}, max ${lead.maxFacts}; merge them into fewer statements and call answer again`);
+      if (a.facts.length > lead.maxAnswerFacts) {
+        const report = join(runDirOf(deps, ctx), 'scratch', ctx.frameId, 'report.md');
+        return fail(
+          `too many facts: ${a.facts.length}, max ${lead.maxAnswerFacts}. Keep the ${lead.maxAnswerFacts} that matter most for what the answer is used for; write the rest to a report file (${report}) and add its path to pointers, then call answer again.`,
+        );
+      }
+      if (typeof a.left !== 'string' || !a.left.trim()) {
+        return fail('say what you left in the world (left): nothing, or the increment that stays');
       }
       const answer: Answer = {
         facts: a.facts,
         pointers: a.pointers ?? [],
         ...(a.reframe ? { reframe: a.reframe } : {}),
-        ...(a.way ? { way: a.way } : {}),
+        left: a.left,
       };
       const tokens = estimateTokens(renderAnswer(answer));
       if (tokens > lead.reportMaxTokens) return fail(`answer too long: ${tokens} tokens, max ${lead.reportMaxTokens}`);
-      await deps.frames.setIntent(ctx.frameId, { kind: 'answer', ...answer });
+      await deps.frames.setIntent(ctx.frameId, { kind: 'answer', ...answer, left: a.left });
       return ok('recorded');
     }),
   });

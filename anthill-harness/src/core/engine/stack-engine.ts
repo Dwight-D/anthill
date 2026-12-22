@@ -8,6 +8,7 @@ import { createGit, type Git } from '../git.ts';
 import { runId } from '../ids.ts';
 import {
   ALL_BUILTINS,
+  READ_ONLY_BUILTINS,
   ContinuationRejected,
   ProviderIntegrityError,
   type AgentProvider,
@@ -19,6 +20,8 @@ import { createEscalationStore } from '../store/escalation-store.ts';
 import { createEventLog, type EventLog, type HarnessEvent } from '../store/event-log.ts';
 import {
   createFrameStore,
+  descentFrom,
+  descentReadOnly,
   type Answer,
   type FrameIntent,
   type FrameRecord,
@@ -49,6 +52,7 @@ import {
   renderAnswer,
   renderCycle,
   renderDescentHead,
+  forksParent,
   renderPrefix,
   renderQuestionsCycle,
   renderRootHead,
@@ -103,6 +107,8 @@ interface Session {
   leadTools: ToolDef[];
   /** The toolset of frames on a line of questions (DESCENT_SPEC). */
   questionTools: ToolDef[];
+  /** The same without `descend`: the toolset of a frame on the last level. */
+  questionToolsLast: ToolDef[];
   runner: FrameRunner;
   lock: RunLock;
   watchdog: Watchdog;
@@ -128,11 +134,13 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
 
   const stamp = () => isoSeconds(clock.now());
 
-  /** Frames on a line of questions (DESCENT_SPEC): leads, and every child a descent opened. */
+  /** Frames on a line of questions (DESCENT_SPEC): the root, and every child a descent opened. The tier picks the model only. */
   const questionsMode = config.lead.mode === 'questions';
-  const usesQuestions = (f: FrameRecord): boolean => questionsMode && (f.role === 'lead' || f.descent !== undefined);
-  /** A run whose root is a lead in questions mode: no background frame, no charter. */
-  const questionsRun = questionsMode && config.lead.tiers.includes(config.models.frame);
+  const usesQuestions = (f: FrameRecord): boolean => questionsMode && (f.kind === 'root' || f.descent !== undefined);
+  /** A questions run of any root tier: no background frame, no charter. */
+  const questionsRun = questionsMode;
+  /** A frame opened read-only reads and reports; the root never is. */
+  const readOnlyOf = (f: FrameRecord): boolean => descentReadOnly(f.descent);
 
   /**
    * A throttled request (usage or rate limit) waits one retry interval and is retried; it never
@@ -199,6 +207,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     const tools = frameToolset(toolDeps);
     const leadTools = leadToolset(toolDeps);
     const questionTools = questionToolset(toolDeps);
+    const questionToolsLast = questionToolset(toolDeps, { descend: false });
     const runner = createFrameRunner({ provider: deps.provider, events, runDir, budget: config.budget, descent: config.descent, delegation: config.delegation });
     activeRunner = runner;
     const session: Session = {
@@ -211,6 +220,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       tools,
       leadTools,
       questionTools,
+      questionToolsLast,
       runner,
       lock,
       watchdog,
@@ -251,7 +261,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     kind,
     depth,
     tier,
-    role: config.lead.tiers.includes(tier) ? 'lead' : 'worker',
+    ...(questionsMode ? {} : { role: config.lead.tiers.includes(tier) ? ('lead' as const) : ('worker' as const) }),
     status: 'pending',
     cycles: 0,
     nudges: 0,
@@ -271,7 +281,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       ...(f.role ? { role: f.role } : {}),
       cap: config.budget.cap,
       task: f.task,
-      ...(f.descent ? { way: f.descent.way } : {}),
+      ...(f.descent ? { from: descentFrom(f.descent), readOnly: descentReadOnly(f.descent) } : {}),
     });
   }
 
@@ -349,9 +359,9 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       frameId: f.id,
       system: usesQuestions(f)
         ? questionsSystem({
-            role: f.role === 'lead' ? 'lead' : 'worker',
             openQuestions: config.lead.openQuestions,
             maxFacts: config.lead.maxFacts,
+            maxAnswerFacts: config.lead.maxAnswerFacts,
             map: config.lead.map,
           })
         : f.role === 'lead'
@@ -360,8 +370,16 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       ...(p.anchorAt ? { anchorAt: p.anchorAt } : {}),
       model: f.tier,
       cwd: workdir,
-      tools: usesQuestions(f) ? s.questionTools : f.role === 'lead' ? s.leadTools : s.tools,
-      builtins: f.role === 'lead' ? [] : [...ALL_BUILTINS],
+      tools: usesQuestions(f) ? (f.depth >= config.limits.maxDepth ? s.questionToolsLast : s.questionTools) : f.role === 'lead' ? s.leadTools : s.tools,
+      builtins: usesQuestions(f)
+        ? f.kind === 'root' && !config.lead.rootTools
+          ? []
+          : readOnlyOf(f)
+            ? [...READ_ONLY_BUILTINS]
+            : [...ALL_BUILTINS]
+        : f.role === 'lead'
+          ? []
+          : [...ALL_BUILTINS],
       ...(p.continuation ? { continuation: p.continuation } : {}),
       prefix: p.prefix,
       append: p.append,
@@ -392,7 +410,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     const head = await s.frames.head(f.id);
     const parent = f.parent ? await s.frames.get(f.parent) : undefined;
     const parentCont =
-      reanchor || f.descent || !deps.provider.capabilities.nativeContinuation ? undefined : parent?.anchor?.continuation;
+      reanchor || !forksParent(f) || !deps.provider.capabilities.nativeContinuation ? undefined : parent?.anchor?.continuation;
     await s.frames.update(f.id, { status: 'running' });
     let why = 'unknown';
     let throttledSince: number | undefined;
@@ -480,7 +498,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       // A frame without an anchor (a step with no head turn, first cycle) forks from its parent's anchor.
       const first = !f.anchor;
       const parentCont =
-        first && native && !forkRejected && f.parent && !f.descent ? (await s.frames.get(f.parent)).anchor?.continuation : undefined;
+        first && native && !forkRejected && f.parent && forksParent(f) ? (await s.frames.get(f.parent)).anchor?.continuation : undefined;
       const cont = first ? parentCont : native ? f.anchor?.continuation : undefined;
       const approach = (await s.frames.approach(f.id)) ?? '';
       const prefix: Msg[] = cont
@@ -588,31 +606,22 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
           await s.events.append({ type: 'escalation', frame: f.id, id: intent.escalation });
           return;
         case 'descend':
-          if (intent.child) {
-            // look: the child already answered inside the tool; the parent resumes with its answer
-            await s.frames.update(f.id, {
-              status: 'running',
-              pending: { kind: 'pop', child: intent.child },
-              restateDue: intent.child,
-            });
-            return;
-          }
           return pushChild(s, cur, intent);
         case 'answer': {
           const answer: Answer = {
             facts: intent.facts,
             pointers: [...intent.pointers],
             ...(intent.reframe ? { reframe: intent.reframe } : {}),
-            ...(intent.way ? { way: intent.way } : {}),
+            left: intent.left,
           };
-          if ((intent.way ?? cur.descent?.way) === 'make') {
+          if (usesQuestions(cur) && !readOnlyOf(cur)) {
             const sha = await commitAnswer(s, cur, answer);
             if (sha) answer.pointers.push(`commit ${sha}`);
           }
           await s.events.append({
             type: 'answer',
             frame: f.id,
-            way: answer.way ?? cur.descent?.way ?? 'answer',
+            ...(cur.descent ? { from: descentFrom(cur.descent), readOnly: descentReadOnly(cur.descent) } : {}),
             facts: answer.facts.length,
             pointers: answer.pointers.length,
             outcome: 'done',
@@ -676,8 +685,25 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
 
   async function resumePush(s: Session, f: FrameRecord): Promise<void> {
     const intent = await s.frames.intent(f.id);
-    if (intent?.kind === 'push' || (intent?.kind === 'descend' && !intent.child)) return attachChild(s, f, intent);
+    if (intent?.kind === 'push' || intent?.kind === 'descend') return attachChild(s, f, intent);
     await s.frames.update(f.id, { status: 'running', pending: { kind: 'resumed' } });
+  }
+
+  /**
+   * What the parent took in with its own tools since its last stated frame: the built-in tool calls
+   * after its last `state` event, and the context it grew since its anchor (a framing is clean when both are small).
+   */
+  async function parentTook(s: Session, f: FrameRecord): Promise<{ calls: number; text: string }> {
+    const evs = await s.events.read({ frame: f.id, types: ['state', 'tool_call', 'usage'] });
+    const lastState = evs.findLastIndex((e) => e.type === 'state');
+    const calls = evs.slice(lastState + 1).filter((e) => e.type === 'tool_call' && e.builtin !== undefined).length;
+    const usage = evs.findLast((e) => e.type === 'usage');
+    const live = typeof usage?.contextTokens === 'number' ? usage.contextTokens : undefined;
+    const since = live !== undefined ? Math.max(0, live - (f.anchor?.contextTokens ?? 0)) : undefined;
+    return {
+      calls,
+      text: `${calls} tool call${calls === 1 ? '' : 's'}${since !== undefined ? `, ${since} tokens since its anchor` : ''}`,
+    };
   }
 
   async function attachChild(s: Session, f: FrameRecord, intent: PushIntent): Promise<void> {
@@ -687,8 +713,8 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       (c) => c.parent === f.id && c.kind === 'step' && c.status === 'pending' && !c.endedAt && !c.anchor && !run.stack.includes(c.id),
     );
     if (!child && intent.kind === 'descend') {
-      const descent = { question: intent.question, use: intent.use, way: intent.way };
-      const tier = intent.tier ?? config.models.frame;
+      const descent = { question: intent.question, use: intent.use, from: intent.from, readOnly: intent.readOnly };
+      const tier = intent.tier ?? (intent.readOnly ? config.lead.inquiryTiers.survey : config.models.frame);
       child = await s.frames.create(
         { ...blankFrame('step', f.depth + 1, tier), parent: f.id, descent },
         (id) =>
@@ -699,14 +725,17 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
             line: intent.line,
             question: intent.question,
             use: intent.use,
-            way: intent.way,
+            from: intent.from,
+            readOnly: intent.readOnly,
+            maxDepth: config.limits.maxDepth,
             ...(intent.scope ? { scope: intent.scope } : {}),
             refs,
             scratch: join(s.runDir, 'scratch', id),
           }),
       );
-      await createLineLog(s.runDir, stamp).descent(f.id, child.id, descent, tier);
-      await s.events.append({ type: 'descent', frame: f.id, child: child.id, way: intent.way, tier });
+      const took = await parentTook(s, f);
+      await createLineLog(s.runDir, stamp).descent(f.id, child.id, descent, tier, took.text);
+      await s.events.append({ type: 'descent', frame: f.id, child: child.id, from: intent.from, readOnly: intent.readOnly, tier });
     } else if (!child && intent.kind === 'push') {
       let task: { id: string; title: string; path: string; summary: string; acceptance: string } | undefined;
       if (intent.task) {
@@ -768,6 +797,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       ...(live !== undefined
         ? { contextTokens: live, sinceAnchor: Math.max(0, live - (f.anchor?.contextTokens ?? 0)) }
         : {}),
+      ...(child.descent ? { toolCallsSinceState: (await parentTook(s, f)).calls } : {}),
       ...(child.baseline ? { baseline: child.baseline.tree } : {}),
     });
   }
@@ -1009,8 +1039,8 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     try {
       const sha = await git.commitAll(
         {
-          subject: `${f.id}: ${firstLine(f.descent?.question ?? 'answer')}`,
-          body: answer.facts.map((x) => `- ${x}`).join('\n'),
+          subject: `${f.id}: ${firstLine(f.descent?.question ?? f.state?.want ?? 'answer')}`,
+          body: [...answer.facts.map((x) => `- ${x}`), ...(answer.left ? [`Left: ${answer.left}`] : [])].join('\n'),
         },
         harnessPaths(s),
       );

@@ -226,3 +226,15 @@ waiting for data).
   - The facts cap is `lead.maxFacts` (default 7); `lead.openQuestions` can hide open questions.
 - **Evidence.** `analysis/2026-12-21-planning-probe.md` findings 2-5. Pending: the live probe of
   `DESCENT_SPEC.md` §8.
+
+## D13. Tools at the root of a questions run
+
+- **Options.** (a) The root has the built-ins like every frame. (b) The root has the frame tools
+  only (state, descend, answer): it frames and delegates, and what it knows comes back as answers.
+- **In force: (a)**, `lead.rootTools: true` (default), ANT-108. The tier picks the model and nothing
+  else; a frame without material tools and without a way down was how perf1 ended. `rootTools: false`
+  gives (b) so the two can be compared. The concern (user, 2026-12-22): a frame that reads with its
+  own tools and then descends carries a tool-filled context instead of a clean framing, at every level.
+- **Instrumentation.** `line.md` and `metrics` show, per descent, the parent's context since its anchor
+  and its own tool calls since its last state. No forced rewind to the stated frame before a descent;
+  a possible later revision.
