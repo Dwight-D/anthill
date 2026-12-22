@@ -1,8 +1,7 @@
 ---
 title: 'Harness questions mode: the row (lateral movement: alternatives and parts)'
 value: Gives a frame a way to weigh approaches before designing and to cut large work into pieces it can judge one at a time
-status: validation
-stage: deliver
+status: done
 dispatch: proposed
 priority: normal
 reporter: worker
@@ -14,6 +13,7 @@ claimed-at: "2026-12-22T16:19:54Z"
 claimed-by: task-loop:ANT-113
 session: 0fac7fbb-89ec-4546-99ce-720fd3dfc345
 delivered-at: "2026-12-22T17:10:33Z"
+closed-at: "2026-12-22T23:39:03Z"
 ---
 
 ## Description
@@ -187,3 +187,4 @@ tests.md:
 - 2026-12-22T16:37:28Z stage run-tests by task-loop:ANT-113
 - 2026-12-22T17:10:33Z stage deliver by task-loop:ANT-113
 - 2026-12-22T17:10:33Z deliver by task-loop:ANT-113
+- 2026-12-22T23:39:03Z close --done by worker:3ff2cb20: Built and merged; controller line met by live run portal-see1: root laid out a row (parts, 4 items), restated after each return, added a fifth (line.md)
