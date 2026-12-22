@@ -56,6 +56,17 @@ ung3\patches`,
   finding. Progress counts as success. When a run produces something of value, a subagent
   assesses it (keep the supervisor session for the harness work); if close to ready, finish it or
   push it to a branch with a completion task, the task on main before the branch.
+- **After `factory-accept1` (user, 2026-12-22).** The user's reading of that run: it failed to ask
+  about the shape of the problem or of the solution and weighed no alternative approaches; it
+  assumed one reading and went straight to solution design, and with a solution-shaped first
+  frame every later question is technical. So far the harness has mostly been a one-shot build
+  request with extra steps; the idea is not written off, but may only pay for niche uses or with a
+  particular kind of instruction, which could be built into the harness instructions. When the run
+  ends: (1) push its work to a branch of anthill-factory, **no task filed**: the user finishes the
+  acceptance step himself, and it is no longer an experiment scenario; (2) write a short report:
+  what we hoped for, what we found, the direction for the next experiment; (3) the next
+  experiment is the same kind of attempt on an even more open-ended and broad problem, still
+  about improving the factory, with instructions aimed at exploring the problem before designing.
 - Settled 2026-12-22 (`anthill-harness/DESCENT_SPEC.md` §7): tools at every frame including the
   root, on trial (`lead.rootTools`; revise if the root starts from a tool-filled context); no
   distillation step; children default to sonnet, opus by choice; parallel forks / split and join
