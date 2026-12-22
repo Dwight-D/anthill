@@ -825,11 +825,11 @@ test('run under the default questions mode: state, descend, answer reach done th
     'F-0001': [
       approach('root approach'),
       once('state', { want: 'Improve the widget', facts: ['nothing measured yet'], open: ['what is cheap to measure?'] }),
-      once('descend', { question: 'What is cheapest to measure?', use: 'pick a baseline', way: 'try' }),
+      once('descend', { question: 'What is cheapest to measure?', use: 'pick a baseline' }),
       once('state', { want: 'Improve the widget', facts: ['nothing measured yet', 'timing is cheap'], open: [] }),
-      once('answer', { facts: ['widget improved'] }),
+      once('answer', { facts: ['widget improved'], left: 'nothing' }),
     ],
-    'F-0002': [approach('child approach'), once('answer', { facts: ['timing is cheap'] })],
+    'F-0002': [approach('child approach'), once('answer', { facts: ['timing is cheap'], left: 'nothing' })],
   };
   await withCli(
     scripts,
