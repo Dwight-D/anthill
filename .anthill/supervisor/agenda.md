@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-12-22 (factory acceptance-testing mission; concepts in CONCEPTS.md)
+Updated: 2026-12-22 (row concept; next experiment on portal)
 
 > The supervisor's survival file: user intent ONLY â€” goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -67,6 +67,21 @@ ung3\patches`,
   what we hoped for, what we found, the direction for the next experiment; (3) the next
   experiment is the same kind of attempt on an even more open-ended and broad problem, still
   about improving the factory, with instructions aimed at exploring the problem before designing.
+- **Next experiment (user, 2026-12-22): portal, with lateral movement.** New concept, the *row*
+  (working name, to be swapped for something more colourful later): `anthill-harness/CONCEPTS.md`
+  §2; one concept for alternatives and parts; a fourth optional thing in the frame. Build it, then
+  run the harness on a new project, portal (`https://github.com/myrstack-ab/portal`, checkout
+  `~/code/portal`, environment prepared by a subagent). This replaces "a broader factory goal" as
+  the next attempt. The goal, in the user's words, extremely broad: based on the concept, make
+  it easier to use portal to understand a codebase which has undergone lots of agentic development
+  and where the developers have accumulated a cognitive debt. It should be based on visual
+  methods: a way of reasoning about a system through looking at it, not reading it. Try both
+  incremental improvements to the current abstractions and visualizations, and explore novel ways
+  of visualizing and reasoning about the system. An application developer should be able to
+  recognize the abstractions they held in their heads when they thought about how to build it,
+  without getting bogged down in the details. Important abstractions rise to the top of their
+  attention, and insignificant boilerplate like glue code and config fall away. Staged at
+  `~/code/harness-runs/portal-see1/`.
 - Settled 2026-12-22 (`anthill-harness/DESCENT_SPEC.md` §7): tools at every frame including the
   root, on trial (`lead.rootTools`; revise if the root starts from a tool-filled context); no
   distillation step; children default to sonnet, opus by choice; parallel forks / split and join

@@ -24,7 +24,7 @@ progress.
 
 ## 2. The ideas
 
-There are six. An agent should be able to hold all of them at once.
+There are seven. An agent should be able to hold all of them at once.
 
 **The line.** The stack, read from the top: each level's want and its newest facts. It is all a
 level sees of the levels above it.
@@ -40,7 +40,7 @@ level sees of the levels above it.
 - *Open questions*: what the frame does not know yet and thinks it may need. Unordered and not a
   commitment. They are how a frame stays broad instead of stopping at the first acceptable answer.
 
-A frame holds no plan, no task list and no sequence of steps.
+A frame holds no plan: no sequence of different steps fixed ahead of time. It may hold a row.
 
 **The question.** One thing a frame does not know, together with what the answer will be used
 for: the decision or step it unlocks. A question is narrower than the want of the frame that asks
@@ -62,11 +62,35 @@ no other.
 questions revised, and what it now wants to do. This is the point where the approach can change,
 and it is required before the next descent.
 
-## 3. Do or descend
+**The row.** (Working name.) Things of the same depth laid side by side at one level. Moving down
+is for what a frame does not know; moving sideways is for what is too many or too big. A row is
+one of two kinds:
 
-Every level can do both. A frame answers its question itself when it can within its own context.
-It descends when it does not know enough. If it would hand its whole question down, it does the
-work itself.
+- *Alternatives*: different ways to get the want, or different readings of it. The frame takes
+  one, judges what came back, and may switch to another.
+- *Parts*: pieces of one way, of the same kind and mostly independent (the areas of a level, the
+  screens of an app). The frame works through them in turn.
+
+The frame that laid out the row owns it, and holds at most one. A row comes from a look at the
+material, not from assumption. Each item is done by a child and returns an answer that says how
+far it moved the frame's want, with something the frame can look at. After each return the frame
+restates and decides: go on, change the rest of the row, or drop the row and take another way.
+The first part is in effect a trial of the way.
+
+A row is not a plan. A plan schedules different steps (design, build, test) and so fixes the
+thinking ahead of time. A row of parts repeats one step over pieces of the material: it cuts
+size, not thinking, and it is re-examined after every part.
+
+## 3. Do, descend or move sideways
+
+Every level can do all three. A frame answers its question itself when it can within its own
+context. It descends when it does not know enough. It lays out a row when it knows what to do and
+the work is too big for one go, or when there is more than one way and it has not weighed them.
+If it would hand its whole question down, it does the work itself.
+
+Before a frame settles on a way, it asks about the shape of the problem: what the want could
+mean, and what different ways there are to get it. A want that allows more than one reading or
+way gets a row of alternatives before anything is designed.
 
 Three things are independent: how hard a question is (the model), how deep a level sits (its
 position, nothing more), and whether a level does or descends (its judgement, each time). The
@@ -104,21 +128,21 @@ Each line is a finding with its record under `analysis/`.
 
 ## 6. Open, in order of importance
 
-1. **A question or a work order?** After the first answer, descents listed the fixes to make and
-   the open questions were the remaining fix list with question marks. Nothing in the concepts
-   tells the two apart. Candidate: a question is something whose answer the asker cannot predict;
-   if the asker can write the answer's shape in advance, it is work, and work is done, not asked.
-2. **When the unknowns run out.** A frame that knows what to do has no reason to descend, and
-   then the stack is overhead: each child learns the material again. The concepts say "do it
-   yourself", but the root keeps handing down. What should a level that knows enough do with work
-   too large for its own context: keep going, hand down pieces (split), or stop and report?
+1. **Does the row do its work?** Added 2026-12-22, not yet run. It is meant to answer three
+   things seen in runs: a frame that knows what to do handing down one huge piece of work; work
+   orders dressed as questions (a work order is legitimate as a part of a row; asking stays for
+   what is unknown); and a frame committing to the first reading and way it thought of
+   (`analysis/2026-12-22-factory-accept1.md`). To watch: whether frames lay out alternatives
+   before designing, whether parts are small enough to judge, and whether a frame ever changes or
+   drops a row after looking at a part.
+2. **A better word than "row".**
 3. **Levels below the root.** Children state their frame once and then work in one long context.
    They have not restated or descended. Unknown whether that is right for narrow questions or the
    concepts not reaching them.
-4. **Several children at once** (split and join, `DESCENT_SPEC.md` §3). Deferred. Serial work at
-   one level is acceptable while a piece answers one well-scoped question.
-5. **Starting from my context.** Unused so far. As built, the child forks the frame before its
-   own reading, which is not what the idea says (ANT-110). The risk to watch is chained forks
+4. **Several items of a row at once** (split and join, `DESCENT_SPEC.md` §3). Deferred: a later
+   optimisation of a row whose parts are independent, not an idea of its own.
+5. **Starting from my context.** Used once. As built, the child forks the frame before its own
+   reading, which is not what the idea says (ANT-110). The risk to watch is chained forks
    carrying baggage down a deep tree.
 6. **The material's own rules.** A project's standing instructions (for code, its CLAUDE.md)
    should reach every level. Not verified that they do.

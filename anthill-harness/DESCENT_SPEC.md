@@ -158,6 +158,12 @@ instead of stopping at the first acceptable answer.
     the large one for a hard question.
 11. **Runs are pointed at work worth doing** (2026-12-22). No repeated reruns of one experiment;
     a rerun to reproduce or target one issue is allowed on occasion (§8).
+12. **The row: lateral movement** (2026-12-22; `CONCEPTS.md` §2). One idea for both alternatives
+    and parts; "row" is a working name; it is a fourth, optional thing a frame holds, at most one
+    at a time. The user's example: "make this level look nicer" has alternatives (assets,
+    lighting, layout); layout is too big for one step and cannot be cut by going deeper, so the
+    frame surveys the level and works through it area by area, checking after each area whether
+    the work moves toward the want, and able to drop the approach after the first one.
 
 Tunable, not decided: the cap on facts per frame (`lead.maxFacts`, start at 7; the frame merges
 older facts itself when it is over).
