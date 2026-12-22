@@ -966,7 +966,7 @@ Children created after a re-anchor fork from the new anchor.
 `handoff` with context `fresh` runs one child frame synchronously inside the tool handler (§6.2).
 The child is kind `delegate`, never enters `run.json.stack`, and cannot hand off.
 1. Checks as §6.2 (gate unless untasked; refs; task; frame limit). Create frame C: kind `delegate`,
-   parent = calling frame, depth parent+1, tier = args.tier (default `models.frame`),
+   parent = calling frame, depth parent+1, tier = args.tier (default `models.child`; read-only: `lead.inquiryTiers.survey`),
    `task` and `contract` when given, head = `renderFreshHead({brief, refs, next?, criteria?, task?})`.
    Event `frame_start` (with `task`). A task becomes `in-progress` with `frame` = C, and the harness
    snapshots the work tree as C's baseline.
@@ -1148,7 +1148,7 @@ two groups of tools.
   the parent's anchor (native continuation, or the rendered prefix as fallback). `readOnly: true`
   opens a child with `read`, `glob`, `grep` that changes nothing; its children are read-only too
   (`readOnly: false` is refused), and an omitted `readOnly` inherits. `tier` picks the model only;
-  a read-only child without a tier defaults to `lead.inquiryTiers.survey`, others to `models.frame`.
+  a read-only child without a tier defaults to `lead.inquiryTiers.survey`, others to `models.child` (default `medium`; the root and plan mode keep `models.frame`).
   Every descent pushes an on-stack child (a record-and-attach like `handoff` inherit). The
   in-tool read-only path of the first version is removed; `inquire` stays in plan mode only.
 - **Restatement.** `restateDue` is set on the parent when a child returns, and cleared by `state`;

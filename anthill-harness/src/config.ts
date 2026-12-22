@@ -15,7 +15,7 @@ export const HarnessConfigSchema = z
     runsDir: z.string().min(1),
     logDir: z.string().min(1).nullable(),
     prices: z.record(z.string(), priceSchema),
-    models: z.object({ frame: tier, background: tier }).strict(),
+    models: z.object({ frame: tier, child: tier, background: tier }).strict(),
     tiers: z
       .object({
         claude: z.object({ small: z.string(), medium: z.string(), large: z.string() }).strict(),
@@ -93,7 +93,7 @@ export const HarnessConfigSchema = z
     /** Lead frames (LEAD_SPEC §2, §8): in plan mode frames on a tier in `tiers` start as leads (no
      *  built-in tools); all others, and fresh children, are workers. `mode` picks how a lead moves the
      *  goal (DESCENT_SPEC): questions = a line of questions (state, descend, answer; every frame has
-     *  the built-ins, the tier picks the model only), plan = the LEAD_SPEC §1-7 architect
+     *  the built-ins, the tier picks the model only; a changing descent child that names no tier runs on `models.child`), plan = the LEAD_SPEC §1-7 architect
      *  (map/inquire/decide/tasks). `map` offers the map tools (plan mode default off);
      *  `openQuestions` keeps open questions in the frame; `maxFacts` caps the facts of a frame's
      *  state, `maxAnswerFacts` the facts of an answer. `rootTools` (questions mode): false gives the
@@ -170,7 +170,7 @@ export const DEFAULT_CONFIG: HarnessConfig = {
     sonnet: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
     opus: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
   },
-  models: { frame: 'large', background: 'large' },
+  models: { frame: 'large', child: 'medium', background: 'large' },
   tiers: { claude: { small: 'haiku', medium: 'sonnet', large: 'opus' } },
   budget: {
     cap: 300000,

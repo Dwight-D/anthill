@@ -238,3 +238,14 @@ waiting for data).
 - **Instrumentation.** `line.md` and `metrics` show, per descent, the parent's context since its anchor
   and its own tool calls since its last state. No forced rewind to the stated frame before a descent;
   a possible later revision.
+
+## D14. Default model of a descent child
+
+- **Options.** (a) A changing descent child that names no tier runs on `models.frame` (large).
+  (b) It runs on `models.child` (default `medium`); large stays available per descend (`tier`) or
+  for every child with `models.child: "large"`.
+- **In force: (b)**, ANT-112 (user: sonnet is a good default, opus by choice). The descend tool
+  description says so and tells when to choose large (hard to reason about) or small (simple lookups).
+  Read-only children keep `lead.inquiryTiers.survey`; the root and plan mode keep `models.frame`;
+  handoff keeps `models.frame`.
+- **Alternative.** `models.child: "large"` restores the earlier behaviour.

@@ -108,7 +108,7 @@ export function descendTool(deps: ToolDeps): ToolDef {
       'use: what the answer will be used for (the decision or step it unlocks). ' +
       'from: line (default; the child gets the line above it and the question, nothing else) or context (the child gets a fork of your context, for when your understanding cannot be cheaply written down). ' +
       'readOnly: true opens a child that reads and reports and changes nothing (default false: the child may build, run and change; the harness commits the work tree when it answers). ' +
-      'tier: small, medium or large; it picks the model only, by how hard the question is and by cost. scope: where to read. refs: files the child needs. ' +
+      'tier: small, medium or large; it picks the model only, by how hard the question is and by cost. The child runs on the medium model unless you pass a tier: choose large when the question is hard to reason about, small for simple lookups. scope: where to read. refs: files the child needs. ' +
       'It ends your cycle; the answer opens your next one. State your frame first, and restate it after each answer before you descend again.',
     schema: {
       question: z.string().min(1),
