@@ -106,7 +106,7 @@ for (const tier of ['small', 'medium', 'large'] as const) {
       for (const n of FRAME_TOOLS) assert.ok(names.includes(n), `lacks ${n}`);
       assert.ok(!names.some((x) => x.startsWith('task_') || x === 'plan_write' || x.startsWith('map_')), names.join(','));
       assert.ok(!existsSync(join(e.runDir(), 'charter.md')));
-      assert.doesNotMatch(req.system, NO_LABELS);
+      assert.doesNotMatch(req.system, /\b(look|try|make)\b/);
     });
   });
 }
@@ -457,5 +457,143 @@ test('metrics: a read-only descent from context counts under context with a read
     assert.equal(m.lead.descents.context.count, 1);
     assert.equal(m.lead.descents.context.readOnly, 1);
     assert.equal(m.lead.descents.line.count, 0);
+  });
+});
+
+// ---------------------------------------------------------------- ANT-113: the row
+
+test('ANT-113: a root lays out a row, descends for an item, restates after the return, changes the row, then drops it', async () => {
+  let childRefusal = '';
+  let secondDescent = '';
+  const row1 = { kind: 'alternatives', items: [{ name: 'ALT-ONE', status: 'open' }, { name: 'ALT-TWO', status: 'open' }] };
+  const row2 = { kind: 'alternatives', items: [{ name: 'ALT-ONE', status: 'chosen' }, { name: 'ALT-TWO', status: 'open' }] };
+  const queues: Queues = {
+    'F-0001': [
+      act('state', { want: 'ROW-WANT', facts: ['f1'], row: row1 }),
+      act('descend', { question: 'Work out ALT-ONE', use: 'weigh it', item: 'ALT-ONE' }),
+      {
+        turns: [
+          () => ({ calls: [call('descend', { question: 'again', use: 'u', item: 'ALT-TWO' })] }),
+          (ctx) => {
+            secondDescent = ctx.results.map((r) => r.content).join('\n');
+            return { calls: [call('state', { want: 'ROW-WANT', facts: ['f1', 'f2'], row: row2 })] };
+          },
+          () => ({ calls: [call('state', { want: 'ROW-WANT', facts: ['f1', 'f2'] })] }),
+          () => ({ calls: [call('answer', { facts: ['root finished'], left: 'nothing' })] }),
+        ],
+      },
+    ],
+    'F-0002': [
+      {
+        turns: [
+          () => ({ calls: [call('answer', { facts: ['ITEM-FACT'], left: 'nothing' })] }),
+          (ctx) => {
+            childRefusal = ctx.results.map((r) => r.content).join('\n');
+            return { calls: [call('answer', { facts: ['ITEM-FACT'], left: 'nothing', toward: 'TOWARD-ENGINE' })] };
+          },
+        ],
+      },
+    ],
+  };
+  await withEnv(queues, BASE, async (e) => {
+    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
+    assert.match(childRefusal, /toward/);
+    assert.match(secondDescent, /restate/i);
+
+    const store = createFrameStore(e.runDir(), clk);
+    const child = (await store.list()).find((f) => f.id === 'F-0002')!;
+    assert.equal(child.descent?.item?.name, 'ALT-ONE');
+    assert.deepEqual(child.descent?.item?.others, ['ALT-TWO']);
+    assert.equal(child.answer?.toward, 'TOWARD-ENGINE');
+
+    const childPrompt = promptsOf(e.provider, 'F-0002');
+    assert.match(childPrompt, /Your work/);
+    assert.match(childPrompt, /ROW-WANT/);
+    assert.match(childPrompt, /ALT-TWO/);
+
+    const parentMsgs = requestsOf(e.provider, 'F-0001').map((c) => c.request.append).join('\n=====\n');
+    assert.match(parentMsgs, /Toward the want: TOWARD-ENGINE/);
+    assert.match(parentMsgs, /Carry your row forward/);
+    assert.match(parentMsgs, /Row \(alternatives\):/);
+
+    const line = readFileSync(join(e.runDir(), 'line.md'), 'utf8');
+    assert.match(line, /Row \(alternatives, laid out\):/);
+    assert.match(line, /Row \(alternatives, changed\):/);
+    assert.match(line, /Row dropped \(alternatives; open items: ALT-TWO\)/);
+    assert.match(line, /Item: ALT-ONE of a row of alternatives \(others: ALT-TWO\)/);
+    assert.match(line, /for item ALT-ONE/);
+    assert.match(line, /Toward: TOWARD-ENGINE/);
+
+    const m = await buildMetrics(e.runDir());
+    assert.equal(m.lead.rows.alternatives, 1);
+    assert.equal(m.lead.rows.parts, 0);
+    assert.equal(m.lead.rows.droppedBeforeCompletion, 1);
+    assert.equal(m.lead.rows.itemDescents, 1);
+    assert.equal(m.lead.rows.items.chosen, 1);
+    assert.equal(m.lead.rows.items.open, 1);
+    assert.equal(m.lead.rows.items.dropped, 0);
+    const text = formatMetrics(m);
+    const rowsLine = text.split('\n').find((l) => l.startsWith('rows:')) ?? '';
+    assert.match(rowsLine, /alternatives 1/);
+    assert.match(rowsLine, /dropped before completion 1/);
+    assert.match(rowsLine, /item descents 1/);
+  });
+});
+
+test('ANT-113: a row of parts finished and left standing counts its done items, none dropped before completion', async () => {
+  const parts = (a: string, b: string) => ({ kind: 'parts', items: [{ name: 'P-ONE', status: a }, { name: 'P-TWO', status: b }] });
+  const queues: Queues = {
+    'F-0001': [
+      {
+        turns: [
+          () => ({ calls: [call('state', { want: 'W', facts: ['f1'], row: parts('open', 'open') })] }),
+          () => ({ calls: [call('state', { want: 'W', facts: ['f1'], row: parts('done', 'done') })] }),
+          () => ({ calls: [call('answer', { facts: ['root finished'], left: 'nothing' })] }),
+        ],
+      },
+    ],
+  };
+  await withEnv(queues, BASE, async (e) => {
+    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
+    const m = await buildMetrics(e.runDir());
+    assert.equal(m.lead.rows.parts, 1);
+    assert.equal(m.lead.rows.alternatives, 0);
+    assert.equal(m.lead.rows.items.done, 2);
+    assert.equal(m.lead.rows.droppedBeforeCompletion, 0);
+    assert.equal(m.lead.rows.itemDescents, 0);
+  });
+});
+
+test('ANT-113: a run without rows prints no rows line in the metrics text', async () => {
+  await withEnv({ 'F-0001': [rootAnswer()] }, BASE, async (e) => {
+    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
+    const text = formatMetrics(await buildMetrics(e.runDir()));
+    assert.ok(!text.split('\n').some((l) => l.startsWith('rows:')));
+  });
+});
+
+test('ANT-113: with lead.row false the tools carry no row, item or toward and the system prompt no row', async () => {
+  const config: HarnessConfig = { ...BASE, lead: { ...BASE.lead, row: false } };
+  await withEnv({ 'F-0001': [rootAnswer()] }, config, async (e) => {
+    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
+    const req = requestsOf(e.provider, 'F-0001')[0]!.request;
+    const keys = (name: string) => Object.keys((req.tools.find((t) => t.name === name)?.schema ?? {}) as object);
+    assert.ok(req.tools.some((t) => t.name === 'descend'));
+    assert.ok(!keys('state').includes('row'), keys('state').join(','));
+    assert.ok(!keys('descend').includes('item'), keys('descend').join(','));
+    assert.ok(!keys('answer').includes('toward'), keys('answer').join(','));
+    assert.doesNotMatch(req.system, /\brow\b/i);
+  });
+});
+
+test('ANT-113: with lead.row (default) the root tools carry row, item and toward and the prompt explains the row', async () => {
+  await withEnv({ 'F-0001': [rootAnswer()] }, BASE, async (e) => {
+    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
+    const req = requestsOf(e.provider, 'F-0001')[0]!.request;
+    const keys = (name: string) => Object.keys((req.tools.find((t) => t.name === name)?.schema ?? {}) as object);
+    assert.ok(keys('state').includes('row'));
+    assert.ok(keys('descend').includes('item'));
+    assert.ok(keys('answer').includes('toward'));
+    assert.match(req.system, /\brow\b/);
   });
 });

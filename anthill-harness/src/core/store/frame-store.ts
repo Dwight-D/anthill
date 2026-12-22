@@ -18,11 +18,31 @@ export type FrameStatus =
 export type Outcome = 'done' | 'partial' | 'blocked' | 'failed' | 'overflow' | 'exhausted';
 
 /** A frame's stated want, facts and open questions. `newest` holds the facts new in this version (at most 2). */
+export type RowKind = 'alternatives' | 'parts';
+export type RowStatus = 'open' | 'chosen' | 'done' | 'dropped';
+export interface RowItem {
+  name: string;
+  status: RowStatus;
+}
+/** A row (CONCEPTS.md §2): a short list of named items of the same depth, alternatives or parts. */
+export interface Row {
+  kind: RowKind;
+  items: RowItem[];
+}
+/** Set on a descent opened for a row item: a snapshot taken at descend time. */
+export interface DescentItem {
+  name: string;
+  kind: RowKind;
+  want: string;
+  others: string[];
+}
+
 export interface FrameState {
   want: string;
   facts: string[];
   open: string[];
   now?: string;
+  row?: Row;
   newest: string[];
   version: number;
   at: string;
@@ -33,6 +53,7 @@ export interface Descent {
   use: string;
   from: DescentFrom;
   readOnly: boolean;
+  item?: DescentItem;
 }
 /** What a descent child starts from: the line and its question, or a fork of the parent's context. */
 export type DescentFrom = 'line' | 'context';
@@ -46,6 +67,8 @@ export interface Answer {
   reframe?: string;
   /** What stays in the world: "nothing", or the increment. Absent only on old records. */
   left?: string;
+  /** For an item child: how far this moved the parent's want. */
+  toward?: string;
 }
 
 export interface FrameRecord {
@@ -154,8 +177,8 @@ export type FrameIntent =
     }
   | { kind: 'fail'; reason: string }
   | { kind: 'escalate'; escalation: string }
-  | { kind: 'descend'; question: string; use: string; from: DescentFrom; readOnly: boolean; tier?: Tier; scope?: string; refs: string[]; line: string }
-  | { kind: 'answer'; facts: string[]; pointers: string[]; reframe?: string; left: string }
+  | { kind: 'descend'; question: string; use: string; from: DescentFrom; readOnly: boolean; tier?: Tier; scope?: string; refs: string[]; line: string; item?: DescentItem }
+  | { kind: 'answer'; facts: string[]; pointers: string[]; reframe?: string; left: string; toward?: string }
   /** Fresh handoff children: the result recorded by the `report` tool. */
   | { kind: 'report'; outcome: 'done' | 'partial' | 'blocked' | 'failed'; summary: string; files: string[]; proposal?: InquiryProposal };
 

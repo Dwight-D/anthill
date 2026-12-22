@@ -97,7 +97,8 @@ export const HarnessConfigSchema = z
      *  (map/inquire/decide/tasks). `map` offers the map tools (plan mode default off);
      *  `openQuestions` keeps open questions in the frame; `maxFacts` caps the facts of a frame's
      *  state, `maxAnswerFacts` the facts of an answer. `rootTools` (questions mode): false gives the
-     *  root the frame tools only, no built-ins (DECISIONS: tools at the root are on trial). */
+     *  root the frame tools only, no built-ins (DECISIONS: tools at the root are on trial). `row` (questions
+     *  mode): frames may hold a row, CONCEPTS.md §2; false removes it from tools and prompt. */
     lead: z
       .object({
         tiers: z.array(tier),
@@ -110,6 +111,7 @@ export const HarnessConfigSchema = z
         maxFacts: posInt,
         maxAnswerFacts: posInt,
         rootTools: z.boolean(),
+        row: z.boolean(),
       })
       .strict(),
     /** Where the charter comes from (DECISIONS D8): auto pins a plan's acceptance items without a
@@ -233,6 +235,7 @@ export const DEFAULT_CONFIG: HarnessConfig = {
     maxFacts: 7,
     maxAnswerFacts: 5,
     rootTools: true,
+    row: true,
   },
   charter: { mode: 'auto' },
   stepHeadTurn: false,

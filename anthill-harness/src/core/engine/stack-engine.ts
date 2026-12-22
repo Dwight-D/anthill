@@ -363,6 +363,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
             maxFacts: config.lead.maxFacts,
             maxAnswerFacts: config.lead.maxAnswerFacts,
             map: config.lead.map,
+            row: config.lead.row,
           })
         : f.role === 'lead'
           ? leadSystem(config.lead.map)
@@ -613,6 +614,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
             pointers: [...intent.pointers],
             ...(intent.reframe ? { reframe: intent.reframe } : {}),
             left: intent.left,
+            ...(intent.toward ? { toward: intent.toward } : {}),
           };
           if (usesQuestions(cur) && !readOnlyOf(cur)) {
             const sha = await commitAnswer(s, cur, answer);
@@ -713,7 +715,13 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       (c) => c.parent === f.id && c.kind === 'step' && c.status === 'pending' && !c.endedAt && !c.anchor && !run.stack.includes(c.id),
     );
     if (!child && intent.kind === 'descend') {
-      const descent = { question: intent.question, use: intent.use, from: intent.from, readOnly: intent.readOnly };
+      const descent = {
+        question: intent.question,
+        use: intent.use,
+        from: intent.from,
+        readOnly: intent.readOnly,
+        ...(intent.item ? { item: intent.item } : {}),
+      };
       const tier = intent.tier ?? (intent.readOnly ? config.lead.inquiryTiers.survey : config.models.child);
       child = await s.frames.create(
         { ...blankFrame('step', f.depth + 1, tier), parent: f.id, descent },
@@ -731,11 +739,12 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
             ...(intent.scope ? { scope: intent.scope } : {}),
             refs,
             scratch: join(s.runDir, 'scratch', id),
+            ...(intent.item ? { item: intent.item } : {}),
           }),
       );
       const took = await parentTook(s, f);
       await createLineLog(s.runDir, stamp).descent(f.id, child.id, descent, tier, took.text);
-      await s.events.append({ type: 'descent', frame: f.id, child: child.id, from: intent.from, readOnly: intent.readOnly, tier });
+      await s.events.append({ type: 'descent', frame: f.id, child: child.id, from: intent.from, readOnly: intent.readOnly, tier, ...(intent.item ? { item: intent.item.name, row: intent.item.kind } : {}) });
     } else if (!child && intent.kind === 'push') {
       let task: { id: string; title: string; path: string; summary: string; acceptance: string } | undefined;
       if (intent.task) {
@@ -1040,7 +1049,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       const sha = await git.commitAll(
         {
           subject: `${f.id}: ${firstLine(f.descent?.question ?? f.state?.want ?? 'answer')}`,
-          body: [...answer.facts.map((x) => `- ${x}`), ...(answer.left ? [`Left: ${answer.left}`] : [])].join('\n'),
+          body: [...answer.facts.map((x) => `- ${x}`), ...(answer.left ? [`Left: ${answer.left}`] : []), ...(answer.toward ? [`Toward: ${answer.toward}`] : [])].join('\n'),
         },
         harnessPaths(s),
       );

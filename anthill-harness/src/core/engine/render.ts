@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { DEFAULT_CONFIG } from '../../config.ts';
 import { budgetLimits } from './budget.ts';
 import type { DoneReason } from '../provider.ts';
-import { descentFrom, descentReadOnly, type Answer, type Descent, type Charter, type DescentFrom, type FrameRecord, type FrameStore } from '../store/frame-store.ts';
+import { descentFrom, descentReadOnly, type Answer, type Descent, type Charter, type DescentFrom, type DescentItem, type FrameRecord, type FrameStore } from '../store/frame-store.ts';
 import type { EscalationStore } from '../store/escalation-store.ts';
 import type { NoteStore } from '../store/note-store.ts';
 import type { RunStore } from '../store/run-store.ts';
@@ -189,6 +189,7 @@ export interface DescentHeadArgs {
   scope?: string;
   refs: string[];
   scratch?: string;
+  item?: DescentItem;
 }
 
 /** The depth section: where the frame stands and how many levels remain below it. */
@@ -206,12 +207,19 @@ export function renderDescentHead(a: DescentHeadArgs): string {
       ? `A fork of ${a.parent}'s context: you continue from what ${a.parent} knew, with the question below.`
       : `The line and your question below; you see nothing else of ${a.parent}'s work.`;
   const rights = a.readOnly
-    ? 'Read-only: read, glob and grep. Change nothing; children you open are read-only too.'
+    ? 'Read-only: read, glob and grep. Change nothing; children you open are read-only too. You cannot write files: return what you found in your answer.'
     : `You may build, run and change. Say in answer (left) what you left in the world. The harness commits the work tree when you answer. Put throwaway files under ${a.scratch ?? 'a scratch directory'}.`;
   let out =
     `# Frame ${a.frameId} (depth ${a.depth}), opened by ${a.parent} on a line of questions\n` +
     `## Start\n${start}\n\n` +
-    `## Line\n${a.line}\n\n## Your question\n${a.question}\n\n## What the answer is used for\n${a.use}\n\n` +
+    `## Line\n${a.line}\n\n` +
+    (a.item
+      ? `## Your work\n${a.item.name}: ${a.question}\n\n## The want it serves\n${a.item.want}\n\n` +
+        `## The row\n${a.parent} holds a row of ${a.item.kind}: ${[a.item.name, ...a.item.others].join(', ')}. You are ${a.item.name}; you see only the names of the others.` +
+        (a.item.kind === 'alternatives' ? ` ${a.parent} will judge what you bring back and may take another.` : '') +
+        `\n\n## What the answer is used for\n${a.use}\n\n` +
+        `## Your answer\nSay in toward how far this moved the want above, and point to something ${a.parent} can see.\n\n`
+      : `## Your question\n${a.question}\n\n## What the answer is used for\n${a.use}\n\n`) +
     `## Rights\n${rights}\n\n## Depth\n${depthText(a.depth, a.maxDepth)}\n`;
   if (a.scope) out += `\n## Where to read\n${a.scope}\n`;
   if (a.refs.length > 0) out += `\n## References\n${a.refs.map((r) => `- ${r}`).join('\n')}\n`;
@@ -221,6 +229,7 @@ export function renderDescentHead(a: DescentHeadArgs): string {
 /** The answer as plain lines; also the summary of the returning frame. */
 export function renderAnswer(a: Answer): string {
   const lines = a.facts.map((f) => `- ${f}`);
+  if (a.toward) lines.push(`Toward the want: ${a.toward}`);
   if (a.reframe) lines.push(`Changes the picture: ${a.reframe}`);
   if (a.left) lines.push(`Left in the world: ${a.left}`);
   if (a.pointers.length > 0) lines.push('Pointers:', ...a.pointers.map((p) => `- ${p}`));
@@ -419,8 +428,13 @@ async function lastQuestionsResult(d: RenderDeps, f: FrameRecord): Promise<strin
       const desc = c.descent;
       if (c.answer) {
         const a = c.answer;
-        const lines = [`${c.id} (${descentTag(desc, c.tier)}) answered: ${desc?.question ?? ''}`];
+        const lines = [
+          desc?.item
+            ? `${c.id} (${descentTag(desc, c.tier)}) answered for item ${desc.item.name} of your row: ${desc.question}`
+            : `${c.id} (${descentTag(desc, c.tier)}) answered: ${desc?.question ?? ''}`,
+        ];
         if (desc) lines.push(`Used for: ${desc.use}`);
+        if (a.toward) lines.push(`Toward the want: ${a.toward}`);
         lines.push('Facts:', ...a.facts.map((x) => `- ${x}`));
         if (a.reframe) lines.push(`Changes the picture: ${a.reframe}`);
         if (a.left) lines.push(`Left in the world: ${a.left}`);
@@ -464,6 +478,7 @@ export async function renderQuestionsCycle(d: RenderDeps, f: FrameRecord): Promi
       for (const q of st.open) out.push(`- ${q}`);
     }
     if (st.now) out.push(`Now: ${st.now}`);
+    if (st.row) out.push(`Row (${st.row.kind}):`, ...st.row.items.map((i) => `- ${i.name}: ${i.status}`));
   } else {
     out.push('Not stated yet: state it (state) before you descend.');
   }
@@ -471,7 +486,7 @@ export async function renderQuestionsCycle(d: RenderDeps, f: FrameRecord): Promi
   if (descentReadOnly(f.descent)) out.push('Read-only frame: you change nothing; children you open are read-only too.');
   out.push('## Line', await renderLine(d.frames, f.id, goal));
   if (f.restateDue) {
-    out.push('## Restate', `${f.restateDue} answered. Restate your frame (state) before you descend again.`);
+    out.push('## Restate', `${f.restateDue} answered. Restate your frame (state) before you descend again.${st?.row ? ' Carry your row forward in state (row), changed as this answer suggests, or leave it out to drop it.' : ''}`);
   }
   out.push('## Budget', ...budgetLines(f, await contextUse(d, f), limits));
   out.push('## Next', lastLevel ? 'End this cycle with answer, fail_step or escalate.' : 'End this cycle with descend, answer, fail_step or escalate.');
