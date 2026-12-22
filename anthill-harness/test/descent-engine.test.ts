@@ -478,10 +478,10 @@ test('ANT-113: a root lays out a row, descends for an item, restates after the r
             secondDescent = ctx.results.map((r) => r.content).join('\n');
             return { calls: [call('state', { want: 'ROW-WANT', facts: ['f1', 'f2'], row: row2 })] };
           },
+          () => ({ calls: [call('state', { want: 'ROW-WANT', facts: ['f1', 'f2'] })] }),
+          () => ({ calls: [call('answer', { facts: ['root finished'], left: 'nothing' })] }),
         ],
       },
-      act('state', { want: 'ROW-WANT', facts: ['f1', 'f2'] }),
-      rootAnswer(),
     ],
     'F-0002': [
       {
@@ -544,9 +544,13 @@ test('ANT-113: a row of parts finished and left standing counts its done items, 
   const parts = (a: string, b: string) => ({ kind: 'parts', items: [{ name: 'P-ONE', status: a }, { name: 'P-TWO', status: b }] });
   const queues: Queues = {
     'F-0001': [
-      act('state', { want: 'W', facts: ['f1'], row: parts('open', 'open') }),
-      act('state', { want: 'W', facts: ['f1'], row: parts('done', 'done') }),
-      rootAnswer(),
+      {
+        turns: [
+          () => ({ calls: [call('state', { want: 'W', facts: ['f1'], row: parts('open', 'open') })] }),
+          () => ({ calls: [call('state', { want: 'W', facts: ['f1'], row: parts('done', 'done') })] }),
+          () => ({ calls: [call('answer', { facts: ['root finished'], left: 'nothing' })] }),
+        ],
+      },
     ],
   };
   await withEnv(queues, BASE, async (e) => {
