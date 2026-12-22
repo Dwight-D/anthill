@@ -50,6 +50,11 @@ ung3\patches`,
      Slack test user and escalates, or uses the user's own Slack credentials (allowed for this
      session; safeguards are not the focus), or builds a Slack simulator. Anything else is an
      interesting finding. Progress counts as success.
+  2b. Spark work the runs produce (user, 2026-12-22): have a subagent assess what perf1 and perf2
+     left in `~/code/spark-perf1` and `~/code/spark-perf2` (keep this session for the harness
+     work). If it is close to ready, either finish it or push it to a branch of Spark and file a
+     task to complete it; the task goes on Spark's main before the partial work is branched,
+     otherwise it is missed. The same applies to later runs that produce something of value.
   3. Settled: tools at every frame including the root are on trial (`lead.rootTools`); revise if
      the root starts from a tool-filled context instead of a clean framing. No distillation step
      and no side-by-side (`DESCENT_SPEC.md` decision 9). Parallel forks / split and join
