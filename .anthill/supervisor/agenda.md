@@ -90,6 +90,13 @@ ung3\patches`,
   other. Judge the run by that behaviour, not by the format (user, 2026-12-22): alternatives weighed
   and tried one at a time is what is wanted; the user prefers them kept loose, as ideas in prose, over
   forcing them into a data format, so a frame that does the right thing without a formal row is fine.
+  After the first three pieces (user, 2026-12-23): not weighing the options is no failure, the goal gave no
+  reason to pick one; evaluating its approach as it went is the key trait wanted. Questions the user wants
+  answered from this run: how cost efficient it was and total tokens burned; whether the approach won
+  anything over one agent planning everything and running a subagent per step; how well it scales for
+  tasks of this size. The user's expectation: work much larger than this will be rare for him, so this is
+  probably the point of diminishing returns, and if a regular opus can do this in one session the
+  approach has no practical merit for him. Budget raised to $14 to finish.
   Run `~/code/harness-runs/portal-see1/` (clone `~/code/portal-portal-see1`, $10 hard stop).
 - Settled 2026-12-22 (`anthill-harness/DESCENT_SPEC.md` §7): tools at every frame including the
   root, on trial (`lead.rootTools`; revise if the root starts from a tool-filled context); no
