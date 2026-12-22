@@ -11,13 +11,13 @@ import { LEAD_SYSTEM, leadSystem, questionsSystem } from '../src/core/engine/pro
 import { renderDescentHead, renderLine, renderQuestionsCycle } from '../src/core/engine/render.ts';
 import { createEscalationStore } from '../src/core/store/escalation-store.ts';
 import { createEventLog } from '../src/core/store/event-log.ts';
-import { createFrameStore, type FrameRecord } from '../src/core/store/frame-store.ts';
+import { createFrameStore, type FrameRecord, type Row } from '../src/core/store/frame-store.ts';
 import { createLineLog } from '../src/core/store/line-log.ts';
 import { createNoteStore } from '../src/core/store/note-store.ts';
 import { createRunStore, type RunRecord } from '../src/core/store/run-store.ts';
 import { createTaskStore } from '../src/core/store/task-store.ts';
 import type { ToolDeps } from '../src/core/tools/deps.ts';
-import { newestFacts, renderAnswer } from '../src/core/tools/question-tools.ts';
+import { ROW_MAX_ITEMS, ROW_NAME_MAX_TOKENS, newestFacts, renderAnswer, renderRow, rowCounts, validateRow } from '../src/core/tools/question-tools.ts';
 import { leadToolset, questionToolset } from '../src/core/tools/toolsets.ts';
 
 const cfg = (lead: Partial<HarnessConfig['lead']> = {}): HarnessConfig => ({
@@ -593,7 +593,7 @@ test('leadSystem(true) is LEAD_SYSTEM; leadSystem(false) has no map_ tools', () 
 });
 
 test('questionsSystem: open-question text only when openQuestions; map text only with map; no role, no way labels', () => {
-  const o = { openQuestions: true, maxFacts: 5, maxAnswerFacts: 4, map: false };
+  const o = { openQuestions: true, maxFacts: 5, maxAnswerFacts: 4, map: false, row: false };
   const on = questionsSystem(o);
   assert.match(on, /Open questions/);
   assert.match(on, /at most 5/);
@@ -655,4 +655,510 @@ test('line log: open questions are left out when off', async () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ---------------------------------------------------------------- ANT-113: the row
+
+const altRow = (over: Partial<Row> = {}): Row => ({
+  kind: 'alternatives',
+  items: [
+    { name: 'A', status: 'open' },
+    { name: 'B', status: 'open' },
+  ],
+  ...over,
+});
+const partsRow = (): Row => ({
+  kind: 'parts',
+  items: [
+    { name: 'P1', status: 'open' },
+    { name: 'P2', status: 'open' },
+  ],
+});
+const failed = (r: unknown): string => {
+  assert.ok(r && typeof r === 'object' && 'error' in r, `expected a refusal, got ${JSON.stringify(r)}`);
+  return (r as { error: string }).error;
+};
+const accepted = (r: unknown): Row => {
+  assert.ok(r && typeof r === 'object' && 'row' in r, `expected a row, got ${JSON.stringify(r)}`);
+  return (r as { row: Row }).row;
+};
+const rowDeps = (e: Env) => ({ runDir: e.dir, run: e.deps.run, frames: e.deps.frames, tasks: e.deps.tasks, notes: e.deps.notes, escalations: e.deps.escalations });
+const stateRow = (e: Env, id: string, row?: unknown) => e.call('state', { want: 'measure', facts: ['f1'], ...(row === undefined ? {} : { row }) }, id);
+
+test('row config: lead.row defaults true, a non-boolean is rejected, an old snapshot gets true', () => {
+  assert.equal(DEFAULT_CONFIG.lead.row, true);
+  assert.throws(() => parseConfig({ ...DEFAULT_CONFIG, lead: { ...DEFAULT_CONFIG.lead, row: 'yes' } }));
+  assert.equal(parseConfig(cfg({ row: false })).lead.row, false);
+  const { row: _r, ...oldLead } = DEFAULT_CONFIG.lead;
+  assert.equal(withDefaults({ ...DEFAULT_CONFIG, lead: oldLead } as never).lead.row, true);
+});
+
+test('validateRow: constants', () => {
+  assert.equal(ROW_MAX_ITEMS, 7);
+  assert.equal(ROW_NAME_MAX_TOKENS, 40);
+});
+
+test('validateRow: a row that is not one plain object is refused (arrays, null, strings)', () => {
+  for (const bad of [[altRow()], null, 'row', 3]) {
+    assert.match(failed(validateRow(bad, undefined)), /at most one row/, JSON.stringify(bad));
+  }
+});
+
+test('validateRow: kind must be alternatives or parts', () => {
+  failed(validateRow({ kind: 'steps', items: altRow().items }, undefined));
+  failed(validateRow({ items: altRow().items }, undefined));
+});
+
+test('validateRow: fewer than 2 and more than 7 items are refused; 2 and 7 pass', () => {
+  failed(validateRow({ kind: 'alternatives', items: [{ name: 'A', status: 'open' }] }, undefined));
+  failed(validateRow({ kind: 'alternatives', items: [] }, undefined));
+  const many = (n: number) => ({ kind: 'parts', items: Array.from({ length: n }, (_, i) => ({ name: `P${i}`, status: 'open' })) });
+  assert.match(failed(validateRow(many(8), undefined)), /group them into fewer/);
+  accepted(validateRow(many(7), undefined));
+  accepted(validateRow(many(2), undefined));
+});
+
+test('validateRow: empty, over-long and repeated item names are refused', () => {
+  const row = (names: string[]) => ({ kind: 'alternatives', items: names.map((name) => ({ name, status: 'open' })) });
+  failed(validateRow(row(['A', '   ']), undefined));
+  failed(validateRow(row(['A', 'word '.repeat(200)]), undefined));
+  failed(validateRow(row(['A', ' A ']), undefined));
+  accepted(validateRow(row(['A', 'a']), undefined));
+});
+
+test('validateRow: statuses belong to the kind; at most one chosen', () => {
+  const mk = (kind: string, ...statuses: string[]) => ({ kind, items: statuses.map((status, i) => ({ name: `N${i}`, status })) });
+  failed(validateRow(mk('alternatives', 'open', 'done'), undefined));
+  failed(validateRow(mk('parts', 'open', 'chosen'), undefined));
+  failed(validateRow(mk('alternatives', 'chosen', 'chosen'), undefined));
+  failed(validateRow(mk('alternatives', 'open', 'bogus'), undefined));
+  accepted(validateRow(mk('alternatives', 'chosen', 'dropped'), undefined));
+  accepted(validateRow(mk('parts', 'done', 'dropped', 'open'), undefined));
+});
+
+test('validateRow: a valid row is returned normalised (names and statuses trimmed)', () => {
+  const r = accepted(validateRow({ kind: 'parts', items: [{ name: '  P1 ', status: ' open ' }, { name: 'P2', status: 'done' }] }, undefined));
+  assert.deepEqual(r, { kind: 'parts', items: [{ name: 'P1', status: 'open' }, { name: 'P2', status: 'done' }] });
+});
+
+test('validateRow: a second row of another kind while items are open is refused, naming them', () => {
+  const msg = failed(validateRow(partsRow(), altRow()));
+  assert.match(msg, /at most one row/);
+  assert.match(msg, /A, B/);
+  assert.match(msg, /parts/);
+});
+
+test('validateRow: another kind replaces a row that has no open item', () => {
+  const ended = altRow({ items: [{ name: 'A', status: 'chosen' }, { name: 'B', status: 'dropped' }] });
+  assert.deepEqual(accepted(validateRow(partsRow(), ended)), partsRow());
+});
+
+test('validateRow: same kind is the same row, changed; removing an item is refused, dropping it is not', () => {
+  const msg = failed(validateRow({ kind: 'alternatives', items: [{ name: 'A', status: 'open' }, { name: 'C', status: 'open' }] }, altRow()));
+  assert.match(msg, /not removed/);
+  assert.match(msg, /dropped/);
+  const changed = { kind: 'alternatives', items: [{ name: 'A', status: 'chosen' }, { name: 'B', status: 'dropped' }, { name: 'C', status: 'open' }] };
+  assert.equal(accepted(validateRow(changed, altRow())).items.length, 3);
+});
+
+test('renderRow and rowCounts', () => {
+  const lines = renderRow({ kind: 'alternatives', items: [{ name: 'A', status: 'chosen' }, { name: 'B', status: 'open' }] });
+  assert.equal(lines[0], 'Row (alternatives):');
+  assert.ok(lines.includes('- A: chosen'));
+  assert.ok(lines.includes('- B: open'));
+  assert.deepEqual(rowCounts({ kind: 'parts', items: [{ name: 'a', status: 'done' }, { name: 'b', status: 'done' }, { name: 'c', status: 'open' }, { name: 'd', status: 'dropped' }] }), {
+    kind: 'parts',
+    items: 4,
+    open: 1,
+    chosen: 0,
+    done: 2,
+    dropped: 1,
+  });
+});
+
+test('state: stores the row and says it was laid out; the same row again says changed', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    const r = await stateRow(e, f.id, altRow());
+    assert.ok(!r.isError, r.content);
+    assert.match(r.content, /row laid out \(alternatives, 2 items\)/);
+    assert.deepEqual((await e.deps.frames.get(f.id)).state?.row, altRow());
+    const r2 = await stateRow(e, f.id, altRow({ items: [{ name: 'A', status: 'chosen' }, { name: 'B', status: 'open' }] }));
+    assert.ok(!r2.isError, r2.content);
+    assert.match(r2.content, /row changed/);
+    assert.equal((await e.deps.frames.get(f.id)).state?.row?.items[0]?.status, 'chosen');
+  });
+});
+
+test('state: a second row of another kind with open items is refused and the state is unchanged', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateRow(e, f.id, altRow());
+    const before = await e.deps.frames.get(f.id);
+    const r = await stateRow(e, f.id, partsRow());
+    assert.ok(r.isError);
+    assert.match(r.content, /at most one row/);
+    const after = await e.deps.frames.get(f.id);
+    assert.deepEqual(after.state?.row, altRow());
+    assert.equal(after.state?.version, before.state?.version);
+  });
+});
+
+test('state: removing an item of the row is refused', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateRow(e, f.id, altRow());
+    const r = await stateRow(e, f.id, { kind: 'alternatives', items: [{ name: 'A', status: 'open' }, { name: 'Z', status: 'open' }] });
+    assert.ok(r.isError);
+    assert.match(r.content, /not removed/);
+  });
+});
+
+test('state: a later state without row clears it and says the row was dropped', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateRow(e, f.id, altRow());
+    const r = await stateRow(e, f.id);
+    assert.ok(!r.isError, r.content);
+    assert.match(r.content, /row dropped \(no row given\)/);
+    assert.equal((await e.deps.frames.get(f.id)).state?.row, undefined);
+  });
+});
+
+test('state: a state without a row, on a frame that held none, says nothing about a row', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    const r = await stateRow(e, f.id);
+    assert.doesNotMatch(r.content, /row/);
+  });
+});
+
+test('state: lead.row false has no row in the schema and ignores a passed row', async () => {
+  await withEnv(
+    async (e) => {
+      const t = questionToolset(e.deps).find((x) => x.name === 'state')!;
+      assert.doesNotMatch(JSON.stringify(Object.keys((t.schema ?? {}) as object)), /"row"/);
+      const f = await e.frame();
+      const r = await stateRow(e, f.id, altRow());
+      assert.ok(!r.isError, r.content);
+      assert.equal((await e.deps.frames.get(f.id)).state?.row, undefined);
+    },
+    cfg({ row: false }),
+  );
+});
+
+test('state: with lead.row the schema offers row', async () => {
+  await withEnv(async (e) => {
+    const t = questionToolset(e.deps).find((x) => x.name === 'state')!;
+    assert.match(JSON.stringify(Object.keys((t.schema ?? {}) as object)), /"row"/);
+  });
+});
+
+test('descend: item is refused without a row, for an unknown name, and for a dropped item', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateRow(e, f.id);
+    const none = await e.call('descend', { question: 'Q', use: 'u', item: 'A' }, f.id);
+    assert.ok(none.isError);
+    assert.match(none.content, /no row/);
+    assert.equal(await e.deps.frames.intent(f.id), undefined);
+
+    await stateRow(e, f.id, altRow({ items: [{ name: 'A', status: 'open' }, { name: 'B', status: 'dropped' }, { name: 'C', status: 'open' }] }));
+    const unknown = await e.call('descend', { question: 'Q', use: 'u', item: 'Zed' }, f.id);
+    assert.ok(unknown.isError);
+    assert.match(unknown.content, /no item named Zed/);
+    assert.match(unknown.content, /A, B, C/);
+    const dropped = await e.call('descend', { question: 'Q', use: 'u', item: 'B' }, f.id);
+    assert.ok(dropped.isError);
+    assert.match(dropped.content, /B is dropped/);
+    assert.equal(await e.deps.frames.intent(f.id), undefined);
+  });
+});
+
+test('descend: an accepted item records name, kind, want and the other names in order', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateRow(e, f.id, altRow({ items: [{ name: 'A', status: 'open' }, { name: 'B', status: 'open' }, { name: 'C', status: 'open' }] }));
+    const r = await e.call('descend', { question: 'Work on B', use: 'decide', item: 'B' }, f.id);
+    assert.ok(!r.isError, r.content);
+    const intent = await e.deps.frames.intent(f.id);
+    assert.ok(intent?.kind === 'descend');
+    assert.deepEqual(intent.item, { name: 'B', kind: 'alternatives', want: 'measure', others: ['A', 'C'] });
+  });
+});
+
+test('descend: a descent without item is unchanged while a row stands', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateRow(e, f.id, altRow());
+    const r = await e.call('descend', { question: 'Q', use: 'u' }, f.id);
+    assert.ok(!r.isError, r.content);
+    const intent = await e.deps.frames.intent(f.id);
+    assert.ok(intent?.kind === 'descend' && intent.item === undefined);
+  });
+});
+
+test('descend: the restate gate still refuses an item descent while restateDue', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateRow(e, f.id, altRow());
+    await e.deps.frames.update(f.id, { restateDue: 'F-0002' });
+    const r = await e.call('descend', { question: 'Q', use: 'u', item: 'A' }, f.id);
+    assert.ok(r.isError);
+    assert.match(r.content, /restate your frame first/);
+  });
+});
+
+test('descend: item is in the schema only with lead.row; the description tells a read-only child to return findings in its answer', async () => {
+  await withEnv(async (e) => {
+    const t = questionToolset(e.deps).find((x) => x.name === 'descend')!;
+    assert.match(JSON.stringify(Object.keys((t.schema ?? {}) as object)), /"item"/);
+    assert.match(t.description, /findings in its answer/);
+  });
+  await withEnv(
+    async (e) => {
+      const t = questionToolset(e.deps).find((x) => x.name === 'descend')!;
+      assert.doesNotMatch(JSON.stringify(Object.keys((t.schema ?? {}) as object)), /"item"/);
+      assert.match(t.description, /findings in its answer/);
+    },
+    cfg({ row: false }),
+  );
+});
+
+const itemFrame = (e: Env, over: Partial<FrameRecord> = {}) =>
+  e.frame({
+    kind: 'step',
+    depth: 1,
+    parent: 'F-0001',
+    descent: { question: 'Work on A', use: 'u', from: 'line', readOnly: false, item: { name: 'A', kind: 'alternatives', want: 'measure', others: ['B'] } },
+    ...over,
+  });
+
+test('answer: an item child without toward is refused; with toward it is recorded in the intent', async () => {
+  await withEnv(async (e) => {
+    const f = await itemFrame(e);
+    const refused = await e.call('answer', { facts: ['a'], left: 'nothing' }, f.id);
+    assert.ok(refused.isError);
+    assert.match(refused.content, /toward/);
+    assert.match(refused.content, /item A/);
+    const blank = await e.call('answer', { facts: ['a'], left: 'nothing', toward: '  ' }, f.id);
+    assert.ok(blank.isError);
+    assert.equal(await e.deps.frames.intent(f.id), undefined);
+    const ok = await e.call('answer', { facts: ['a'], left: 'nothing', toward: 'halfway' }, f.id);
+    assert.ok(!ok.isError, ok.content);
+    const intent = await e.deps.frames.intent(f.id);
+    assert.ok(intent?.kind === 'answer');
+    assert.equal(intent.toward, 'halfway');
+  });
+});
+
+test('answer: a child that was not opened for an item needs no toward; a given one is kept', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    assert.ok(!(await e.call('answer', { facts: ['a'], left: 'nothing' }, f.id)).isError);
+    const g = await e.frame();
+    assert.ok(!(await e.call('answer', { facts: ['a'], left: 'nothing', toward: 'some' }, g.id)).isError);
+    const intent = await e.deps.frames.intent(g.id);
+    assert.ok(intent?.kind === 'answer' && intent.toward === 'some');
+  });
+});
+
+test('answer: lead.row false has no toward in the schema and an item-less frame still answers', async () => {
+  await withEnv(
+    async (e) => {
+      const t = questionToolset(e.deps).find((x) => x.name === 'answer')!;
+      assert.doesNotMatch(JSON.stringify(Object.keys((t.schema ?? {}) as object)), /"toward"/);
+      const f = await e.frame();
+      assert.ok(!(await e.call('answer', { facts: ['a'], left: 'nothing' }, f.id)).isError);
+    },
+    cfg({ row: false }),
+  );
+  await withEnv(async (e) => {
+    const t = questionToolset(e.deps).find((x) => x.name === 'answer')!;
+    assert.match(JSON.stringify(Object.keys((t.schema ?? {}) as object)), /"toward"/);
+  });
+});
+
+test('answer: a read-only frame over the facts cap is told to merge, not to write a report file', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame({ kind: 'step', depth: 1, parent: 'F-0001', descent: { question: 'q', use: 'u', from: 'line', readOnly: true } });
+    const r = await e.call('answer', { facts: ['a', 'b', 'c', 'd', 'e', 'f'], left: 'nothing' }, f.id);
+    assert.ok(r.isError);
+    assert.match(r.content, /too many facts: 6/);
+    assert.match(r.content, /merge/);
+    assert.doesNotMatch(r.content, /report\.md/);
+  });
+});
+
+test('renderAnswer: toward shows after the facts', () => {
+  const out = renderAnswer({ facts: ['f1'], pointers: [], toward: 'TOWARD-R' });
+  assert.match(out, /Toward the want: TOWARD-R/);
+  assert.ok(out.indexOf('f1') < out.indexOf('Toward the want'));
+  assert.doesNotMatch(renderAnswer({ facts: ['f1'], pointers: [] }), /Toward the want/);
+});
+
+const itemHeadBase = {
+  frameId: 'F-0002',
+  depth: 1,
+  parent: 'F-0001',
+  line: 'L',
+  question: 'WORK-QUESTION',
+  use: 'USE-T',
+  from: 'line' as const,
+  maxDepth: 4,
+  refs: [] as string[],
+  item: { name: 'ITEM-A', kind: 'alternatives' as const, want: 'WANT-PARENT', others: ['ITEM-B', 'ITEM-C'] },
+};
+
+test('renderDescentHead with item: work, the want it serves, the other names, the toward instruction', () => {
+  const head = renderDescentHead({ ...itemHeadBase, readOnly: false });
+  assert.match(head, /## Your work\nITEM-A: WORK-QUESTION/);
+  assert.doesNotMatch(head, /## Your question/);
+  assert.match(head, /## The want it serves\nWANT-PARENT/);
+  assert.match(head, /## The row\n/);
+  assert.match(head, /alternatives/);
+  assert.match(head, /ITEM-B/);
+  assert.match(head, /ITEM-C/);
+  assert.match(head, /## Your answer\n[^]*toward/);
+  assert.match(head, /## What the answer is used for\nUSE-T/);
+  assert.doesNotMatch(head, /Open questions/);
+});
+
+test('renderDescentHead with item: a parts row has no judge-and-take-another sentence; a read-only head says it cannot write files', () => {
+  const alt = renderDescentHead({ ...itemHeadBase, readOnly: false });
+  const parts = renderDescentHead({ ...itemHeadBase, readOnly: false, item: { ...itemHeadBase.item, kind: 'parts' } });
+  assert.match(alt, /may take another/);
+  assert.doesNotMatch(parts, /may take another/);
+  assert.match(parts, /parts/);
+  const ro = renderDescentHead({ ...itemHeadBase, readOnly: true });
+  assert.match(ro, /cannot write files/);
+  assert.match(ro, /answer/);
+  const plain = renderDescentHead({ ...itemHeadBase, item: undefined, readOnly: true });
+  assert.match(plain, /cannot write files/);
+  assert.match(plain, /## Your question/);
+});
+
+test('renderQuestionsCycle: a standing row is listed with statuses; Restate carries the row hint', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame({ state: { ...st('WANT-X', ['F1']), row: altRow({ items: [{ name: 'A', status: 'chosen' }, { name: 'B', status: 'open' }] }) } });
+    const d = rowDeps(e);
+    const out = await renderQuestionsCycle(d, f);
+    assert.match(out, /Row \(alternatives\):/);
+    assert.match(out, /- A: chosen/);
+    assert.match(out, /- B: open/);
+    assert.doesNotMatch(out, /Carry your row forward/);
+    const due = await renderQuestionsCycle(d, await e.deps.frames.update(f.id, { restateDue: 'F-0002' }));
+    assert.match(due, /Carry your row forward in state \(row\)/);
+    const noRow = await e.frame({ state: st('W', ['F1']), restateDue: 'F-0003' });
+    const plain = await renderQuestionsCycle(d, noRow);
+    assert.doesNotMatch(plain, /Row \(|Carry your row/);
+  });
+});
+
+test('renderQuestionsCycle: an item child\'s answer reads for item and shows Toward the want', async () => {
+  await withEnv(async (e) => {
+    const p = await e.frame({ state: { ...st('W', ['F1']), row: altRow() } });
+    const c = await e.frame({
+      kind: 'step',
+      depth: 1,
+      parent: p.id,
+      status: 'done',
+      outcome: 'done',
+      descent: { question: 'Q-ITEM', use: 'USE-I', from: 'line', readOnly: false, item: { name: 'A', kind: 'alternatives', want: 'W', others: ['B'] } },
+      answer: { facts: ['ANS-I'], pointers: [], left: 'nothing', toward: 'TOWARD-I' },
+    });
+    const parent = await e.deps.frames.update(p.id, { pending: { kind: 'pop', child: c.id } as never });
+    const out = await renderQuestionsCycle(rowDeps(e), parent);
+    assert.match(out, /answered for item A of your row: Q-ITEM/);
+    assert.match(out, /Toward the want: TOWARD-I/);
+    assert.match(out, /Used for: USE-I/);
+  });
+});
+
+test('line log: a row is laid out, then changed, then dropped, each marked', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-linelog-'));
+  try {
+    const log = createLineLog(dir, () => '2026-12-21T10:00:00.000Z');
+    const base = { want: 'w', facts: [], newest: [], version: 1, at: 't' };
+    const r1 = altRow();
+    const r2 = altRow({ items: [{ name: 'A', status: 'chosen' }, { name: 'B', status: 'open' }] });
+    await log.state('F-0001', { ...base, open: [], row: r1 }, false, undefined, undefined);
+    await log.state('F-0001', { ...base, open: [], row: r1 }, false, undefined, r1);
+    await log.state('F-0001', { ...base, open: [], row: r2 }, false, undefined, r1);
+    await log.state('F-0001', { ...base, open: [] }, false, undefined, r2);
+    const text = readFileSync(join(dir, 'line.md'), 'utf8');
+    assert.match(text, /Row \(alternatives, laid out\):/);
+    assert.match(text, /Row \(alternatives, changed\):/);
+    assert.match(text, /- A: chosen/);
+    assert.match(text, /- B: open/);
+    assert.match(text, /Row dropped \(alternatives; open items: B\)/);
+    assert.equal(text.match(/laid out/g)?.length, 1);
+    assert.equal(text.match(/changed/g)?.length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('line log: a dropped row with no open item says so; another kind counts as laid out', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-linelog-'));
+  try {
+    const log = createLineLog(dir, () => 'ts');
+    const base = { want: 'w', facts: [], newest: [], version: 1, at: 't' };
+    const done: Row = { kind: 'parts', items: [{ name: 'P1', status: 'done' }, { name: 'P2', status: 'done' }] };
+    await log.state('F-0001', { ...base, open: [] }, false, undefined, done);
+    await log.state('F-0001', { ...base, open: [], row: altRow() }, false, undefined, done);
+    const text = readFileSync(join(dir, 'line.md'), 'utf8');
+    assert.match(text, /Row dropped \(parts; no open item\)/);
+    assert.match(text, /Row \(alternatives, laid out\):/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('line log: an item descent shows the item; the return names the item and shows Toward', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-linelog-'));
+  try {
+    const log = createLineLog(dir, () => 'ts');
+    const item = { name: 'A', kind: 'alternatives' as const, want: 'w', others: ['B', 'C'] };
+    await log.descent('F-0001', 'F-0002', { question: 'Q', use: 'U', from: 'line', readOnly: false, item }, 'medium');
+    await log.returned(
+      {
+        ...frameBase,
+        id: 'F-0002',
+        createdAt: 't',
+        parent: 'F-0001',
+        answer: { facts: ['ANS'], pointers: [], left: 'nothing', toward: 'TOWARD-L' },
+        descent: { question: 'Q', use: 'U', from: 'line', readOnly: false, item },
+      } as FrameRecord,
+      'done',
+      'ANS',
+    );
+    const text = readFileSync(join(dir, 'line.md'), 'utf8');
+    assert.match(text, /F-0001 descends to F-0002/);
+    assert.match(text, /Item: A of a row of alternatives \(others: B, C\)/);
+    assert.match(text, /F-0002 answers F-0001 for item A/);
+    assert.match(text, /Toward: TOWARD-L/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('questionsSystem with row: explains the row, alternatives, parts, not a plan and the shape of the problem', () => {
+  const o = { openQuestions: true, maxFacts: 5, maxAnswerFacts: 4, map: false, row: true };
+  const on = questionsSystem(o);
+  assert.match(on, /\brow\b/);
+  assert.match(on, /alternatives/);
+  assert.match(on, /parts/);
+  assert.match(on, /not a plan/);
+  assert.match(on, /shape of the problem/);
+  assert.match(on, /item/);
+  assert.match(on, /toward/);
+  assert.doesNotMatch(on, /\b(look|try|make)\b/i);
+  assert.match(on, /narrower question/);
+});
+
+test('questionsSystem without row: no row text and no retired labels', () => {
+  const off = questionsSystem({ openQuestions: true, maxFacts: 5, maxAnswerFacts: 4, map: false, row: false });
+  assert.doesNotMatch(off, /\brow\b/i);
+  assert.doesNotMatch(off, /\b(look|try|make)\b/i);
 });
