@@ -714,7 +714,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     );
     if (!child && intent.kind === 'descend') {
       const descent = { question: intent.question, use: intent.use, from: intent.from, readOnly: intent.readOnly };
-      const tier = intent.tier ?? (intent.readOnly ? config.lead.inquiryTiers.survey : config.models.frame);
+      const tier = intent.tier ?? (intent.readOnly ? config.lead.inquiryTiers.survey : config.models.child);
       child = await s.frames.create(
         { ...blankFrame('step', f.depth + 1, tier), parent: f.id, descent },
         (id) =>
