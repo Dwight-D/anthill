@@ -87,7 +87,10 @@ ung3\patches`,
   harness finds and evaluates approaches together in one horizontal frame, descends to try one, receives
   a report, judges progress and how promising the approach is, then goes down again or moves laterally;
   no up-front waterfall plan run in sequence, an experimental stance that weighs approaches against each
-  other. Run `~/code/harness-runs/portal-see1/` (clone `~/code/portal-portal-see1`, $10 hard stop).
+  other. Judge the run by that behaviour, not by the format (user, 2026-12-22): alternatives weighed
+  and tried one at a time is what is wanted; the user prefers them kept loose, as ideas in prose, over
+  forcing them into a data format, so a frame that does the right thing without a formal row is fine.
+  Run `~/code/harness-runs/portal-see1/` (clone `~/code/portal-portal-see1`, $10 hard stop).
 - Settled 2026-12-22 (`anthill-harness/DESCENT_SPEC.md` §7): tools at every frame including the
   root, on trial (`lead.rootTools`; revise if the root starts from a tool-filled context); no
   distillation step; children default to sonnet, opus by choice; parallel forks / split and join
