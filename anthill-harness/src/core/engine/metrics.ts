@@ -50,6 +50,54 @@ export interface ParentAtPush {
   contextTokens: number | null;
 }
 
+interface RowCountsEv {
+  kind: 'alternatives' | 'parts';
+  open: number;
+  chosen: number;
+  done: number;
+  dropped: number;
+}
+
+interface RowStats {
+  alternatives: number;
+  parts: number;
+  items: { open: number; chosen: number; done: number; dropped: number };
+  droppedBeforeCompletion: number;
+}
+
+function rowEvent(e: { row?: unknown }): RowCountsEv | undefined {
+  const r = e.row;
+  if (typeof r !== 'object' || r === null) return undefined;
+  const o = r as Record<string, unknown>;
+  if (o.kind !== 'alternatives' && o.kind !== 'parts') return undefined;
+  const c = (k: string): number => (typeof o[k] === 'number' ? (o[k] as number) : 0);
+  return { kind: o.kind, open: c('open'), chosen: c('chosen'), done: c('done'), dropped: c('dropped') };
+}
+
+/** Walks a frame's `state` events in order: rows laid out, the item counts of rows that ended or stand, rows that ended with an open item. */
+function rowStats(evs: { type: string; row?: unknown }[]): RowStats {
+  const st: RowStats = { alternatives: 0, parts: 0, items: { open: 0, chosen: 0, done: 0, dropped: 0 }, droppedBeforeCompletion: 0 };
+  const close = (r: RowCountsEv): void => {
+    st.items.open += r.open;
+    st.items.chosen += r.chosen;
+    st.items.done += r.done;
+    st.items.dropped += r.dropped;
+  };
+  let prev: RowCountsEv | undefined;
+  for (const e of evs) {
+    if (e.type !== 'state') continue;
+    const cur = rowEvent(e);
+    if (prev && (!cur || cur.kind !== prev.kind)) {
+      close(prev);
+      if (prev.open > 0) st.droppedBeforeCompletion += 1;
+    }
+    if (cur && (!prev || cur.kind !== prev.kind)) st[cur.kind] += 1;
+    prev = cur;
+  }
+  if (prev) close(prev);
+  return st;
+}
+
 export interface FrameMetrics {
   id: string;
   kind: FrameKind;
@@ -65,6 +113,10 @@ export interface FrameMetrics {
   facts?: number;
   openQuestions?: number;
   restatements?: number;
+  /** Rows this frame laid out (questions mode, CONCEPTS.md §2); set when > 0. */
+  rows?: number;
+  /** Opened for this row item. */
+  item?: string;
   model: string;
   task?: string;
   parent?: string;
@@ -91,6 +143,13 @@ export interface LeadMetrics {
   /** Descents by what the child started from: count, subtree USD and how many were read-only. */
   descents: Record<DescentFrom, { count: number; usd: number; readOnly: number }>;
   restatements: number;
+  rows: {
+    alternatives: number;
+    parts: number;
+    items: { open: number; chosen: number; done: number; dropped: number };
+    droppedBeforeCompletion: number;
+    itemDescents: number;
+  };
   map: { concepts: number; relations: number; kinds: number };
   decisions: number;
 }
@@ -282,6 +341,16 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
   /** Latest event timestamp in each frame's subtree. */
   const subtreeLast = new Map<string, string>();
 
+  const rowStatsById = new Map<string, RowStats>();
+  const rowsOf = (id: string): RowStats => {
+    let r = rowStatsById.get(id);
+    if (!r) {
+      r = rowStats(byFrame.get(id) ?? []);
+      rowStatsById.set(id, r);
+    }
+    return r;
+  };
+
   const build = (f: FrameRecord): FrameMetrics => {
     const price = priceOfTier(f.tier);
     const evs = byFrame.get(f.id) ?? [];
@@ -331,6 +400,8 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
       ...(f.state || f.descent
         ? { restatements: (byFrame.get(f.id) ?? []).filter((e) => e.type === 'state' && e.restated === true).length }
         : {}),
+      ...(rowsOf(f.id).alternatives + rowsOf(f.id).parts > 0 ? { rows: rowsOf(f.id).alternatives + rowsOf(f.id).parts } : {}),
+      ...(f.descent?.item ? { item: f.descent.item.name } : {}),
       model: models[f.tier],
       ...(f.task ? { task: f.task } : {}),
       ...(f.parent ? { parent: f.parent } : {}),
@@ -380,8 +451,23 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
     context: { count: 0, usd: 0, readOnly: 0 },
   };
   let restatements = 0;
+  const rowsTotal: LeadMetrics['rows'] = {
+    alternatives: 0,
+    parts: 0,
+    items: { open: 0, chosen: 0, done: 0, dropped: 0 },
+    droppedBeforeCompletion: 0,
+    itemDescents: 0,
+  };
   const visit = (fm: FrameMetrics): void => {
     restatements += fm.restatements ?? 0;
+    const rs = rowStatsById.get(fm.id);
+    if (rs) {
+      rowsTotal.alternatives += rs.alternatives;
+      rowsTotal.parts += rs.parts;
+      for (const k of ['open', 'chosen', 'done', 'dropped'] as const) rowsTotal.items[k] += rs.items[k];
+      rowsTotal.droppedBeforeCompletion += rs.droppedBeforeCompletion;
+    }
+    if (fm.item) rowsTotal.itemDescents += 1;
     if (fm.from) {
       descents[fm.from].count += 1;
       descents[fm.from].usd = round6(descents[fm.from].usd + fm.total.usd);
@@ -453,6 +539,7 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
       inquiries,
       descents,
       restatements,
+      rows: rowsTotal,
       map: { concepts: map.concepts, relations: map.relations, kinds: map.kinds },
       decisions: map.decisions,
     },
@@ -496,6 +583,8 @@ export function formatMetrics(r: MetricsReport): string {
     if (f.own.pushSteers > 0) parts.push(`push steers ${f.own.pushSteers}`);
     if (f.own.producedChars > 0 || f.own.ingestedChars > 0) parts.push(`produced ${fmt(f.own.producedChars)} chars, ingested ${fmt(f.own.ingestedChars)} chars`);
     if (f.own.delegationSteers > 0) parts.push(`delegation steers ${f.own.delegationSteers}`);
+    if (f.item) parts.unshift(`item ${f.item}`);
+    if (f.rows) parts.unshift(`rows ${f.rows}`);
     if (f.facts !== undefined) parts.unshift(`facts ${f.facts}, open ${f.openQuestions ?? 0}, restatements ${f.restatements ?? 0}`);
     if (f.from) parts.unshift(`descent from ${f.from}${f.readOnly ? ', read-only' : ''}`);
     if (f.role === 'lead') parts.unshift('role lead');
@@ -531,6 +620,13 @@ export function formatMetrics(r: MetricsReport): string {
   if (l.restatements > 0 || FROMS.some((w) => l.descents[w].count > 0)) {
     out.push(
       `descents: ${FROMS.map((w) => `from ${w} ${l.descents[w].count} ${usd(l.descents[w].usd)} (${l.descents[w].readOnly} read-only)`).join(', ')}; restatements ${l.restatements}`,
+    );
+  }
+  const rw = l.rows;
+  if (rw.alternatives + rw.parts + rw.itemDescents > 0) {
+    out.push(
+      `rows: alternatives ${rw.alternatives}, parts ${rw.parts}; items done ${rw.items.done}, chosen ${rw.items.chosen}, dropped ${rw.items.dropped}, open ${rw.items.open}; ` +
+        `dropped before completion ${rw.droppedBeforeCompletion}; item descents ${rw.itemDescents}`,
     );
   }
   const j = r.judging;

@@ -249,3 +249,16 @@ waiting for data).
   Read-only children keep `lead.inquiryTiers.survey`; the root and plan mode keep `models.frame`;
   handoff keeps `models.frame`.
 - **Alternative.** `models.child: "large"` restores the earlier behaviour.
+
+## D15. The row (lateral movement)
+
+- **Options.** (a) Frames only descend: one way down; a frame that knows what to build hands it whole
+  to a child. (b) A frame may hold one row of alternatives or parts, whose items are done by children
+  and whose answers carry `toward`.
+- **In force: (b)**, `lead.row: true` (default), ANT-113. `lead.row: false` gives (a) for comparison.
+- **Implications.** At most one row per frame; a kind switch while an item is open is refused; a state
+  without the row drops it (recorded in line.md and metrics); items are dropped, not removed; the
+  restatement gate is unchanged; the engine stays serial (several items at once deferred, CONCEPTS §6
+  item 4); a read-only child returns its findings in its answer, since it cannot write a report.
+- **Evidence.** `analysis/2026-12-22-factory-accept1.md`, `analysis/2026-12-22-perf2-revised-mode.md`;
+  `DESCENT_SPEC.md` §7 decision 12.

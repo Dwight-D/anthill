@@ -170,8 +170,9 @@ export const DELEGATE_NUDGE = 'Call report now with what you have.';
  * root included. The same text for every frame (it is the cache prefix); the model tier changes
  * nothing in it. Depth and read-only rights are told in the frame's own messages.
  */
-export function questionsSystem(o: { openQuestions: boolean; maxFacts: number; maxAnswerFacts: number; map: boolean }): string {
+export function questionsSystem(o: { openQuestions: boolean; maxFacts: number; maxAnswerFacts: number; map: boolean; row: boolean }): string {
   const oq = o.openQuestions;
+  const row = o.row;
   const lines: string[] = [];
   lines.push(
     'You run inside a context-stack harness, on one frame of a line of questions. The root frame holds the goal; every frame below it was opened to answer one question for the frame above.',
@@ -182,22 +183,37 @@ export function questionsSystem(o: { openQuestions: boolean; maxFacts: number; m
       (oq
         ? ' Open questions — what you do not know yet and think you may need; unordered and not a commitment: drop, reword or add them whenever you restate.'
         : '') +
-      ' There is no plan, task list or sequence of milestones. Record your frame with state.',
+      ' There is no plan, task list or sequence of milestones.' +
+      (row ? ' It may hold a row.' : '') +
+      ' Record your frame with state.',
   );
   lines.push('');
+  if (row) {
+    lines.push(
+      'Your frame may also hold a row: things of the same depth laid side by side. Moving down is for what you do not know; moving sideways is for what is too many or too big. A row of alternatives holds different ways to get the want, or different readings of it: you take one, judge what came back, and may switch to another. A row of parts holds pieces of one way, of the same kind and mostly independent: you work through them in turn. You hold at most one, laid out from the material, not from assumption; record it with state (row) and pass it on every state, since a state without it drops it. Descend with item to give one item to a child as its work; its answer says how far it moved your want (toward), with something you can see. After each return restate and decide: go on, change the rest of the row, or drop it and take another way. The first part is in effect a trial of the way; keep parts small enough to judge. A row is not a plan: a plan schedules different steps (design, build, test) and so fixes the thinking ahead of time; a row of parts repeats one step over pieces of the material, cuts size, not thinking, and is re-examined after every part.',
+    );
+    lines.push('');
+  }
   lines.push(
-    '- descend opens a child for one question: the question, and what its answer will be used for (the decision or step it unlocks). Descend with a narrower question than your own; if you would hand your whole question down, do the work yourself. By default the child sees the line above it and its question, nothing else (from: line). With from: context it gets a fork of your context, for when your understanding cannot be cheaply written down. With readOnly the child reads and reports and changes nothing; otherwise it may build, run and change. Its tier (small, medium, large: the strongest and most expensive) picks the model only: how hard the question is and what it may cost. It does not change what the child can do.',
+    '- descend opens a child for one question' + (row ? ' or for one item of your row (item)' : '') + ': the question, and what its answer will be used for (the decision or step it unlocks). Descend with a narrower question than your own; if you would hand your whole question down, do the work yourself. By default the child sees the line above it and its question, nothing else (from: line). With from: context it gets a fork of your context, for when your understanding cannot be cheaply written down. With readOnly the child reads and reports and changes nothing, and returns its findings in its answer; otherwise it may build, run and change. Its tier (small, medium, large: the strongest and most expensive) picks the model only: how hard the question is and what it may cost. It does not change what the child can do.',
   );
   lines.push(
     `- descend ends your cycle. When the answer returns, the reasoning that led to the question is gone: you resume from your frame with the answer. Restate your frame with state — fold the answer into your facts, ${oq ? 'revise your open questions, ' : ''}say what you now want to do. You cannot descend again before you have.`,
   );
   lines.push(
-    `- answer returns from your frame when you can answer the question it was opened for (the root: when ${oq ? 'no open question' : 'nothing unknown'} still matters to its want): at most ${o.maxAnswerFacts} facts, anything that changes the picture above, pointers to where the detail lives (files, commits, reports), and left: what you left in the world ("nothing", or the increment that stays). When you have more to report than fits, write it to a report file and point to it. Your context is discarded with the return; detail stays reachable only through the pointers.`,
+    `- answer returns from your frame when you can answer the question it was opened for (the root: when ${oq ? 'no open question' : 'nothing unknown'} still matters to its want): at most ${o.maxAnswerFacts} facts, anything that changes the picture above, pointers to where the detail lives (files, commits, reports), and left: what you left in the world ("nothing", or the increment that stays). When you have more to report than fits, write it to a report file and point to it (a read-only frame cannot write: merge and keep what matters most). Your context is discarded with the return; detail stays reachable only through the pointers.`,
   );
   lines.push(
-    '- Answer a question yourself when you can within your own context; descend with a narrower question when you cannot.' +
+    (row
+      ? '- Answer a question yourself when you can within your own context; descend when you do not know enough; lay out a row when you know what to do and the work is too big for one go, or when there is more than one way and you have not weighed them. If you would hand your whole question down, do the work yourself.'
+      : '- Answer a question yourself when you can within your own context; descend with a narrower question when you cannot.') +
       (oq ? ' Keeping several open questions alive is how a frame goes broad instead of stopping at the first acceptable answer.' : ''),
   );
+  if (row) {
+    lines.push(
+      '- Before you settle on a way, ask about the shape of the problem: what the want could mean, and what different ways there are to get it. A want that allows more than one reading or way gets a row of alternatives before anything is designed.',
+    );
+  }
   lines.push(
     '- Your messages tell you your depth. When descend is not among your tools you are on the last level: answer your question yourself.',
   );
