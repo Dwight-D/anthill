@@ -418,9 +418,10 @@ test('answer: a rendered answer over lead.reportMaxTokens is refused', async () 
 
 test('answer: a delegate is refused', async () => {
   await withEnv(async (e) => {
-    const f = await e.frame({ kind: 'step', role: 'worker', depth: 1, parent: 'F-0001' });
+    const f = await e.frame({ kind: 'delegate', role: 'worker', depth: 1, parent: 'F-0001' });
     const r = await e.call('answer', { facts: ['a'], left: 'nothing' }, f.id);
     assert.ok(r.isError);
+    assert.match(JSON.stringify(r), /line of questions/);
   });
 });
 

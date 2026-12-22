@@ -211,33 +211,25 @@ test('perf1 chain: large frames descending with change rights to the depth limit
     const above = requestsOf(e.provider, 'F-0004')[0]!.request;
     assert.ok(above.tools.map((t) => t.name).includes('descend'));
     assert.match(above.append, /1 level/);
-    // a frame on the last level that tries to descend anyway is refused by the backstop
+    // the depth backstop in the descend handler is covered at unit level in descent.test.ts
   });
 });
 
-test('a descend on the last level is refused and the frame answers itself', async () => {
-  let refusal = '';
+test('with maxDepth 1 the child on the last level is not offered descend and answers itself', async () => {
   const down = { question: 'Narrower question', use: 'u', readOnly: false };
   const config: HarnessConfig = { ...BASE, limits: { ...BASE.limits, maxDepth: 1 } };
   const queues: Queues = {
     'F-0001': [stateCall('W', ['f1']), act('descend', down), rootAnswer()],
-    'F-0002': [
-      stateCall('W2', ['g1']),
-      {
-        turns: [
-          () => ({ calls: [call('descend', down)] }),
-          (ctx) => {
-            refusal = ctx.results.map((r) => r.content).join('\n');
-            return { calls: [call('answer', { facts: ['did it myself'], left: 'nothing' })] };
-          },
-        ],
-      },
-    ],
+    'F-0002': [stateCall('W2', ['g1']), act('answer', { facts: ['did it myself'], left: 'nothing' })],
   };
   await withEnv(queues, config, async (e) => {
     assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
-    assert.match(refusal, /maximum depth 1 reached/);
-    assert.match(refusal, /last level/);
+    const req = requestsOf(e.provider, 'F-0002')[0]!.request;
+    const names = req.tools.map((t) => t.name);
+    assert.ok(!names.includes('descend'), names.join(','));
+    for (const n of ['state', 'answer']) assert.ok(names.includes(n), `last frame lacks ${n}`);
+    assert.deepEqual([...req.builtins].sort(), ALL_SIX);
+    assert.match(req.append, /last level/);
   });
 });
 
