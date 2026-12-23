@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-23 ANT-118 — done: Delivered by the task loop (919 tests pass); controller checked both specs describe readings and the optional surprise
 - 2026-12-23 ANT-115 — done: Delivered by the task loop (908 tests pass, 6 of 6 acceptance); read-only now means may run, may not change the project
 - 2026-12-23 ANT-114 — done: Delivered by the task loop (904 tests pass); controller probe bets-probe1 passed: root laid out 5 bets, 3 of 3 descents carried an expectation, 2 restatements changed the row
 - 2026-12-23 ANT-113 — done: Built and merged; controller line met by live run portal-see1: root laid out a row (parts, 4 items), restated after each return, added a fifth (line.md)
