@@ -206,14 +206,22 @@ earlier versions of the concepts.
 - A surprise was always given while the answer required one; many were routine notes (team1).
   It is now given only when there is one.
 
+- With readings in the frame, a top frame laid out three before its row and chose its first bet
+  because it served all of them. The same run stopped with most of its budget unspent: it built
+  the cheap fixes and handed the valuable, taste-dependent work back to the person. No frame was
+  told what the goal was worth, and the frame could not look at its own visual work
+  (`2026-12-23-bh-polish1.md`).
+
 ## 6. Open, in order of importance
 
-1. **Weighing readings before a way is chosen.** Not seen in any run; since 2026-12-23 the frame
-   holds readings and the top frame must write at least two (ANT-118), not yet run. Frames look first and
-   hold bets, but the bets sit inside the first reading of the want, and an assumption about
-   what the want means is named and then built past. To watch: a first row with bets from
-   different readings; a frame that asks, or tries the cheapest reading, before the bar becomes
-   "build".
+1. **Ambition: how far a frame goes before it hands back.** A frame with a high-value open goal
+   returned early with the hard, valuable bets untried (bh-polish1). Two causes to settle: the
+   top frame is given no worth for its goal, so it cannot tell early from done; and what a frame
+   cannot look at becomes an assumption, which the rule against building past assumptions then
+   removes from the row. To decide: tell the top frame its worth (the run's budget, and what is
+   spent); and for work the frame cannot judge, prefer making something a person can react to
+   (two or three small variants, a mock-up) over handing the question back empty.
+   Readings before a way is chosen: seen once (bh-polish1); keep watching.
 2. **Does the result pay?** A frame changing course on evidence has now been seen once (team1).
    Unknown: whether the result is better than a plain session's, and at what cost. team1's
    output was not reviewed.

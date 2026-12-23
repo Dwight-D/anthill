@@ -91,6 +91,11 @@ ung3\patches`,
   maybe tooltip popups, a tutorial mission, and the like. Let it run for a while; look in now and
   then so it does not get stuck in a dead end. Budget $10 to see how far it gets; it must be
   resumable from where it stopped if it is worth finishing when the budget runs out.
+  Done: the run ended by itself at $1.38 after 31 minutes, cheap UI and copy fixes built, the
+  valuable polish work handed back. Record `anthill-harness/analysis/2026-12-23-bh-polish1.md`;
+  work tree `~/gamedev/battlehounds-bh-polish1`, branch `bh-polish1` (5 commits, not pushed, not
+  looked at in the game). Open: `CONCEPTS.md` §6.1 (ambition; the top frame's worth; work a frame
+  cannot see).
 - **How we work on the harness (user, 2026-12-22).** The harness is to be very focused on
   abstractions that can be conveyed to the agents; be deliberate and get them right. We mainly
   refine ideas and concepts rather than harness code and prose, and that holds for all work
