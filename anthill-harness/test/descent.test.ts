@@ -166,7 +166,8 @@ test('leadToolset: map tools only when lead.map', async () => {
 
 const bet = (name: string, standing: Bet['standing'] = 'untried', why = `why ${name}`): Bet => ({ name, why, standing });
 const ROW: Bet[] = [bet('A'), bet('B', 'promising')];
-const stateArgs = (over: Record<string, unknown> = {}) => ({ want: 'measure', picture: ['p1'], row: ROW, ...over });
+const READINGS = ['READING-ONE', 'READING-TWO'];
+const stateArgs = (over: Record<string, unknown> = {}) => ({ want: 'measure', picture: ['p1'], readings: READINGS, row: ROW, ...over });
 const descendArgs = (over: Record<string, unknown> = {}) => ({
   bet: 'A',
   for: 'FOR-TEXT',
@@ -320,10 +321,62 @@ test('state: an empty row is accepted and prints nothing about the row', async (
   });
 });
 
+test('state: readings are stored and replaced on each call; omitting them keeps none', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    const r = await stateIt(e, f.id, { readings: ['  first meaning  ', 'second meaning'] });
+    assert.ok(!r.isError, r.content);
+    assert.deepEqual((await e.deps.frames.get(f.id)).state?.readings, ['first meaning', 'second meaning']);
+    await stateIt(e, f.id, { readings: ['third', 'fourth', 'fifth'] });
+    assert.deepEqual((await e.deps.frames.get(f.id)).state?.readings, ['third', 'fourth', 'fifth']);
+    const noReadings: Record<string, unknown> = stateArgs();
+    delete noReadings.readings;
+    assert.ok(!(await e.call('state', noReadings, f.id)).isError);
+    assert.ok(!((await e.deps.frames.get(f.id)).state?.readings ?? []).length);
+  });
+});
+
+test('state: the first state of the root frame with fewer than two readings is refused and says what a reading is', async () => {
+  await withEnv(async (e) => {
+    for (const readings of [undefined, [], ['only one'], ['one', '  ']]) {
+      const f = await e.frame();
+      const args: Record<string, unknown> = stateArgs();
+      if (readings === undefined) delete args.readings;
+      else args.readings = readings;
+      const r = await e.call('state', args, f.id).catch((err: unknown) => ({ isError: true, content: String(err) }));
+      assert.ok(r.isError, JSON.stringify(readings));
+      assert.match(r.content, /reading/i);
+      assert.equal((await e.deps.frames.get(f.id)).state, undefined, JSON.stringify(readings));
+    }
+  });
+});
+
+test('state: the first state of the root frame with two readings is accepted', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    const r = await stateIt(e, f.id, { readings: ['one meaning', 'another meaning'] });
+    assert.ok(!r.isError, r.content);
+    assert.ok((await e.deps.frames.get(f.id)).state);
+  });
+});
+
+test('state: a child frame needs no readings; with some they are stored', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame({ kind: 'step', depth: 1, parent: 'F-0001', descent: fdescent() });
+    const noReadings: Record<string, unknown> = stateArgs();
+    delete noReadings.readings;
+    const r = await e.call('state', noReadings, f.id);
+    assert.ok(!r.isError, r.content);
+    const g = await e.frame({ kind: 'step', depth: 1, parent: 'F-0001', descent: fdescent() });
+    assert.ok(!(await stateIt(e, g.id, { readings: ['solo reading'] })).isError);
+    assert.deepEqual((await e.deps.frames.get(g.id)).state?.readings, ['solo reading']);
+  });
+});
+
 test('state: the schema offers want, picture, bar, row and assumptions, and no open or now', async () => {
   await withEnv(async (e) => {
     const k = keysOf(e, 'state');
-    for (const key of ['want', 'picture', 'bar', 'row', 'assumptions']) assert.match(k, new RegExp(`"${key}"`));
+    for (const key of ['want', 'picture', 'readings', 'bar', 'row', 'assumptions']) assert.match(k, new RegExp(`"${key}"`));
     assert.doesNotMatch(k, /"open"|"now"|"facts"/);
   });
 });
@@ -372,6 +425,11 @@ test('renderRow, betCounts, rowsEqual', () => {
 test('renderState: shows want, picture, bar, bets and assumptions with their checks', () => {
   const out = renderState({ want: 'WANT-R', picture: ['PIC-R'], bar: 'BAR-R', row: ROW, assumptions: [{ what: 'WHAT-R', check: 'CHECK-R' }] });
   for (const s of ['WANT-R', 'PIC-R', 'BAR-R', 'WHAT-R', 'CHECK-R', 'why A']) assert.match(out, new RegExp(s));
+});
+
+test('renderState: shows the readings when given', () => {
+  const out = renderState({ want: 'W', picture: ['P'], readings: ['READ-ALPHA', 'READ-BETA'], row: ROW } as never);
+  for (const s of ['READ-ALPHA', 'READ-BETA']) assert.match(out, new RegExp(s));
 });
 
 test('isSurprise: none, nothing, no, no surprise and n/a (any case, trailing period) are not surprises', () => {
@@ -586,18 +644,30 @@ test('answer: every ground is accepted; a missing or unknown ground is refused',
   });
 });
 
-test('answer: a missing or empty surprise, left or happened is refused', async () => {
+test('answer: a missing or empty left or happened is refused', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
-    for (const key of ['surprise', 'left', 'happened']) {
+    for (const key of ['left', 'happened']) {
       const missing: Record<string, unknown> = answerArgs();
       delete missing[key];
       assert.ok(await refused(e.call('answer', missing, f.id)), `${key} missing`);
     }
-    assert.ok(await refused(e.call('answer', answerArgs({ surprise: '' }), f.id)));
     assert.ok(await refused(e.call('answer', answerArgs({ left: '' }), f.id)));
     assert.ok(await refused(e.call('answer', answerArgs({ happened: [] }), f.id)));
     assert.equal(await e.deps.frames.intent(f.id), undefined);
+  });
+});
+
+test('answer: without a surprise is accepted and recorded without one', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    const noSurprise: Record<string, unknown> = answerArgs();
+    delete noSurprise.surprise;
+    const r = await e.call('answer', noSurprise, f.id);
+    assert.ok(!r.isError, r.content);
+    const intent = await e.deps.frames.intent(f.id);
+    assert.equal(intent?.kind, 'answer');
+    assert.ok(intent?.kind === 'answer' && !intent.surprise);
   });
 });
 
@@ -656,6 +726,12 @@ test('answer: the schema offers happened, surprise, left, above, pointers and gr
     for (const key of ['happened', 'surprise', 'left', 'above', 'pointers', 'ground']) assert.match(k, new RegExp(`"${key}"`));
     assert.doesNotMatch(k, /"facts"|"toward"|"reframe"/);
   });
+});
+
+test('renderAnswer: no Surprise line when no surprise is given', () => {
+  const out = renderAnswer({ happened: ['f1'], left: 'L', pointers: [], ground: 'worth-spent' } as never);
+  assert.doesNotMatch(out, /Surprise/);
+  assert.match(out, /f1/);
 });
 
 test('renderAnswer: happened, surprise, left, above, pointers and the ground label', () => {
@@ -867,6 +943,16 @@ test('questionsSystem: part A of FRAME_PROMPT.md, way of working before the tool
   assert.match(questionsSystem({ map: true }), /map_note/);
 });
 
+test('questionsSystem: lays out readings of the want and makes the surprise optional', () => {
+  for (const map of [false, true]) {
+    const s = questionsSystem({ map });
+    assert.match(s, /Lay out what the want could mean/);
+    assert.doesNotMatch(s, /Ask what the want could mean/);
+    assert.match(s, /at least two that would lead to different work/);
+    assert.match(s, /Leave that out when there was none/);
+  }
+});
+
 test('questionsSystem: no open questions, line of questions, alternatives, rows of parts or Facts', () => {
   for (const map of [false, true]) {
     const s = questionsSystem({ map });
@@ -915,6 +1001,26 @@ test('line log: states, descents and returns are written to line.md', async () =
     assert.match(text, /F-0003 returns to F-0001 without an answer \(failed\)/);
     assert.match(text, /it broke/);
     assert.doesNotMatch(text, /more/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('line log: readings are written to line.md; a surprise-free answer has no Surprise line', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-linelog-'));
+  try {
+    const log = createLineLog(dir, () => 'ts');
+    await log.state('F-0001', fstate('WANT-A', ['PIC-A'], ROW, { readings: ['READ-ALPHA', 'READ-BETA'] }));
+    const { surprise: _s, ...noSurprise } = fanswer();
+    await log.returned(
+      { ...frameBase, id: 'F-0002', createdAt: 't', parent: 'F-0001', answer: noSurprise, descent: fdescent() } as unknown as FrameRecord,
+      'done',
+      'HAPPENED-X',
+    );
+    const text = readFileSync(join(dir, 'line.md'), 'utf8');
+    for (const s of ['READ-ALPHA', 'READ-BETA']) assert.match(text, new RegExp(s), s);
+    assert.match(text, /F-0002 answers F-0001/);
+    assert.doesNotMatch(text, /Surprise:/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -827,6 +827,7 @@ test('run under the default questions mode: state, descend, answer reach done th
       once('state', {
         want: 'Improve the widget',
         picture: ['nothing measured yet'],
+        readings: ['the widget should be faster', 'the widget should be easier to measure'],
         row: [{ name: 'measure', why: 'timing may be cheap to measure', standing: 'untried' }],
         assumptions: [{ what: 'timing is cheap', check: 'run the timer once' }],
       }),

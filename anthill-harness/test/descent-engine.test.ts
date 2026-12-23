@@ -88,7 +88,8 @@ const ROW = [
   { name: 'BET-A', why: 'WHY-A', standing: 'untried' },
   { name: 'SIDE-BET-SENTINEL', why: 'WHY-SIDE', standing: 'promising' },
 ];
-const stateCall = (want: string, picture: string[], row: unknown[] = ROW) => act('state', { want, picture, row });
+const READINGS = ['READING-ONE', 'READING-TWO'];
+const stateCall = (want: string, picture: string[], row: unknown[] = ROW) => act('state', { want, picture, readings: READINGS, row });
 const descendArgs = (extra: Record<string, unknown> = {}) => ({
   bet: 'BET-A',
   for: 'FOR-TEXT',
@@ -373,7 +374,7 @@ test('the answer reaches the parent\'s next cycle; a second descent without rest
           () => ({ calls: [call('descend', descendArgs())] }),
           (ctx) => {
             refusal = ctx.results.map((r) => r.content).join('\n');
-            return { calls: [call('state', { want: 'W', picture: ['f1', 'learned'], row: ROW })] };
+            return { calls: [call('state', { want: 'W', picture: ['f1', 'learned'], readings: READINGS, row: ROW })] };
           },
           () => ({ calls: [call('descend', descendArgs())] }),
         ],
@@ -407,7 +408,7 @@ test('descend without a state is refused with a message to state first; after st
           () => ({ calls: [call('descend', descendArgs())] }),
           (ctx) => {
             refusal = ctx.results.map((r) => r.content).join('\n');
-            return { calls: [call('state', { want: 'W', picture: ['f1'], row: ROW })] };
+            return { calls: [call('state', { want: 'W', picture: ['f1'], readings: READINGS, row: ROW })] };
           },
           () => ({ calls: [call('descend', descendArgs())] }),
         ],
@@ -518,6 +519,47 @@ test('metrics: per-frame expect, surprise and ground; lead behaviour counts; a b
     const descentsLine = text.split('\n').find((l) => l.includes('descents:')) ?? '';
     assert.match(descentsLine, /from line 1/);
     assert.ok(text.split('\n').some((l) => l.startsWith('behaviour:')), text);
+  });
+});
+
+const noSurpriseAnswer = (fact: string, extra: Record<string, unknown> = {}) => {
+  const args: Record<string, unknown> = answerArgs([fact], extra);
+  delete args.surprise;
+  return act('answer', args);
+};
+
+test('a run with readings and an answer without a surprise: readings in line.md, no Surprise line, resume message without one, not counted surprised', async () => {
+  const queues: Queues = {
+    'F-0001': [stateCall('LINE-WANT', ['LINE-PIC']), descendCall(), stateCall('LINE-WANT', ['LINE-PIC', 'more']), rootAnswer()],
+    'F-0002': [noSurpriseAnswer('QUIET-HAPPENED', { left: 'QUIET-LEFT' })],
+  };
+  await withEnv(queues, BASE, async (e) => {
+    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
+    const line = readFileSync(join(e.runDir(), 'line.md'), 'utf8');
+    for (const s of ['READING-ONE', 'READING-TWO', 'QUIET-HAPPENED']) assert.match(line, new RegExp(s), s);
+    assert.doesNotMatch(line, /Surprise:/);
+    const msgs = requestsOf(e.provider, 'F-0001').map((c) => c.request.append).join('\n=====\n');
+    assert.match(msgs, /QUIET-HAPPENED/);
+    assert.doesNotMatch(msgs, /Surprise:/);
+    const m = await buildMetrics(e.runDir());
+    assert.equal(m.lead.behaviour.surprised, 0);
+    assert.equal(m.lead.behaviour.withReadings, 1);
+  });
+});
+
+test('metrics: a given surprise counts as surprised; a "none" surprise does not; the behaviour line reports frames with readings', async () => {
+  await withEnv(recordQueues(), BASE, async (e) => {
+    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
+    const m = await buildMetrics(e.runDir());
+    assert.equal(m.lead.behaviour.surprised, 1);
+    assert.equal(m.lead.behaviour.withReadings, 1);
+    const line = formatMetrics(m).split('\n').find((l) => l.startsWith('behaviour:')) ?? '';
+    assert.match(line, /readings stated in 1 frame/);
+  });
+  const none: Queues = { ...recordQueues(), 'F-0002': [childAnswer('x')] };
+  await withEnv(none, BASE, async (e) => {
+    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
+    assert.equal((await buildMetrics(e.runDir())).lead.behaviour.surprised, 0);
   });
 });
 
