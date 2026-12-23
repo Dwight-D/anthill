@@ -190,20 +190,28 @@ earlier versions of the concepts.
 - A child that may only read cannot take a hands-on look. Read-only now means: may build and run,
   leaves the project as it found it (bets-probe1; ANT-115).
 
+- On an ambiguous goal run to its end, a frame changed course on evidence: an expectation was
+  refuted and its bet dropped; a child came back early because its want no longer held, and the
+  root laid a different bet; a finding three levels down reshaped the top row; children stated
+  frames and descended (`2026-12-23-team1.md`).
+- Readings of the want are still not weighed. In both runs of 2026-12-23 the first row held bets
+  inside one reading, and in one the first bar was already a solution; a named assumption that
+  the whole row rested on was left for the final report (`2026-12-23-bh-missions1.md`, team1).
+- A surprise is always given because the answer requires one; many are routine notes (team1).
+
 ## 6. Open, in order of importance
 
-1. **Does a frame change course on evidence?** The rhythm itself has been seen once, on an easy
-   goal (bets-probe1). Not yet seen: a surprise that changes the approach, a child that comes
-   back early, a want handed back up. The measure is behaviour, not output; the run's metrics
-   count it (`behaviour:` line). A fair trial needs a goal where the first reading is wrong or a
-   finding on the way should change the approach.
-2. **Is it the method or the stack?** The three moments can be given to a plain session with
+1. **Weighing readings before a way is chosen.** Not seen in any run. Frames look first and
+   hold bets, but the bets sit inside the first reading of the want, and an assumption about
+   what the want means is named and then built past. To watch: a first row with bets from
+   different readings; a frame that asks, or tries the cheapest reading, before the bar becomes
+   "build".
+2. **Does the result pay?** A frame changing course on evidence has now been seen once (team1).
+   Unknown: whether the result is better than a plain session's, and at what cost. team1's
+   output was not reviewed.
+3. **Is it the method or the stack?** The three moments can be given to a plain session with
    subagents. If they do not help there, the stack will not rescue them; if they do, what the
    stack adds is the thing to measure.
-3. **Levels below the root.** Children state no frame and work in one long context; seen again
-   under these concepts (bets-probe1). The rhythm has only been seen at the top, and runs have
-   been two levels deep. Unknown whether that is right for small bets or the ideas not reaching
-   the children.
 4. **How a restatement replaces.** The idea says the earlier row no longer stands. Whether that
    is a rewind of the context, a document the frame keeps, or messages added on top is a choice
    of build, and added messages leave the old row in view.

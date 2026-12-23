@@ -107,8 +107,12 @@ naturally good at.
 - Seen once, on an easy goal: the method at the top level. The agent looked first, laid out bets,
   said what it expected, reported surprises and rewrote its row
   (`analysis/2026-12-23-bets-probe1.md`).
-- Next: a run on a goal hard enough to need a change of course, judged by behaviour: whether the
-  agent changes course on evidence (`CONCEPTS.md` §6).
+- Seen once, on an ambiguous goal run to its end: a change of course on evidence. A child came
+  back early because its goal no longer held and the top level took another way; a finding three
+  levels down reshaped the top row (`analysis/2026-12-23-team1.md`).
+- Not seen: weighing different readings of a goal before choosing a way. Agents look first now,
+  but stay inside their first reading (`analysis/2026-12-23-bh-missions1.md`).
+- Not known: whether the results are better than a plain session's.
 
 ## 9. What holds from the mechanism
 

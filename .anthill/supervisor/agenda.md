@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-12-23 (new concepts built; next is the experiment run, in a new session)
+Updated: 2026-12-23 (new concepts built; two experiment runs done; next: CONCEPTS.md §6)
 
 > The supervisor's survival file: user intent ONLY â€” goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -60,6 +60,22 @@ ung3\patches`,
   to run: `~/code/harness-runs/run-goal.sh <name> <source-repo>` with `GOAL.md` and `config.json`
   in `~/code/harness-runs/<name>/`. What the first live run on these concepts showed:
   `anthill-harness/analysis/2026-12-23-bets-probe1.md`.
+- **Experiment run `bh-missions1` (user, 2026-12-23; run from this session after all).** Project:
+  battlehounds (`~/gamedev/battlehounds`, a Unity game). Goal given to the harness: add more
+  singleplayer missions with some interesting levels and progression. What the user expects to
+  see (never put this in the goal): the game is multiplayer and its only singleplayer content is a
+  kind of training mode, so the harness may wrongly assume a campaign exists; the interest is in
+  how it fits the request into the overall structure and whether it has good ideas. Let it run
+  for a bit; cut it off if it gets as far as implementing missions (nothing built is kept without
+  more design). Run dir `~/code/harness-runs/bh-missions1/`, clone `~/code/battlehounds-bh-missions1`.
+  Done: stopped at the first changing descent; record `anthill-harness/analysis/2026-12-23-bh-missions1.md`.
+  The clone (18 GB) and a symlink `/Users/max/code/ant-renderer` made by the run are left for the
+  user to keep or remove.
+- **The supervisor's own experiment (user, 2026-12-23: "try an experiment of yours too").** Run
+  `team1` on Spark, goal "Make Spark useful for a team, not just for one person"; ran to its end.
+  Record `anthill-harness/analysis/2026-12-23-team1.md`; clone `~/code/spark-team1` (branch
+  `team1`, four features built, not reviewed). What to work on next is open: `CONCEPTS.md` §6
+  (weighing readings first; whether the result pays), then renaming.
 - **How we work on the harness (user, 2026-12-22).** The harness is to be very focused on
   abstractions that can be conveyed to the agents; be deliberate and get them right. We mainly
   refine ideas and concepts rather than harness code and prose, and that holds for all work
