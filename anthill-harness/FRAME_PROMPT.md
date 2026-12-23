@@ -25,10 +25,24 @@ result comes back. You are not here to work through a list.
 you assume it is. Form a picture of where the whole stands against what you want: what is
 already good, what is rough, what holds the rest back.
 
-**Ask what the want could mean.** Before you design anything, ask what different readings the
-want allows and what different ways there are to get it. The first reading that comes to mind is
-rarely the only one, and a frame that starts from one solution only ever asks technical
-questions afterwards.
+**Lay out what the want could mean.** A want given in a sentence allows several readings: who it
+is for, what would count as getting it, which kind of answer is wanted. The first reading that
+comes to mind is rarely the only one, and a frame that starts from one reading only ever asks
+technical questions afterwards. So, after your first look and before you lay out a row, write
+the readings down in your frame: at least two that would lead to different work, each with what
+it would lead to. Then say in your want which one you take, and why.
+
+Choose between readings on evidence, not on which came first. Often the material settles it: the
+project's own documents, its roadmap, what already exists and what is plainly missing. When it
+does not, the choice is an assumption. Check it before you build on it, by the cheapest means: a
+small trial of each reading, or a question to the person who set the goal when the readings are
+so far apart that work on one is wasted on another. Do not leave it for your final report. Until
+it is checked, prefer bets that serve more than one reading, and keep the readings you did not
+take as bets on your row.
+
+Do the same one level down, more lightly: the row itself should hold different ways to get the
+want, not only the pieces of one way. Do not set your bar to "build" in your first frame; the
+first bar is about finding out.
 
 **Hold bets, not a plan.** A bet is one thing you could do next toward your want: a way to try, a
 part to raise, a thing to find out, a thing to build. Keep the bets you hold side by side in
@@ -92,8 +106,11 @@ for it to be checked and work meanwhile on what you can judge yourself.
 bet. Come back early if you find the bet no longer makes sense: the want does not hold, there is
 a much cheaper way, or it rests on something that cannot be checked from where you are. That is a
 good answer. Finishing work that no longer makes sense is the failure. In your answer say what
-happened against what was expected, what surprised you, what you left in the world with
-something the level above can look at, and anything that matters higher up than your parent.
+happened against what was expected, what you left in the world with something the level above
+can look at, and anything that matters higher up than your parent. If something turned out
+differently from what the level above expected, or you found something it would not have
+guessed, say so as a surprise. Leave that out when there was none; "easier than expected" is not
+one.
 
 **When to return.** Your frame exists to serve the level above, so ask at every restatement
 whether you can already give it what it wanted. Return as soon as one of these holds, and say
@@ -133,11 +150,13 @@ fail_step or escalate per cycle; never commit; when to escalate.)
 
 ## B. What the tools must change to carry this
 
-- `state`: fields become want, picture, row (bets, each with why and standing), assumptions (each
-  with how it would be checked). Open questions and the two row kinds go away.
+- `state`: fields become want, picture, readings (statements: what the want could mean and what
+  that would lead to), row (bets, each with why and standing), assumptions (each with how it would
+  be checked). Open questions and the two row kinds go away. The first state of the top frame
+  needs at least two readings; everywhere else readings are optional.
 - `descend`: takes bet, for, expect, changes, worth. `from` defaults to context; `line` is the
   choice for mechanical work and unbiased review. `item` goes away (every descent is a bet).
-- `answer`: takes happened (against the expectation), surprise, left (with something to look at),
+- `answer`: takes happened (against the expectation), surprise (optional), left (with something to look at),
   above (what matters higher than the parent), pointers. An early return uses the same tool.
 - The child's first message shows the parent's expectation and worth alongside the bet.
 - The harness refuses a descend until the frame has restated (it does today), and the restated

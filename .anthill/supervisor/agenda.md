@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-12-23 (new concepts built; two experiment runs done; next: CONCEPTS.md §6)
+Updated: 2026-12-23 (readings nudge, then experiment bh-polish1 on battlehounds)
 
 > The supervisor's survival file: user intent ONLY â€” goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -76,6 +76,21 @@ ung3\patches`,
   Record `anthill-harness/analysis/2026-12-23-team1.md`; clone `~/code/spark-team1` (branch
   `team1`, four features built, not reviewed). What to work on next is open: `CONCEPTS.md` §6
   (weighing readings first; whether the result pays), then renaming.
+- **After `team1` (user, 2026-12-23): a halfway success.** Re-evaluating the approach has been seen
+  and is the more important part; going from finding out straight to finished is not ideal but
+  acceptable under the circumstances. Two tweaks, then a new experiment: (a) a nudge to lay out
+  readings of the goal before choosing a way; (b) the surprise in an answer is no longer required,
+  only a reminder in prose to give one when something came up. The Spark branch `team1` is kept:
+  pushed, with a draft PR carrying the notes and open questions (PR text in
+  `~/code/harness-runs/team1/PR.md`).
+- **Experiment `bh-polish1` (user, 2026-12-23), battlehounds again, a high-value goal.** Goal, in
+  the user's words: "Improve the first impression for a new player. Make the game easier to
+  understand and get started with, and feel more polished and high-quality. No changes to the game
+  graphics, mechanics or balance, UI and menus are okay". What the user hopes to see (never put
+  this in the goal): better UI design and HUDs, glyphs and icons over lots of explainer text,
+  maybe tooltip popups, a tutorial mission, and the like. Let it run for a while; look in now and
+  then so it does not get stuck in a dead end. Budget $10 to see how far it gets; it must be
+  resumable from where it stopped if it is worth finishing when the budget runs out.
 - **How we work on the harness (user, 2026-12-22).** The harness is to be very focused on
   abstractions that can be conveyed to the agents; be deliberate and get them right. We mainly
   refine ideas and concepts rather than harness code and prose, and that holds for all work

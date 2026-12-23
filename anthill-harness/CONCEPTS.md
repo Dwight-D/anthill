@@ -48,6 +48,9 @@ Written out as one line, each level's want and its newest picture, it is called 
   thing that now exists, "the levels are rough and the mechanics are ahead of them" are all part
   of the picture. So is *the bar*: how good the whole is meant to be for now (a rough trial, a
   working prototype, ready for others). Kept short; older parts are merged.
+- *Readings*: what the want could mean, when it allows more than one meaning: each reading with
+  what it would lead to. The want says which one the frame takes and why. The top frame always
+  writes them down, before it lays out a row.
 - *Row*: the bets it holds (below).
 - *Assumptions*: what it relies on and cannot check itself (below).
 
@@ -79,7 +82,7 @@ whether the child may change things or only look and run (read-only: it may buil
 
 **The answer.** What comes back:
 
-- what happened, set against what was expected, and what was a surprise;
+- what happened, set against what was expected; and the surprise, when there was one;
 - what was left in the world (nothing, or the thing that now exists), with something the parent
   can look at;
 - anything that matters above the parent: a finding that changes a want higher up;
@@ -107,7 +110,10 @@ required before the next descent, also when nothing changed.
 
 **The assumption.** Something the frame relies on and cannot judge by itself: that the mechanics
 are fun, that users want this. It is named, with how it would be checked (a person, a playtest, a
-later measurement). A frame may go on with an assumption open, by a rule of thumb ("the mechanics
+later measurement). An assumption about what the want means is the exception: it is checked before anything is
+built on it, by the cheapest means (the material itself, a small trial of each reading, a
+question to the person), and never left for the final report. Otherwise a frame may go on with
+an assumption open, by a rule of thumb ("the mechanics
 fit together on paper"). It does not build far past one. When much of the row depends on an
 unchecked assumption, the frame gets it checked or asks for it to be, and works meanwhile on
 what it can judge itself: correctness, performance, how a thing looks.
@@ -197,11 +203,13 @@ earlier versions of the concepts.
 - Readings of the want are still not weighed. In both runs of 2026-12-23 the first row held bets
   inside one reading, and in one the first bar was already a solution; a named assumption that
   the whole row rested on was left for the final report (`2026-12-23-bh-missions1.md`, team1).
-- A surprise is always given because the answer requires one; many are routine notes (team1).
+- A surprise was always given while the answer required one; many were routine notes (team1).
+  It is now given only when there is one.
 
 ## 6. Open, in order of importance
 
-1. **Weighing readings before a way is chosen.** Not seen in any run. Frames look first and
+1. **Weighing readings before a way is chosen.** Not seen in any run; since 2026-12-23 the frame
+   holds readings and the top frame must write at least two (ANT-118), not yet run. Frames look first and
    hold bets, but the bets sit inside the first reading of the want, and an assumption about
    what the want means is named and then built past. To watch: a first row with bets from
    different readings; a frame that asks, or tries the cheapest reading, before the bar becomes

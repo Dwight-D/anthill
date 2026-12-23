@@ -4,7 +4,7 @@ value: Changes a look-only child makes around the project (symlinks, large copie
 status: new
 dispatch: proposed
 priority: normal
-reporter: worker
+reporter: supervisor
 hint: framework
 created-at: "2026-12-23T18:26:33Z"
 ---
@@ -26,3 +26,4 @@ Where: the read-only head text in `anthill-harness/src/core/engine/render.ts` an
 
 ## Log
 - 2026-12-23T18:26:33Z new by worker:46e4689d
+- 2026-12-23T18:26:33Z reporter: worker → supervisor

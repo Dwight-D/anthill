@@ -4,7 +4,7 @@ value: Cost figures of a run can be trusted when judging whether the harness pay
 status: new
 dispatch: proposed
 priority: normal
-reporter: worker
+reporter: supervisor
 hint: bugs
 created-at: "2026-12-23T18:26:33Z"
 ---
@@ -27,3 +27,4 @@ Where: `anthill-harness/src/core/engine/metrics.ts` (the `descents:` line of `fo
 
 ## Log
 - 2026-12-23T18:26:33Z new by worker:46e4689d
+- 2026-12-23T18:26:33Z reporter: worker → supervisor
