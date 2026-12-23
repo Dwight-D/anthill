@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-12-22 (row concept; next experiment on portal)
+Updated: 2026-12-23 (direction after portal-see1: concepts, thinking instructions, naming)
 
 > The supervisor's survival file: user intent ONLY â€” goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -34,6 +34,18 @@ Updated: 2026-12-22 (row concept; next experiment on portal)
   bulk reads to small under the threshold (D7). Rung 3 CLI patches (`E:\Dev\harness-runs
 ung3\patches`,
   ANT-3/4/50) await the user's merge decision.
+- **Direction after `portal-see1` (user, 2026-12-23).** The run gave no better result than a plain
+  claude run and cost more tokens. The user's reading: context management is shown to work (not yet
+  resource-efficient); what is missing is a different kind of thinking, which will not emerge from
+  the structure alone. Wanted: start from a high-level goal, work through sub-goals, hypotheses and
+  experiments down to small steps, keep asking what the most valuable improvement is right now, do
+  it, re-assess; never lock in a path or a task list. Parts of a goal (game: art direction, assets,
+  mechanics, levels) are raised to a baseline in increments and revisited, not done once. The top of
+  the stack keeps goals and the why; details of the work drop off. Order of work: (1) revisit the
+  concepts against this vision, without attachment to what exists; (2) specific instructions for how
+  to think and approach problems in the harness; (3) rename the tools and terms to more colourful
+  language that nudges that thinking. Descents keep the parent context for now; when to keep or
+  drop it is an optimisation for later. Be more ambitious.
 - **How we work on the harness (user, 2026-12-22).** The harness is to be very focused on
   abstractions that can be conveyed to the agents; be deliberate and get them right. We mainly
   refine ideas and concepts rather than harness code and prose, and that holds for all work

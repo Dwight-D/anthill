@@ -1,269 +1,116 @@
-# Anthill harness — operating vision
+# Anthill harness: vision
 
-Date: 2026-12-21. Status: the original operating model, kept as background. **The current
-concepts are in `CONCEPTS.md`** (2026-12-22). What still holds from this document: the stack of
-bounded levels, distil then rewind, details in stores, bounded context (§1, §2.1–2.3, §2.7, §6).
-What has been replaced: the checkpoint contract (§2.4), judgement and verdict (§2.6), task lists
-as the unit of descent (§2.5), and a mandatory aligned goal definition (§3); a level now holds a
-want, facts and open questions, descends with one question and restates on the answer.
+Date: 2026-12-23. This document says why the harness exists and why it has the shape it has, in
+the user's framing of 2026-12-23. The ideas an agent is given are in `CONCEPTS.md`; how it is
+built is in `HARNESS_SPEC.md`. The first version of this document (2026-12-21: pins, breadcrumbs,
+the checkpoint contract, verdicts, a landing-page example) described an earlier model and is in
+the git history.
 
----
+## 1. The aim
 
-## 1. What the harness is
+Longer work, with a broader scope, under less supervision. A person sets a high-level goal with
+many parts feeding into it, looks in now and then, and gets work that held its direction.
 
-The Anthill harness drives a goal to an outcome with an agent whose working
-memory is a **hierarchical context stack**. The top of the stack holds what
-the agent cares about most abstractly and most durably: the goal and the
-values by which outcomes are weighed. Each level below holds a narrower,
-more concrete piece of work. The agent moves down the stack to increase
-resolution (from abstract goals to concrete actions) and back up the stack
-to judge results against the intent that produced them.
+The aim is not to replace what one session already does well. It is autonomy and better output
+at a level of ambition where one session stops coping. Small trials come first only to show the
+method is viable before days are spent on a large one.
 
-Context holds only steering information: pinned statements of intent,
-criteria, the latest distilled result, and the current next-step note.
-Everything bulky — surveys, reports, task lists, code, logs — lives in
-persistent stores, and the stack references it by path.
+## 2. What goes wrong without it
 
-The mechanism is general. Driving a broad, open goal to an aligned outcome
-(section 4) is one workflow it supports; executing a given plan, fixing a
-defect, or researching a question are others built from the same parts.
+A plain session keeps what is recent. Its context either rots as it fills, or shifts at each
+compaction in a way nobody chose. What the agent worked on last survives. Why it was doing it,
+and how it got there, fade. A high-level goal turns into the details of some small step on the
+way.
 
----
+Such a session also almost never changes direction. It steers further and further along the path
+it is on, unless a person turns up to steer it, or a set of workflow rules is bolted on to force
+a turn.
 
-## 2. The mechanism
+## 3. The kind of work it is for
 
-### 2.1 Levels, pins and breadcrumbs
+Take making a game. It needs art direction, assets, game mechanics, level design. None of these
+is done once and finished. Each is brought to some baseline, then the others are, then each is
+raised again, and after that the work goes wherever it is most needed: from grey boxes and
+concept demos to a prototype, to a vertical slice, to experiments with the systems, a loop that
+adds polish a little at a time.
 
-The stack holds two kinds of content:
+Other product work has the same shape. A task list worked off in order does not fit it, because
+what is worth doing next depends on how the last thing turned out.
 
-- **Pinned statements** are durable. A pinned statement records an aligned
-  intent at one level: what is wanted, the criteria by which success is
-  observed, and the judgements and values that shaped it. It stays on the
-  stack for as long as work under it continues, and every deeper level sees
-  it.
-- **Breadcrumbs** are temporary. A breadcrumb is a short next-step note
-  placed one level deeper than the statement it serves ("work through tasks
-  1-3, then submit for critique"). It guides the agent's next moves and is
-  replaced as soon as the agent moves on.
+## 4. What is wanted from the agent
 
-Pins preserve the absolute things the agent cares about; breadcrumbs lay a
-trail it follows into the near future.
+An agent that starts from the goal and works down through sub-goals, hypotheses and experiments
+to details and small steps. At every point it reasons about what the most valuable improvement
+is right now, does that, and then judges again. It does not lock onto one path or a list.
 
-### 2.2 Pinning with a rewind
+It knows what it is doing and why. It asks whether the work is producing value, and whether
+something else would be worth more for the moment.
 
-Reaching a pinnable statement takes work: reasoning, exploration, reading,
-probing, asking. Once the statement is reached, that work has served its
-purpose. The agent writes the statement so that it explicitly captures the
-judgements and values the exploration produced, then **rewinds**: the
-context rolls back to the last checkpoint, and the statement is pinned there
-in place of all the exploration. Its breadcrumb goes one level deeper. When
-the agent resumes from the rewound context, it sees the pin and the
-breadcrumb, and nothing of the exploration except what was recorded in
-stores.
+What to build is not assumed at the top. It is derived from the goal and the reasons by small
+experiments and research, and it gets more concrete the closer the work comes to actual steps.
 
-### 2.3 Checkpoints
+## 5. Why a stack
 
-Every pin forms a **checkpoint**: a restorable conversation position at
-which the stack holds exactly the pinned statements down to that level. Work
-always resumes from a checkpoint, never from the tail of a long exploration.
-A checkpoint can be restored to: re-entering it yields the same pinned
-context, so a failed or abandoned line of work below it costs nothing above
-it.
+The top-level reasoning has to last: the goals, the why, and to a lesser degree the what. The
+work needed to answer the questions, run the experiments and build the steps can be thrown away
+once it has given its result.
 
-### 2.4 The checkpoint contract
+So the context is a stack in which the start stays and the end drops off, the reverse of a
+conversation. The framing remains; the detail under it is removed when it has served. This is
+meant to keep the agent on what matters.
 
-At every checkpoint — every time the agent pins a statement and descends —
-the agent states three things:
+Each direction of work is an entry beside the others at one level: the row. The entries are
+different ways of giving value toward the same goal at that level of abstraction. The agent goes
+down into them one at a time (or several at once; that changes nothing in the idea).
 
-1. **Approach** — how it wants to proceed at the next level down.
-2. **Success check** — how it will determine whether the descent yielded a
-   successful outcome: the criteria it will judge the returned result by.
-3. **After** — what it will do once the descent returns: descend into a
-   further subgoal, or unravel back up to evaluate against a higher goal or
-   choose a new direction.
+## 6. What a descent is
 
-The contract is what makes the later judgement possible: the agent that
-receives the result is the agent that set the criteria.
+A descent is a way to make progress on the parent's goal or question without loading the parent
+with detail. It is thinking handed to a parallel self.
 
-### 2.5 Descent
+Every descent from one level starts from the same shared understanding and takes it in its own
+direction. So the reasons for the work travel down with it, which a written brief to a separate
+agent never fully manages. Only the output comes back.
 
-Descent increases resolution. At each level the agent either acts directly
-(edits, commands, small delegated jobs) or narrows further: it surveys or
-probes the area, analyses what it finds until it reaches a conclusion on
-the next step, records findings as a task list and a report in the stores,
-and distils its chosen approach into a statement. It pins that statement
-with a rewind, references the task list and report from it, and leaves a
-breadcrumb for the level below.
+The parent then judges again what the output means for the whole idea and approach. A return can
+kill other entries on the row, show the parent's own goal to be wrong and send that up a level,
+call for further probes, encourage a way to move toward building and refinement, or let the
+frame go sideways to the next entry of a sequence it had bet on.
 
-### 2.6 Return and judgement
+This is the cornerstone. Understanding moves up to the point in the tree where it matters, the
+approach is adjusted from there, only the lower parts that still matter are kept, and the agent
+goes down again from the new understanding. The tree is short-lived and pruned often.
 
-When the work at a level is done (or cannot continue), the agent distils its
-outcome into a short **status report** — what was achieved, what changed
-(by reference), how it measures against the criteria it was given, what
-remains — and submits it upward with a rewind. The level below disappears
-from context; only the report travels up.
+Whether a child keeps the parent's context or starts without it is a matter of tuning. Keeping
+it is the natural fit and the starting point. It should stop paying past some size of context,
+and for work that gains nothing from the background: mechanical tasks, unbiased reviews.
 
-The agent at the level above resumes from its own checkpoint: it is, in
-effect, the **past agent** that pushed the work, holding exactly the intent
-and criteria it had then. It reviews the report against the success check
-it stated and gives a **verdict**:
+## 7. Method, not only structure
 
-- **Satisfied** — it folds the result into its state (marks tasks done,
-  updates its task list, plan or checkpoint) and picks the next step.
-- **Not satisfied** — it sends the work back down with what is missing, or
-  changes direction.
+The structure does not produce this way of thinking by itself. Runs so far showed agents using
+the stack to carry out an ordinary one-shot build with extra steps. So the harness gives its
+agents explicit instructions for how to approach a problem (`CONCEPTS.md` §2 and §3): say what
+you expect before you send work down, report against it, restate and choose again after every
+return, name what you cannot judge.
 
-Having folded the result, it follows its contract's "after": either it
-descends again into a new subgoal, or it unravels further up — itself
-submitting a report to the level above — until, at the top, the outcome is
-evaluated against the original goal definition.
+The method stays loose where it can. It fixes the moments at which an agent must stop and judge.
+It does not sort work into kinds or prescribe techniques, so that a model can do what it is
+naturally good at.
 
-### 2.7 Stores
+## 8. Where this stands
 
-Stores hold everything the stack only references: the goal definition, the
-plan, task lists (deterministic status, acceptance, evidence), reports and
-notes, survey results, and the event log. Stores make any rewind safe:
-nothing that matters lives only in a discarded context.
+- Shown: the handling of context works. Levels stay bounded and a run holds its goal.
+- Not shown: better results than a plain session. The last comparison found none, at a higher
+  cost (`analysis/2026-12-23-portal-see1-vs-naive.md`).
+- Not yet efficient: tokens per result. Expected to yield to refinement, after the method.
+- Next: the concepts of 2026-12-23 in the prompt and tools, then a run judged by behaviour:
+  whether the agent changes course on evidence (`CONCEPTS.md` §6).
 
----
+## 9. What holds from the mechanism
 
-## 3. Goal definition and alignment
-
-Every run starts by turning the given goal into a **goal definition**: a
-statement clear enough that outcomes can be weighed or observed, even if
-only qualitatively. The agent reasons about what achieving the goal means
-and expands it into:
-
-- the **intent** — what the goal means in this context;
-- **criteria** — observable signs by which an outcome is judged better or
-  worse, and by which "done" is recognised;
-- **values and judgements** — priorities and trade-offs (what matters more,
-  what to avoid);
-- a **baseline** where useful — how things stand now, so that later
-  evaluation can compare against it;
-- **scope** — what is in and out.
-
-The agent derives the definition by itself when it has guidance (a plan
-with acceptance criteria, project documents, conventions, prior decisions),
-or asks the user when it does not. The definition is **aligned** with the
-user before it is pinned: either the user confirms it, or the input itself
-carries the user's alignment (a plan the user wrote is an aligned
-definition). Once aligned, the definition becomes the run's top-level
-agenda item: it is pinned at the top of the stack with a rewind, replacing
-all the reasoning and exploration that produced it, and its breadcrumb
-names the first step.
-
----
-
-## 4. Worked example: improving a landing page
-
-The user gives a broad goal: "improve the landing page on the website".
-
-**Define.** The agent reasons about what "improve" means here. Reading the
-site, the project's documents and any guidance, it concludes that the page
-should look more professional, be easier to digest and understand, and
-convince visitors to spend five minutes trying the project in the browser.
-It frames this as three high-level goals — visual design, informational
-content, legibility — with observable criteria for each (e.g. "a visitor
-can say what the project does after reading the first screen"; "the
-try-in-browser action is visible without scrolling"). Lacking guidance on
-priorities, it asks the user, who confirms the definition and ranks
-informational content first.
-
-**Pin.** The agent writes the aligned goal definition, capturing the
-criteria and the user's ranking, and rewinds: the definition is pinned at
-the top of the stack, the exploration is gone, and a breadcrumb one level
-deeper reads "survey the page against the three goals; start with
-informational content". Its checkpoint contract: approach — survey, then
-work goal by goal in priority order; success check — each goal's criteria
-observably met; after — unravel to the top and evaluate the whole page
-against the definition.
-
-**Descend.** Following the breadcrumb, it surveys the page to see what is
-in most dire need, probing deeper until it reaches a conclusion: the
-opening copy does not say what the project is, and the try-it link is
-buried. It writes a task list of findings (tasks 1-3) and a short report,
-distils its chosen approach — "rewrite the hero copy and surface the
-try-it link; criteria: one-sentence statement of purpose above the fold,
-try-it button visible without scrolling" — and pins it with a rewind,
-referencing the task list and report. The breadcrumb below: "work through
-tasks 1-3, then submit for critique".
-
-**Work.** At the deepest level it edits the page, delegating narrow jobs
-(copy variants, a screenshot check) to cheaper helpers. When tasks 1-3 are
-done, it distils the outcome — what changed, where, and how each criterion
-is met — and submits that status report upward with a rewind.
-
-**Judge.** The level above resumes from its checkpoint, holding the
-approach and criteria it pinned. It reviews the report against them. The
-purpose statement is there, but the button still needs scrolling on
-mobile: it sends the work back down with that gap. The second report
-satisfies the criteria; it folds the result in (tasks 1-3 done, content
-goal marked met in its task list and checkpoint) and consults its "after".
-
-**Next or unravel.** Visual design and legibility remain, so it descends
-into the next subgoal with a new pin, criteria and breadcrumb. When all
-three are done, it unravels to the top and evaluates the page against the
-goal definition and the baseline it recorded at the start, then reports
-the run's outcome to the user.
-
----
-
-## 5. Workflows
-
-The parts above — goal definition, pins, breadcrumbs, checkpoints, the
-checkpoint contract, descent, return and judgement, stores — form the
-general mechanism. A workflow is a particular way of using them:
-
-- **Open goal to aligned outcome** — the landing-page pattern: define and
-  align, then descend and judge.
-- **Plan execution** — a user-written plan is the aligned goal definition;
-  its deliverables and acceptance criteria seed the task list and the
-  criteria, and the agent descends task by task.
-- Others (defect fixing, research, review) supply their own definition
-  step, criteria and depth, on the same stack.
-
----
-
-## 6. Principles
-
-- **Distil, then rewind.** Exploration is spent once it yields a statement;
-  the statement, not the exploration, carries forward.
-- **Pins hold values; breadcrumbs hold moves.** Durable intent and
-  judgement go in pins; transient next steps go in breadcrumbs.
-- **The judge is the one who set the criteria.** Results are evaluated by
-  the level that asked for them, from the checkpoint where it asked.
-- **Every descent has a contract.** No push without an approach, a success
-  check and an "after".
-- **Details live in stores.** Context carries references, not content.
-- **Bounded context.** Every level runs under a hard context cap; the stack
-  shape is what keeps each level small.
-
----
-
-## 7. Glossary
-
-Vision terms and their counterparts in the build spec (`HARNESS_SPEC.md`).
-
-| Vision term | Meaning | Spec term |
-|---|---|---|
-| Context stack | The hierarchy of levels from goal to concrete work | Stack (`run.json.stack`) |
-| Level | One bounded context with one purpose | Frame (`background`, `root`, `step`) |
-| Pinned statement | Durable aligned intent at one level | Frame head (`head.md`); the root head carries the goal definition |
-| Checkpoint | Restorable position holding the pins down to a level | Anchor (frame id + anchor version, a `Continuation`); restore via `resume --from` is a later milestone (spec §16) |
-| Checkpoint contract | Approach, success check, after | Head-turn approach (`approach.md`) and the push contract (criteria, then) |
-| Pinning with a rewind | Replace exploration with a statement and resume from a checkpoint | Push (child head = pinned statement) and rewind to the anchor |
-| Breadcrumb | Temporary next-step note one level deeper | Cycle message "Next" section, from the frame's current next-step note |
-| Descent | Moving to a narrower level | Push (`handoff`, context `inherit`) |
-| Unravel / return | Submitting a distilled outcome upward | Pop (`complete_step` / `fail_step`) |
-| Status report | Distilled outcome plus measurement against criteria | `complete_step` summary, outcome, files, assessment |
-| Past agent | The level above, resumed from its checkpoint | Parent frame's next cycle from its anchor |
-| Judgement / verdict | The past agent's review against its criteria | `judge_step` verdict |
-| Folding into state | Recording the accepted result | Task status and evidence, `plan.md`, notes |
-| Goal definition | Intent, criteria, values, baseline, scope | Background frame output, or the plan file's acceptance items (D8); `charter.md` |
-| Agenda item (top level) | The pinned goal definition | Root head "Goal definition" section |
-| Survey / probe | Exploration that narrows the next step | Step frame or fresh `handoff` doing read-only work |
-| Task list | Findings turned into units of work | Task store (`tasks/T-NNNN-*.md`) |
-| Report | Written findings referenced from a pin | Note (`notes/<slug>.md`), referenced by path |
-| Cheaper helper | Narrow job on a smaller model and context | Fresh child (`handoff` context `fresh`, tiers) |
-| Asking the user | Alignment or a decision only the user can make | Escalation (`escalate`, `resume --answer`) |
+- A stack of bounded levels, each with one purpose and a hard cap on context.
+- A level resumes from its own frame when a level below returns; the work below is gone from
+  context.
+- Detail lives in files and is pointed to, never carried.
+- It is not tied to code: the same ideas must serve a 3D model, a communication plan, a brand
+  strategy.

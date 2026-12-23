@@ -262,3 +262,20 @@ waiting for data).
   item 4); a read-only child returns its findings in its answer, since it cannot write a report.
 - **Evidence.** `analysis/2026-12-22-factory-accept1.md`, `analysis/2026-12-22-perf2-revised-mode.md`;
   `DESCENT_SPEC.md` §7 decision 12.
+
+## D16. What drives a frame: value, not unknowns (concepts rewritten 2026-12-23)
+
+- **Options.** (a) A line of questions: a frame descends for what it does not know, and the
+  structure ends when the unknowns run out (D12, D15, `DESCENT_SPEC.md`). (b) A frame holds a row
+  of bets and always makes the move worth most now, judging again after every answer.
+- **In force: (b)** (user, 2026-12-23; `CONCEPTS.md`). Not yet in the prompt or the code.
+- **What it reverses.** One row of bets replaces questions, open questions and the two kinds of
+  row (D15). A descent carries the frame's expectation, which is its own guess and not a contract;
+  there is still no verdict on a return (`DESCENT_SPEC.md` §7.2). A child starts from the parent's context by default (`DESCENT_SPEC.md` §7.6 had the
+  line as default). A child may return early with a finding that its want no longer holds.
+  A frame names the assumptions it cannot check itself.
+- **Evidence.** `analysis/2026-12-22-naive-opus-baseline.md` (flat line once unknowns ran out),
+  `analysis/2026-12-22-factory-accept1.md` (first reading taken, no alternatives weighed),
+  `analysis/2026-12-23-portal-see1-vs-naive.md` (no better than a plain run, at higher cost).
+- **Open.** `CONCEPTS.md` §6: whether the rhythm appears at all, and whether it is the method or
+  the stack that pays.
