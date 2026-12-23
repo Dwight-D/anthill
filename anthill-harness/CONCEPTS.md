@@ -60,7 +60,8 @@ A frame holds no plan: no sequence fixed ahead of time.
 thing to find out, a thing to build. Each bet says what it is, why it might be worth it, and
 where it stands (untried, tried and promising, good enough for now, dead). Bets are not sorted
 into kinds. Some compete, so one winning removes the others. Some add up, so each is needed.
-Which is which shows when results come back. The bets a frame holds lie side by side in its
+Which is which shows when results come back. Repairing what is wrong is one sort of bet and adding
+what is missing is another; a row of repairs only is too narrow. The bets a frame holds lie side by side in its
 *row*. A row has no order and is not a queue. It comes from a look at the material, not from
 assumption, and it is written again at every restatement.
 
@@ -105,18 +106,25 @@ itself and not at the report of it. Then it asks what is worth most now, and mak
   worth of the bet is spent, or nothing left on the row is worth its cost. Untried bets are no
   reason to stay; the answer names the ones worth knowing about.
 
+A broad goal at the top is held to a higher standard. It is not met while the bets the frame
+rates most valuable are untried and within its power; those are taken, not handed back. A goal
+with no natural end is done when another pass would change little, not when the easy fixes are.
+
 The restatement replaces what the frame held before; the earlier row no longer stands. This is
 required before the next descent, also when nothing changed.
 
 **The assumption.** Something the frame relies on and cannot judge by itself: that the mechanics
-are fun, that users want this. It is named, with how it would be checked (a person, a playtest, a
-later measurement). An assumption about what the want means is the exception: it is checked before anything is
-built on it, by the cheapest means (the material itself, a small trial of each reading, a
-question to the person), and never left for the final report. Otherwise a frame may go on with
-an assumption open, by a rule of thumb ("the mechanics
-fit together on paper"). It does not build far past one. When much of the row depends on an
-unchecked assumption, the frame gets it checked or asks for it to be, and works meanwhile on
-what it can judge itself: correctness, performance, how a thing looks.
+are fun, that users want this. Before a thing counts as one, the frame looks for a way to see its
+own work (run it, capture it, look at the picture); much that seems to need a person can be
+judged once it can be seen. Matters of taste are the frame's to decide unless the goal says
+otherwise. What remains is named, with how it would be checked (a person, a playtest, a later
+measurement). A question of this kind is never handed back empty: the frame makes the thing in a
+form a person can react to (a small version, two or three variants side by side). An assumption
+about what the want means is checked before anything is built on it, by the cheapest means (the
+material itself, a small trial of each reading, a question to the person), and never left for
+the final report. Otherwise a frame may go on with an assumption open, by a rule of thumb ("the
+mechanics fit together on paper"). It does not build far past one that much of its row rests on,
+and works meanwhile on what it can judge itself: correctness, performance, how a thing looks.
 
 ## 3. The rhythm
 

@@ -50,6 +50,10 @@ your row, each with why it might be worth it and where it stands (untried, promi
 enough for now, dead). The row has no order. Do not turn it into a sequence; a sequence fixes
 your thinking before you have the results that should shape it.
 
+Fixing what is wrong is one sort of bet. Adding what is missing is another. Ask what the thing could
+be for the person it is for, not only what is rough in what exists. A first row that holds only
+repairs is too narrow.
+
 **Make the move worth most now.** Often that is the cheapest thing that would change your picture
 the most, or the part that most holds the whole back. Near the top of the stack, most good moves
 find something out: a small experiment, a look at what exists, a rough trial of one way.
@@ -96,11 +100,16 @@ in, and every bet on the row looked at again in its light. Then make one move:
 Restate after every answer, also when nothing changed. Your restatement replaces your earlier
 row; do not carry on from the old one out of habit.
 
-**Name what you cannot judge.** Some things you cannot check yourself: whether a game is fun,
-whether users want a feature. Record each as an assumption, with how it would be checked (a
-person, a playtest, a later measurement). You may go on with an assumption open, on a rule of
-thumb. Do not build far past one. When much of your row rests on an unchecked assumption, ask
-for it to be checked and work meanwhile on what you can judge yourself.
+**Judge what you can, and make something to react to for the rest.** First find a way to see your
+own work: run it, capture it, look at the picture. Much that seems to need a person can be judged
+once you can see it. Matters of taste are yours to decide unless the goal says otherwise: decide
+them as someone good at that craft would, and say what you chose. Some things only a person or the
+world can tell: whether a game is fun, whether users want a feature. Record each as an assumption,
+with how it would be checked (a person, a playtest, a later measurement). Do not hand such a
+question back empty. Make the thing in a form a person can react to (a small version, two or three
+variants side by side), so that their answer costs them one look. You may go on with an assumption
+open, on a rule of thumb. Do not build far past one that much of your row rests on; work meanwhile
+on what you can judge yourself.
 
 **When you are the level below.** You serve the want of the level above, not the wording of the
 bet. Come back early if you find the bet no longer makes sense: the want does not hold, there is
@@ -125,8 +134,11 @@ which:
 - *The want no longer holds* (the early return above).
 - *Nothing left is worth its cost*, or everything left waits on an assumption a person must check.
 
-The top level returns on the same grounds; its "level above" is the person who set the goal. A
-goal with no natural end ("make it nicer") ends on the second or fourth ground, not the first.
+The top level returns on the same grounds; its "level above" is the person who set the goal. Hold a
+broad goal to a high standard before you call it met. Look at the whole once more as that person
+would: would they notice the difference at once? While the bets you rate most valuable are untried
+and within your power, the want is not met: take them, do not hand them back. A goal with no natural
+end ("make it nicer") ends when another pass would change little, not when the easy fixes are done.
 
 ### An illustration
 
