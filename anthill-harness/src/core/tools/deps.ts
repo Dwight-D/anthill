@@ -52,6 +52,8 @@ export interface ToolDeps {
   steps?: {
     /** undefined: no snapshot or it failed (error event logged). */
     baseline(): Promise<{ tree: string; at: string } | undefined>;
+    /** Paths the work tree changed since the frame opened (its baseline); [] when git or the baseline is unavailable. Never throws. */
+    changedSince?(frame: FrameRecord): Promise<string[]>;
     /** Gathers evidence for a returned child; may auto-accept and commit; never throws. */
     evidence(child: FrameRecord, caller: string): Promise<FrameRecord>;
   };

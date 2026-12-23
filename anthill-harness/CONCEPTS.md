@@ -75,7 +75,7 @@ passes or fails. It exists so that the frame can be surprised.
 The frame also chooses what the child starts from: *my context* (the default), so that the child
 works from the same understanding and the same reasons; or *the line* only, when shared
 background would not help or would bias (mechanical work, an unbiased review). And it chooses
-whether the child may change things or only read, and which model it runs on.
+whether the child may change things or only look and run (read-only: it may build and run but leaves the project as it found it), and which model it runs on.
 
 **The answer.** What comes back:
 

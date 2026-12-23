@@ -142,6 +142,7 @@ fail_step or escalate per cycle; never commit; when to escalate.)
 - The child's first message shows the parent's expectation and worth alongside the bet.
 - The harness refuses a descend until the frame has restated (it does today), and the restated
   row replaces the stored one.
+- A read-only frame has the shell: it may build and run, must leave the project as it found it, and writes what it needs outside the project (a temporary directory). The harness refuses its answer, naming the paths, while the work tree differs from how it found it.
 - Root tools (`lead.rootTools`) stay on: "look first" needs them.
 
 ## C. Left out, and why

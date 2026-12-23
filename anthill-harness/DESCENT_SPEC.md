@@ -52,7 +52,7 @@ the bet is settled or about that much is spent). Two choices remain:
   fork of the parent's context. Or *the line* (`from: "line"`): the line and the bet, nothing else
   of the parent; right for mechanical work or an unbiased review. A context fork is refused when
   the parent's anchor is at the soft threshold; the message names `from: "line"`.
-- **Whether the child may change things.** *Read-only* children look at the material and report;
+- **Whether the child may change things.** *Read-only* children may build and run but must leave the project as they found it (the harness checks the work tree on answer), and report;
   others may build, run and change. A child says in its answer what it left in the world.
   `tier` picks the model only.
 
@@ -82,8 +82,8 @@ its own context, and descends when the detail would crowd out its view of the wh
 are independent and the harness keeps them so:
 
 - **Which model** a child runs on: chosen for how hard the bet is, and cost (D1).
-- **Do or descend.** Every frame has both: the tools to work on the material (reading always;
-  changing unless it was opened read-only) and the frame tools.
+- **Do or descend.** Every frame has both: the tools to work on the material (reading and the shell always;
+  edit and write unless it was opened read-only) and the frame tools.
 - **Depth.** Position on the stack, nothing more. A frame on the last level is not offered descend.
 
 A frame that would hand its whole want down unchanged does the work itself.

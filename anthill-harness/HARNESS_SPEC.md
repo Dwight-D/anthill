@@ -1128,7 +1128,7 @@ two groups of tools.
 
 - **Tools by depth and rights.** The frame tools `state`, `descend`, `answer`, `fail_step`,
   `escalate` (plus the `map_*` tools when `lead.map`) and the built-ins to work on the material:
-  `read`, `glob`, `grep` always; `edit`, `write`, `shell` unless the frame was opened read-only. A
+  `read`, `glob`, `grep`, `shell` always; `edit`, `write` unless the frame was opened read-only. A
   frame on the last level (`depth == limits.maxDepth`) is offered the same list without `descend`,
   so no frame is left with neither material tools nor a way down. Each frame is told its depth and
   how many levels remain (`## Depth` in its head and in every cycle message); a read-only frame is
@@ -1155,9 +1155,12 @@ two groups of tools.
   is refused and the message names `from: "line"`. `from: "line"` gives the child a head with the
   line, its bet, never the parent's other bets or conversation. The child's head shows the
   bet and why, what it is for, the parent's expectation, what the result would change, the worth
-  and the bar. `readOnly: true` opens a child with `read`, `glob`, `grep` that changes nothing; its
+  and the bar. `readOnly: true` opens a child with `read`, `glob`, `grep`, `shell` (no `edit`, `write`) that may build and run but may not change the project; its
   children are read-only too (`readOnly: false` is refused), and an omitted `readOnly` inherits. A
-  read-only child cannot write files: it returns its findings in its answer. `tier` picks the model
+  read-only child writes what it needs outside the project (a temporary directory) and returns its
+  findings in its answer. The harness snapshots the work tree when the frame opens (the project may
+  already be dirty); an `answer` while the tree differs from that snapshot is refused with the
+  changed paths, and is accepted once the frame has restored them (no snapshot or no git: no check). `tier` picks the model
   only; a read-only child without a tier defaults to `lead.inquiryTiers.survey`, others to
   `models.child` (default `medium`; the root and plan mode keep `models.frame`). Every descent
   pushes an on-stack child (a record-and-attach like `handoff` inherit). `inquire` stays in plan
@@ -1173,7 +1176,7 @@ two groups of tools.
   `none`, `nothing`, `no`, `no surprise`, `n/a` count as no surprise in events and metrics.
 - **Commit.** The answer of a frame that may change things (not read-only; the root included)
   commits the work tree (`<frame id>: <bet>`, body = happened, `Surprise:`, `Left:`, `Ground:`) and
-  adds `commit <sha>` to the answer's pointers; a read-only frame never commits. A parent's own
+  adds `commit <sha>` to the answer's pointers; a read-only frame never commits (its work tree is checked against its opening state instead). A parent's own
   uncommitted changes at descent time end up in its child's answer commit; accepted for now.
 - **Run record.** `<run>/line.md` is an append-only journal of every state, descent and return; a
   state prints `Want:`, `Picture:`, `Bar:`, `Row (laid out|changed|unchanged):` and `Assumptions:`;

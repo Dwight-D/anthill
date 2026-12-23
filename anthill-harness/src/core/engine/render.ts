@@ -211,7 +211,7 @@ export function renderDescentHead(a: DescentHeadArgs): string {
       ? `A fork of ${a.parent}'s context: you continue from what ${a.parent} knew, with the bet below.`
       : `The line and your bet below; you see nothing else of ${a.parent}'s work.`;
   const rights = a.readOnly
-    ? 'Read-only: read, glob and grep. Change nothing; children you open are read-only too. You cannot write files: return what you found in your answer.'
+    ? `Read-only: you may build and run (read, glob, grep, shell), but must leave the project as you found it: the harness refuses your answer while the work tree differs from how it was when you opened. Write anything you need outside the project, in a temporary directory (${a.scratch ?? 'a scratch directory'}). Children you open are read-only too. Return what you found in your answer.`
     : `You may build, run and change. Say in answer (left) what you left in the world. The harness commits the work tree when you answer. Put throwaway files under ${a.scratch ?? 'a scratch directory'}.`;
   let out =
     `# Frame ${a.frameId} (depth ${a.depth}), opened by ${a.parent} to take one bet\n` +

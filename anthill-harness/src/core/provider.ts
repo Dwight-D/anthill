@@ -4,7 +4,7 @@ export type Tier = 'small' | 'medium' | 'large';
 export type Builtin = 'read' | 'write' | 'edit' | 'shell' | 'glob' | 'grep';
 export const ALL_BUILTINS: readonly Builtin[] = ['read', 'write', 'edit', 'shell', 'glob', 'grep'];
 /** The built-ins of a read-only frame: read the material, change nothing. */
-export const READ_ONLY_BUILTINS: readonly Builtin[] = ['read', 'glob', 'grep'];
+export const READ_ONLY_BUILTINS: readonly Builtin[] = ['read', 'glob', 'grep', 'shell'];
 
 /** Opaque per-anchor token. The core stores it in frame.json and never inspects `opaque`. */
 export interface Continuation {

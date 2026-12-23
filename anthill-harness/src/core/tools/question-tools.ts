@@ -188,9 +188,9 @@ export function descendTool(deps: ToolDeps): ToolDef {
       'changes: which other bets the result would lift or kill. ' +
       'worth: how much it is worth; the child comes back when the bet is settled or about that much effort is spent. ' +
       'from: context (default; the child starts from your context) or line (only the line and the bet: for mechanical work or an unbiased review). ' +
-      'readOnly: true opens a child that reads and reports and changes nothing (default false: the child may build, run and change; the harness commits the work tree when it answers). ' +
+      'readOnly: true opens a child that may build and run but leaves the project as it found it, and reports in its answer (default false: the child may build, run and change; the harness commits the work tree when it answers). ' +
       'tier: small, medium or large; it picks the model only, by how hard the bet is and by cost. The child runs on the medium model unless you pass a tier. scope: where to read. refs: files the child needs. ' +
-      'A read-only child cannot write files: it returns its findings in its answer. ' +
+      'A read-only child has the shell but no edit or write tool and must write anything it needs outside the project (a temporary directory); its answer is refused while the work tree differs from how it found it, and it never commits. ' +
       'It ends your cycle; the answer opens your next one. Restate your frame after each answer before you descend again.',
     schema: {
       bet: z.string().min(1),
@@ -285,7 +285,7 @@ export function answerTool(deps: ToolDeps): ToolDef {
   return defineTool({
     name: 'answer',
     description:
-      `Return from this frame: happened (what happened, against what was expected; at most ${lead.maxAnswerFacts} statements; longer detail goes in a report file named in pointers; a read-only frame cannot write: merge instead), ` +
+      `Return from this frame: happened (what happened, against what was expected; at most ${lead.maxAnswerFacts} statements; longer detail goes in a report file named in pointers; a read-only frame leaves no files in the project: merge instead), ` +
       'surprise (what surprised you, or none), ' +
       'left (what you left in the world: nothing, or the thing that now exists, with something the level above can look at), ' +
       'above (anything that matters higher than the level above, optional), ' +
@@ -310,7 +310,7 @@ export function answerTool(deps: ToolDeps): ToolDef {
       if (a.happened.length > lead.maxAnswerFacts) {
         if (descentReadOnly(frame.descent)) {
           return fail(
-            `too many statements in happened: ${a.happened.length}, max ${lead.maxAnswerFacts}. Keep the ${lead.maxAnswerFacts} that matter most and merge the rest into them; a read-only frame cannot write a report file.`,
+            `too many statements in happened: ${a.happened.length}, max ${lead.maxAnswerFacts}. Keep the ${lead.maxAnswerFacts} that matter most and merge the rest into them; a read-only frame leaves no report file in the project.`,
           );
         }
         const report = join(runDirOf(deps, ctx), 'scratch', ctx.frameId, 'report.md');
@@ -323,6 +323,15 @@ export function answerTool(deps: ToolDeps): ToolDef {
         return fail('say what you left in the world (left): nothing, or the thing that now exists');
       }
       if (!(GROUNDS as string[]).includes(a.ground)) return fail(`ground is ${a.ground ?? 'missing'}; it is one of ${GROUNDS.join(', ')}`);
+      if (descentReadOnly(frame.descent) && deps.steps?.changedSince) {
+        const changed = await deps.steps.changedSince(frame);
+        if (changed.length > 0) {
+          const shown = changed.slice(0, 20).join(', ') + (changed.length > 20 ? `, and ${changed.length - 20} more` : '');
+          return fail(
+            `this frame is read-only and the project differs from how you found it: ${shown}. Restore these paths (undo your changes; put anything you need outside the project, in a temporary directory), then call answer again.`,
+          );
+        }
+      }
       const above = typeof a.above === 'string' && a.above.trim() ? a.above.trim() : undefined;
       const answer: Answer = {
         happened: a.happened,

@@ -206,6 +206,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     toolDeps.steps = {
       baseline: () => snapshot(session),
       evidence: (c, p) => gatherEvidence(session, c, p),
+      changedSince: (fr) => changedSince(session, fr),
     };
     const tools = frameToolset(toolDeps);
     const leadTools = leadToolset(toolDeps);
@@ -796,7 +797,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       const t = await s.tasks.update(taskId, { status: 'in-progress', frame: child.id }, f.id);
       await s.events.append({ type: 'task', frame: f.id, id: t.id, status: t.status, by: f.id });
     }
-    if (taskId && !child.baseline) {
+    if ((taskId || readOnlyOf(child)) && !child.baseline) {
       const baseline = await snapshot(s);
       if (baseline) child = await s.frames.update(child.id, { baseline });
     }
@@ -817,6 +818,19 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       ...(child.descent ? { toolCallsSinceState: (await parentTook(s, f)).calls } : {}),
       ...(child.baseline ? { baseline: child.baseline.tree } : {}),
     });
+  }
+
+  /** Paths changed in the work tree since the frame's baseline; [] when unavailable. */
+  async function changedSince(s: Session, fr: FrameRecord): Promise<string[]> {
+    if (!fr.baseline || !git.diffTrees) return [];
+    try {
+      const now = await snapshot(s);
+      if (!now) return [];
+      return (await git.diffTrees(fr.baseline.tree, now.tree)).files;
+    } catch (e) {
+      await s.events.append({ type: 'error', message: (e as Error).message, where: 'read-only check' });
+      return [];
+    }
   }
 
   /** Work-tree snapshot for a tasked child's evidence diff; undefined when unavailable or failed. */
