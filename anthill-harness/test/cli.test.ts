@@ -824,12 +824,27 @@ test('run under the default questions mode: state, descend, answer reach done th
   const scripts: Scripts = {
     'F-0001': [
       approach('root approach'),
-      once('state', { want: 'Improve the widget', facts: ['nothing measured yet'], open: ['what is cheap to measure?'] }),
-      once('descend', { question: 'What is cheapest to measure?', use: 'pick a baseline' }),
-      once('state', { want: 'Improve the widget', facts: ['nothing measured yet', 'timing is cheap'], open: [] }),
-      once('answer', { facts: ['widget improved'], left: 'nothing' }),
+      once('state', {
+        want: 'Improve the widget',
+        picture: ['nothing measured yet'],
+        row: [{ name: 'measure', why: 'timing may be cheap to measure', standing: 'untried' }],
+        assumptions: [{ what: 'timing is cheap', check: 'run the timer once' }],
+      }),
+      once('descend', {
+        bet: 'measure',
+        for: 'a baseline timing',
+        expect: 'timing is cheap to get',
+        changes: 'nothing',
+        worth: 'a cheap baseline is worth a few minutes',
+      }),
+      once('state', {
+        want: 'Improve the widget',
+        picture: ['nothing measured yet', 'timing is cheap'],
+        row: [{ name: 'measure', why: 'timing may be cheap to measure', standing: 'good-enough' }],
+      }),
+      once('answer', { happened: ['widget improved'], surprise: 'none', left: 'nothing', ground: 'want-met' }),
     ],
-    'F-0002': [approach('child approach'), once('answer', { facts: ['timing is cheap'], left: 'nothing' })],
+    'F-0002': [approach('child approach'), once('answer', { happened: ['timing is cheap'], surprise: 'none', left: 'nothing', ground: 'worth-spent' })],
   };
   await withCli(
     scripts,

@@ -120,7 +120,12 @@ for (const tier of ['small', 'medium', 'large'] as const) {
       for (const n of FRAME_TOOLS) assert.ok(names.includes(n), `lacks ${n}`);
       assert.ok(!names.some((x) => x.startsWith('task_') || x === 'plan_write' || x.startsWith('map_')), names.join(','));
       assert.ok(!existsSync(join(e.runDir(), 'charter.md')));
-      assert.doesNotMatch(req.system, /\b(look|try|make)\b/);
+      assert.doesNotMatch(req.system, /open questions?/i);
+      assert.doesNotMatch(req.system, /line of questions/i);
+      assert.doesNotMatch(req.system, /rows? of (alternatives|parts)|alternatives and parts/i);
+      const partA = req.system.indexOf('Hold bets, not a plan');
+      assert.ok(partA >= 0, 'part A is in the system prompt');
+      assert.ok(partA < req.system.indexOf('### Your tools'), 'part A comes before the tool mechanics');
     });
   });
 }
