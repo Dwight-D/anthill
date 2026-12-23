@@ -530,7 +530,7 @@ const noSurpriseAnswer = (fact: string, extra: Record<string, unknown> = {}) => 
 
 test('a run with readings and an answer without a surprise: readings in line.md, no Surprise line, resume message without one, not counted surprised', async () => {
   const queues: Queues = {
-    'F-0001': [stateCall('LINE-WANT', ['LINE-PIC']), descendCall(), stateCall('LINE-WANT', ['LINE-PIC', 'more']), rootAnswer()],
+    'F-0001': [stateCall('LINE-WANT', ['LINE-PIC']), descendCall(), stateCall('LINE-WANT', ['LINE-PIC', 'more']), noSurpriseAnswer('root finished')],
     'F-0002': [noSurpriseAnswer('QUIET-HAPPENED', { left: 'QUIET-LEFT' })],
   };
   await withEnv(queues, BASE, async (e) => {

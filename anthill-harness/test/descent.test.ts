@@ -428,7 +428,7 @@ test('renderState: shows want, picture, bar, bets and assumptions with their che
 });
 
 test('renderState: shows the readings when given', () => {
-  const out = renderState({ want: 'W', picture: ['P'], readings: ['READ-ALPHA', 'READ-BETA'], row: ROW } as never);
+  const out = renderState({ want: 'W', picture: ['P'], readings: ['READ-ALPHA', 'READ-BETA'], row: ROW, assumptions: [] });
   for (const s of ['READ-ALPHA', 'READ-BETA']) assert.match(out, new RegExp(s));
 });
 
