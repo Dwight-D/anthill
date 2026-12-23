@@ -103,8 +103,12 @@ naturally good at.
 - Not shown: better results than a plain session. The last comparison found none, at a higher
   cost (`analysis/2026-12-23-portal-see1-vs-naive.md`).
 - Not yet efficient: tokens per result. Expected to yield to refinement, after the method.
-- Next: the concepts of 2026-12-23 in the prompt and tools, then a run judged by behaviour:
-  whether the agent changes course on evidence (`CONCEPTS.md` §6).
+- Built (ANT-114, ANT-115): the concepts of 2026-12-23 are in the prompt and the tools.
+- Seen once, on an easy goal: the method at the top level. The agent looked first, laid out bets,
+  said what it expected, reported surprises and rewrote its row
+  (`analysis/2026-12-23-bets-probe1.md`).
+- Next: a run on a goal hard enough to need a change of course, judged by behaviour: whether the
+  agent changes course on evidence (`CONCEPTS.md` §6).
 
 ## 9. What holds from the mechanism
 

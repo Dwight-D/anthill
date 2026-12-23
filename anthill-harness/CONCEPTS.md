@@ -2,9 +2,9 @@
 
 Status: rewritten 2026-12-23 from the user's restatement of the idea; it replaces the 2026-12-22
 version ("a line of questions"). This is the one place that states the ideas the harness gives its
-agents. Where `DESCENT_SPEC.md`, `VISION.md`, `HARNESS_SPEC.md` or the prompt
-(`src/core/engine/prompts.ts`, `questionsSystem`) differ from this file, this file is right and
-they are behind. A change of concept is made here first, then in the prompt, which should use the
+agents. The prompt (`src/core/engine/prompts.ts`, `questionsSystem`; agreed text in
+`FRAME_PROMPT.md`) and the tools carry these ideas since ANT-114. `VISION.md` says why the harness
+has this shape. A change of concept is made here first, then in the prompt, which should use the
 same words and no others. What changed and why: `DECISIONS.md` D16.
 
 ## 1. What the harness is for
@@ -165,8 +165,8 @@ cannot descend and does the work.
 
 ## 5. What the runs have shown
 
-Each line is a finding with its record under `analysis/`. All runs so far were made under earlier
-versions of the concepts.
+Each line is a finding with its record under `analysis/`. All runs but the last were made under
+earlier versions of the concepts.
 
 - Prompt guidance alone does not stop a waterfall; removing the tools that record a sequence does
   (`2026-12-21-planning-probe.md`).
@@ -183,17 +183,27 @@ versions of the concepts.
   (`2026-12-23-portal-see1-vs-naive.md`). The user's reading: the context handling works; the
   different way of thinking did not appear from the structure alone.
 
+- Under these concepts, on an easy goal, the rhythm appeared at the root: bets laid out after a
+  look, every descent with an expectation, every answer with a surprise, a bar that moved, both
+  restatements changing the row. The surprises trimmed the row and did not change the approach;
+  the children stated no frame of their own (`2026-12-23-bets-probe1.md`).
+- A child that may only read cannot take a hands-on look. Read-only now means: may build and run,
+  leaves the project as it found it (bets-probe1; ANT-115).
+
 ## 6. Open, in order of importance
 
-1. **Does the rhythm appear?** The measure is behaviour, not output: whether a frame changes
-   course on evidence. To watch: descents that carry an expectation; answers that report a
-   surprise; restatements that change the row; a child that comes back early. A fair trial needs
-   a goal where the first reading is wrong or a finding on the way should change the approach.
+1. **Does a frame change course on evidence?** The rhythm itself has been seen once, on an easy
+   goal (bets-probe1). Not yet seen: a surprise that changes the approach, a child that comes
+   back early, a want handed back up. The measure is behaviour, not output; the run's metrics
+   count it (`behaviour:` line). A fair trial needs a goal where the first reading is wrong or a
+   finding on the way should change the approach.
 2. **Is it the method or the stack?** The three moments can be given to a plain session with
    subagents. If they do not help there, the stack will not rescue them; if they do, what the
    stack adds is the thing to measure.
-3. **Levels below the root.** Children have stated a frame once and then worked in one long
-   context. The rhythm has only been seen at the top.
+3. **Levels below the root.** Children state no frame and work in one long context; seen again
+   under these concepts (bets-probe1). The rhythm has only been seen at the top, and runs have
+   been two levels deep. Unknown whether that is right for small bets or the ideas not reaching
+   the children.
 4. **How a restatement replaces.** The idea says the earlier row no longer stands. Whether that
    is a rewind of the context, a document the frame keeps, or messages added on top is a choice
    of build, and added messages leave the old row in view.

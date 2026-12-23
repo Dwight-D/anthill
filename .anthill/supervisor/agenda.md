@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-12-23 (direction after portal-see1: concepts, thinking instructions, naming)
+Updated: 2026-12-23 (new concepts built; next is the experiment run, in a new session)
 
 > The supervisor's survival file: user intent ONLY â€” goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -46,6 +46,20 @@ ung3\patches`,
   to think and approach problems in the harness; (3) rename the tools and terms to more colourful
   language that nudges that thinking. Descents keep the parent context for now; when to keep or
   drop it is an optimisation for later. Be more ambitious.
+- **Where this stands and what is next (2026-12-23, end of session).** Steps (1) and (2) are done:
+  the ideas are in `anthill-harness/CONCEPTS.md` (bets on one row, expectation at descent, the
+  answer against it, restate with six moves, grounds for returning, assumptions, the bar, one pass
+  or a rising bar), the why in `anthill-harness/VISION.md`, the agreed prompt in
+  `anthill-harness/FRAME_PROMPT.md`, the reversal in `DECISIONS.md` D16; built and merged to
+  `main` (ANT-114, ANT-115; not pushed). These replace the 2026-12-22 row concept and the "line of
+  questions" described further down. Step (3), renaming, is not started and comes after a run.
+  **Next: the experiment run, which the user starts in another session.** The goal is the user's
+  to choose; it should be one where the first reading is wrong or a finding on the way should
+  change the approach. Judge it by behaviour, not output: whether a frame changes course on
+  evidence (the `behaviour:` line of the run's metrics and its `line.md`; `CONCEPTS.md` §6). How
+  to run: `~/code/harness-runs/run-goal.sh <name> <source-repo>` with `GOAL.md` and `config.json`
+  in `~/code/harness-runs/<name>/`. What the first live run on these concepts showed:
+  `anthill-harness/analysis/2026-12-23-bets-probe1.md`.
 - **How we work on the harness (user, 2026-12-22).** The harness is to be very focused on
   abstractions that can be conveyed to the agents; be deliberate and get them right. We mainly
   refine ideas and concepts rather than harness code and prose, and that holds for all work
