@@ -219,12 +219,12 @@ export function renderDescentHead(a: DescentHeadArgs): string {
     `## Line\n${a.line}\n\n` +
     `## Your bet\n${a.bet}: ${a.why}\n\n` +
     `## What it is for\n${a.for}\n\n` +
-    `## What ${a.parent} expects back\n${a.expect}\nThis is ${a.parent}'s guess, not a test: say in your answer what happened against it and what surprised you.\n\n` +
+    `## What ${a.parent} expects back\n${a.expect}\nThis is ${a.parent}'s guess, not a test: say in your answer what happened against it, and, if something turned out differently, say so as a surprise.\n\n` +
     `## What the result would change\n${a.changes}\n\n` +
     `## Worth\n${a.worth}\nCome back when the bet is settled or about that much effort is spent, whichever is first.\n\n` +
     (a.bar ? `## The bar\n${a.bar}\n\n` : '') +
     `## Rights\n${rights}\n\n## Depth\n${depthText(a.depth, a.maxDepth)}\n\n` +
-    `## Your answer\nServe ${a.parent}'s want, not the wording of the bet. Come back early when the want no longer holds, there is a much cheaper way, or it rests on something you cannot check from here; that is a good answer. answer with happened, surprise, left, above, pointers and ground.\n`;
+    `## Your answer\nServe ${a.parent}'s want, not the wording of the bet. Come back early when the want no longer holds, there is a much cheaper way, or it rests on something you cannot check from here; that is a good answer. answer with happened, left, above, pointers and ground, and a surprise only if there was one.\n`;
   if (a.scope) out += `\n## Where to read\n${a.scope}\n`;
   if (a.refs.length > 0) out += `\n## References\n${a.refs.map((r) => `- ${r}`).join('\n')}\n`;
   return out;
@@ -244,7 +244,7 @@ export function groundLabel(g: Ground | string): string {
 /** The answer as plain lines; also the summary of the returning frame. */
 export function renderAnswer(a: Answer): string {
   const lines = a.happened.map((f) => `- ${f}`);
-  lines.push(`Surprise: ${a.surprise}`);
+  if (a.surprise) lines.push(`Surprise: ${a.surprise}`);
   lines.push(`Left in the world: ${a.left}`);
   if (a.above) lines.push(`Matters above: ${a.above}`);
   lines.push(`Ground: ${groundLabel(a.ground)}`);
@@ -448,7 +448,7 @@ async function lastQuestionsResult(d: RenderDeps, f: FrameRecord): Promise<strin
         if (desc?.for) lines.push(`For: ${desc.for}`);
         if (desc?.expect) lines.push(`You expected: ${desc.expect}`);
         lines.push('What happened:', ...a.happened.map((x) => `- ${x}`));
-        lines.push(`Surprise: ${a.surprise}`);
+        if (a.surprise) lines.push(`Surprise: ${a.surprise}`);
         lines.push(`Left in the world: ${a.left}`);
         if (a.above) lines.push(`Matters above you: ${a.above}`);
         lines.push(`Ground: ${groundLabel(a.ground)}`);
@@ -487,6 +487,7 @@ export async function renderQuestionsCycle(d: RenderDeps, f: FrameRecord): Promi
   if (st) {
     out.push(`Want: ${st.want}`, `Picture (${st.picture.length} of ${lead.maxFacts}):`);
     st.picture.forEach((x, i) => out.push(`${i + 1}. ${x}`));
+    if (st.readings && st.readings.length > 0) out.push('Readings:', ...st.readings.map((x) => `- ${x}`));
     if (st.bar) out.push(`Bar: ${st.bar}`);
     if (st.row.length > 0) out.push('Row:', ...st.row.map((b) => `- ${b.name} (${b.standing}): ${b.why}`));
     if (st.assumptions.length > 0) out.push('Assumptions:', ...st.assumptions.map((x) => `- ${x.what} (check: ${x.check})`));

@@ -70,10 +70,11 @@ export function validateRow(row: unknown): { row: Bet[] } | { error: string } {
   return { row: out };
 }
 
-export function renderState(s: Pick<FrameState, 'want' | 'picture' | 'bar' | 'row' | 'assumptions'>): string {
+export function renderState(s: Pick<FrameState, 'want' | 'picture' | 'bar' | 'row' | 'assumptions'> & { readings?: string[] }): string {
   return [
     `Want: ${s.want}`,
     ...s.picture.map((f) => `- ${f}`),
+    ...(s.readings && s.readings.length > 0 ? ['Readings:', ...s.readings.map((r) => `- ${r}`)] : []),
     ...(s.bar ? [`Bar: ${s.bar}`] : []),
     ...(s.row.length > 0 ? renderRow(s.row) : []),
     ...(s.assumptions.length > 0 ? ['Assumptions:', ...s.assumptions.map((x) => `- ${x.what} (check: ${x.check})`)] : []),
@@ -83,6 +84,7 @@ export function renderState(s: Pick<FrameState, 'want' | 'picture' | 'bar' | 'ro
 interface StateArgs {
   want: string;
   picture: string[];
+  readings?: string[];
   bar?: string;
   row: unknown;
   assumptions?: { what?: unknown; check?: unknown }[];
@@ -96,6 +98,7 @@ export function stateTool(deps: ToolDeps): ToolDef {
     description:
       'Record your frame: want (what this level is trying to get, and why the level above wants it), ' +
       `picture (what is established and where the whole stands, at most ${lead.maxFacts} statements; merge older ones), ` +
+      'readings (what the want could mean: each a different thing it could be asking for, with what it would lead to, not a way to do it; the first state of the top frame needs at least two, elsewhere optional), ' +
       'bar (how good the whole is meant to be for now, optional), ' +
       'row (the bets you hold: name, why it might be worth it, standing untried, promising, good-enough or dead), ' +
       'assumptions (what you rely on and cannot check yourself, each with how it would be checked). ' +
@@ -103,6 +106,7 @@ export function stateTool(deps: ToolDeps): ToolDef {
     schema: {
       want: z.string().min(1),
       picture: z.array(z.string().min(1)),
+      readings: z.array(z.string().min(1)).optional(),
       bar: z.string().min(1).optional(),
       row: z.array(z.object({ name: z.string().min(1), why: z.string().min(1), standing: z.enum(STANDINGS as [string, ...string[]]) })),
       assumptions: z.array(z.object({ what: z.string().min(1), check: z.string().min(1) })).optional(),
@@ -118,6 +122,12 @@ export function stateTool(deps: ToolDeps): ToolDef {
       if (a.picture.length > lead.maxFacts) {
         return fail(`too many picture statements: ${a.picture.length}, max ${lead.maxFacts}; merge older ones into fewer and call state again`);
       }
+      const readings = (Array.isArray(a.readings) ? a.readings : []).map((r) => (typeof r === 'string' ? r.trim() : '')).filter((r) => r !== '');
+      if (!frame.parent && !frame.state && readings.length < 2) {
+        return fail(
+          `the first state of the top frame needs at least two readings (got ${readings.length}). A reading is a different thing the want could mean: who it is for, what would count as getting it, which kind of answer is wanted, each with the work it would lead to. It is not a way to do it. Add readings and call state again`,
+        );
+      }
       const v = validateRow(a.row);
       if ('error' in v) return fail(v.error);
       const raw = a.assumptions ?? [];
@@ -132,7 +142,7 @@ export function stateTool(deps: ToolDeps): ToolDef {
       }
       const bar = typeof a.bar === 'string' && a.bar.trim() ? a.bar.trim() : undefined;
       const prev = frame.state;
-      const draft = { want: a.want, picture: a.picture, ...(bar ? { bar } : {}), row: v.row, assumptions };
+      const draft = { want: a.want, picture: a.picture, ...(readings.length > 0 ? { readings } : {}), ...(bar ? { bar } : {}), row: v.row, assumptions };
       const problem =
         overCap('want', a.want, BREADCRUMB_MAX_TOKENS) ??
         (bar ? overCap('bar', bar, BREADCRUMB_MAX_TOKENS) : undefined) ??
@@ -156,6 +166,7 @@ export function stateTool(deps: ToolDeps): ToolDef {
         picture: state.picture.length,
         bets: betCounts(v.row),
         assumptions: assumptions.length,
+        readings: readings.length,
         restated,
         rowChanged,
       });
@@ -272,7 +283,7 @@ export function descendTool(deps: ToolDeps): ToolDef {
 
 interface AnswerArgs {
   happened: string[];
-  surprise: string;
+  surprise?: string;
   left: string;
   above?: string;
   pointers?: string[];
@@ -286,7 +297,7 @@ export function answerTool(deps: ToolDeps): ToolDef {
     name: 'answer',
     description:
       `Return from this frame: happened (what happened, against what was expected; at most ${lead.maxAnswerFacts} statements; longer detail goes in a report file named in pointers; a read-only frame leaves no files in the project: merge instead), ` +
-      'surprise (what surprised you, or none), ' +
+      'surprise (optional: only when something turned out differently from what the level above expected, or you found what it would not have guessed; leave it out otherwise), ' +
       'left (what you left in the world: nothing, or the thing that now exists, with something the level above can look at), ' +
       'above (anything that matters higher than the level above, optional), ' +
       'pointers (files, commits, reports), ' +
@@ -294,7 +305,7 @@ export function answerTool(deps: ToolDeps): ToolDef {
       'Your context is discarded with the return.',
     schema: {
       happened: z.array(z.string().min(1)).min(1),
-      surprise: z.string().min(1),
+      surprise: z.string().min(1).optional(),
       left: z.string().min(1),
       above: z.string().min(1).optional(),
       pointers: z.array(z.string().min(1)).optional(),
@@ -318,7 +329,6 @@ export function answerTool(deps: ToolDeps): ToolDef {
           `too many statements in happened: ${a.happened.length}, max ${lead.maxAnswerFacts}. Keep the ${lead.maxAnswerFacts} that matter most; write the rest to a report file (${report}) and add its path to pointers, then call answer again.`,
         );
       }
-      if (typeof a.surprise !== 'string' || !a.surprise.trim()) return fail('say what surprised you (surprise), or none');
       if (typeof a.left !== 'string' || !a.left.trim()) {
         return fail('say what you left in the world (left): nothing, or the thing that now exists');
       }
@@ -333,9 +343,10 @@ export function answerTool(deps: ToolDeps): ToolDef {
         }
       }
       const above = typeof a.above === 'string' && a.above.trim() ? a.above.trim() : undefined;
+      const surprise = typeof a.surprise === 'string' && a.surprise.trim() ? a.surprise.trim() : undefined;
       const answer: Answer = {
         happened: a.happened,
-        surprise: a.surprise.trim(),
+        ...(surprise ? { surprise } : {}),
         left: a.left.trim(),
         ...(above ? { above } : {}),
         pointers: a.pointers ?? [],

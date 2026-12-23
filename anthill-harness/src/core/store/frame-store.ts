@@ -33,6 +33,8 @@ export const STANDINGS: Standing[] = ['untried', 'promising', 'good-enough', 'de
 export interface FrameState {
   want: string;
   picture: string[];
+  /** What the want could mean, each reading with what it would lead to; the root frame states at least two. */
+  readings?: string[];
   bar?: string;
   row: Bet[];
   assumptions: Assumption[];
@@ -62,7 +64,8 @@ export const GROUNDS: Ground[] = ['want-met', 'worth-spent', 'want-no-longer-hol
 /** What a frame returns to the frame above. */
 export interface Answer {
   happened: string[];
-  surprise: string;
+  /** Set only when something turned out differently from what the level above expected. */
+  surprise?: string;
   left: string;
   above?: string;
   pointers: string[];

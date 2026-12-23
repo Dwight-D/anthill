@@ -609,7 +609,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
         case 'answer': {
           const answer: Answer = {
             happened: intent.happened,
-            surprise: intent.surprise,
+            ...(intent.surprise ? { surprise: intent.surprise } : {}),
             left: intent.left,
             ...(intent.above ? { above: intent.above } : {}),
             pointers: [...intent.pointers],
@@ -625,7 +625,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
             ...(cur.descent ? { from: descentFrom(cur.descent), readOnly: descentReadOnly(cur.descent) } : {}),
             happened: answer.happened.length,
             pointers: answer.pointers.length,
-            surprise: isSurprise(answer.surprise),
+            surprise: answer.surprise !== undefined && isSurprise(answer.surprise),
             ground: answer.ground,
             outcome: 'done',
           });
@@ -1071,7 +1071,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       const sha = await git.commitAll(
         {
           subject: `${f.id}: ${firstLine(descentBet(f.descent) || f.state?.want || 'answer')}`,
-          body: [...answer.happened.map((x) => `- ${x}`), `Surprise: ${answer.surprise}`, `Left: ${answer.left}`, `Ground: ${answer.ground}`].join('\n'),
+          body: [...answer.happened.map((x) => `- ${x}`), ...(answer.surprise ? [`Surprise: ${answer.surprise}`] : []), `Left: ${answer.left}`, `Ground: ${answer.ground}`].join('\n'),
         },
         harnessPaths(s),
       );

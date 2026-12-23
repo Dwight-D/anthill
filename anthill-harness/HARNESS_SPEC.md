@@ -1134,7 +1134,7 @@ two groups of tools.
   how many levels remain (`## Depth` in its head and in every cycle message); a read-only frame is
   told so. `lead.rootTools: false` gives the root the frame tools only (no built-ins); this is a
   trial switch (`DECISIONS.md` D13).
-- **The frame** (`CONCEPTS.md`, `DECISIONS.md` D16). `state(want, picture, bar?, row, assumptions?)`:
+- **The frame** (`CONCEPTS.md`, `DECISIONS.md` D16). `state(want, picture, readings?, bar?, row, assumptions?)`: `readings` are non-empty statements of what the want could mean; the first state of the root frame (no parent, no earlier state) with fewer than two is refused with a message saying what a reading is; elsewhere they are optional; each call replaces the stored list;
   `picture` 1 to `lead.maxFacts` statements; `row` 0 to 7 bets `{name, why, standing}` with standing
   `untried`, `promising`, `good-enough` or `dead`, names distinct; `assumptions` 0 to 5 `{what,
   check}`. Each call replaces the stored frame, the row included; no rule ties it to the previous
@@ -1143,9 +1143,9 @@ two groups of tools.
 - **No background frame.** A questions run has no background frame and no charter, whatever the
   root tier: the engine moves from phase `background` straight to `main`; the root head holds the
   goal (and the input file text for a file goal) and the Harness lines.
-- **The line.** The frame record carries `state` (`want`, `picture`, `bar`, `row`, `assumptions`,
+- **The line.** The frame record carries `state` (`want`, `picture`, `readings`, `bar`, `row`, `assumptions`,
   `newest`, `version`), `descent` (`bet`, `why`, `for`, `expect`, `changes`, `worth`, `bar`, `from`,
-  `readOnly`), `answer` (`happened`, `surprise`, `left`, `above`, `pointers`, `ground`) and
+  `readOnly`), `answer` (`happened`, `surprise?`, `left`, `above`, `pointers`, `ground`) and
   `restateDue`. The breadcrumb is each level's want and newest picture joined with ` > `.
 - **Descend.** One move: `descend(bet, for, expect, changes, worth, from, readOnly, tier, scope,
   refs)`; the five texts are required. `bet` names a bet on the caller's row (unknown or `dead` is
@@ -1167,10 +1167,10 @@ two groups of tools.
   mode only.
 - **Restatement.** `restateDue` is set on the parent when a child returns, and cleared by `state`;
   `descend` is refused while it is set. The new state replaces the stored one.
-- **Answer.** `answer(happened, surprise, left, above, pointers, ground)`: at most
+- **Answer.** `answer(happened, surprise?, left, above, pointers, ground)`: at most
   `lead.maxAnswerFacts` (default 5) statements in `happened`; more is refused with a message that
   points to a report file (`<run>/scratch/<frame>/report.md`); a read-only frame is told to merge
-  instead. `surprise` and `left` are required, `ground` is one of `want-met`, `worth-spent`,
+  instead. `left` is required and `surprise` is optional (given only when something turned out differently from what was expected; without it the resume message, `line.md` and the commit body show no surprise line); `ground` is one of `want-met`, `worth-spent`,
   `want-no-longer-holds`, `nothing-worth-its-cost`. The parent's resume message shows what it
   expected next to what happened, the surprise, what was left, what matters above and the ground.
   `none`, `nothing`, `no`, `no surprise`, `n/a` count as no surprise in events and metrics.
@@ -1179,16 +1179,16 @@ two groups of tools.
   adds `commit <sha>` to the answer's pointers; a read-only frame never commits (its work tree is checked against its opening state instead). A parent's own
   uncommitted changes at descent time end up in its child's answer commit; accepted for now.
 - **Run record.** `<run>/line.md` is an append-only journal of every state, descent and return; a
-  state prints `Want:`, `Picture:`, `Bar:`, `Row (laid out|changed|unchanged):` and `Assumptions:`;
+  state prints `Want:`, `Picture:`, `Readings:`, `Bar:`, `Row (laid out|changed|unchanged):` and `Assumptions:`;
   a descent header reads `(from line|context, read-only|may change, <tier>)` and carries `Bet:`,
   `For:`, `Expects:`, `Changes:`, `Worth:` and what the parent had taken in with its own tools
   since its last state; a return prints `Happened:`, `Surprise:`, `Left:`, `Above:`, `Ground:` and
-  `Pointers:`. Events: `state` (`picture`, `bets` counts by standing, `assumptions`, `restated`,
+  `Pointers:`. Events: `state` (`picture`, `bets` counts by standing, `assumptions`, `readings`, `restated`,
   `rowChanged`), `descent` (`bet`, `from`, `readOnly`, `tier`), `answer` (`happened`, `pointers`,
   `surprise`, `ground`); the `push` event of a descent child adds `toolCallsSinceState`. Metrics add
   per-frame `from`, `readOnly`, `picture`, `bets`, `assumptions`, `restatements`, `rowChanges`,
   `bet`, `expect`, `surprise`, `ground`, the parent's `toolCallsSinceState`, lead `descents` by
-  `from`, and lead `behaviour` (descents, with an expectation, answers, surprised, restatements,
+  `from`, and lead `behaviour` (descents, with an expectation, answers, surprised, frames with readings, restatements,
   row changes, returns by ground, early returns), printed as the `behaviour:` line. Old run records
   (state with `facts`/`open`, descent with `question`) read without error; those without
   `from`/`readOnly` read as `line`, may change.

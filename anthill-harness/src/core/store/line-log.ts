@@ -44,6 +44,7 @@ export function createLineLog(runDir: string, stamp: () => string): LineLog {
         `## ${stamp()} ${frameId} states (v${s.version})${restatedAfter ? ` after ${restatedAfter}` : ''}`,
         ...field('Want', s.want),
         ...bullets('Picture', pictureOf(s)),
+        ...bullets('Readings', s.readings),
         ...field('Bar', s.bar),
         ...(row.length > 0 || prevRow ? rowLines(row, prevRow) : []),
         ...(assumptions.length > 0 ? ['Assumptions:', ...assumptions.map((x) => `- ${x.what} (check: ${x.check})`)] : []),

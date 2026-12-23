@@ -29,6 +29,10 @@ A frame holds, all in words:
 - **Want.** What this level is trying to get, and why the level above wants it. May be loose.
 - **Picture.** What is established and where the whole stands. Short statements (at most
   `lead.maxFacts`); with an optional **bar**: how good the whole is meant to be for now.
+- **Readings.** What the want could mean: who it is for, what would count as getting it, which
+  kind of answer is wanted, each with the work it would lead to. A reading is a different thing
+  the want could be asking for, not a way to do it. Optional, except that the first state of the
+  root frame needs at least two; the want then says which reading the frame takes and why.
 - **Row.** The bets the frame holds side by side: name, why it might be worth it, standing
   (`untried`, `promising`, `good-enough`, `dead`). Unordered, at most 7, possibly empty (a frame
   that does its work itself). A state replaces the whole row.
@@ -61,7 +65,7 @@ result would change, the worth and the bar. The child never receives the parent'
 `from: "line"`).
 
 **Answer.** A child returns `happened` (against what was expected; at most `lead.maxAnswerFacts`),
-`surprise` (or none), `left` (nothing, or the thing that now exists, with something the level
+`surprise` (optional: only when something turned out differently from what the parent expected; left out otherwise, and then no `Surprise:` line is shown), `left` (nothing, or the thing that now exists, with something the level
 above can look at), `above` (what matters higher than the parent), `pointers`, and `ground`: why it
 returns now (`want-met`, `worth-spent`, `want-no-longer-holds`, `nothing-worth-its-cost`). An early
 return is a good answer. Detail goes into a report file behind a pointer. The child's context is
@@ -94,7 +98,7 @@ Structure, since prompt-only guidance has not held (D4, D11):
 
 - A frame has no tool that records a sequence of future steps; the row has no order.
 - A child never sees a plan; the expectation is a guess, not a contract.
-- A return carries a surprise and a ground, not "done": the parent compares it with what it
+- A return carries a ground, and a surprise when there was one, not "done": the parent compares it with what it
   expected and has to decide what it means.
 - The restatement is required and replaces the row, so every return is a point where the approach
   can change.

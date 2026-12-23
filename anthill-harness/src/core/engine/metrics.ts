@@ -66,6 +66,8 @@ export interface FrameMetrics {
   picture?: number;
   bets?: number;
   assumptions?: number;
+  /** Readings the frame stated (count). */
+  readings?: number;
   restatements?: number;
   /** Restatements that changed the row. */
   rowChanges?: number;
@@ -106,6 +108,8 @@ export interface LeadMetrics {
     withExpectation: number;
     answers: number;
     surprised: number;
+    /** Frames that stated readings of the want. */
+    withReadings: number;
     restatements: number;
     rowChanges: number;
     grounds: Record<Ground, number>;
@@ -348,7 +352,7 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
       ...(f.inquiry ? { inquiry: f.inquiry } : {}),
       ...(f.descent ? { from: descentFrom(f.descent), readOnly: descentReadOnly(f.descent) } : {}),
       ...(f.state
-        ? { picture: pictureOf(f.state).length, bets: betsOf(f.state).length, assumptions: Array.isArray(f.state.assumptions) ? f.state.assumptions.length : 0 }
+        ? { picture: pictureOf(f.state).length, bets: betsOf(f.state).length, assumptions: Array.isArray(f.state.assumptions) ? f.state.assumptions.length : 0, readings: Array.isArray(f.state.readings) ? f.state.readings.length : 0 }
         : {}),
       ...(f.state || f.descent
         ? {
@@ -418,6 +422,7 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
     withExpectation: 0,
     answers: 0,
     surprised: 0,
+    withReadings: 0,
     restatements: 0,
     rowChanges: 0,
     grounds: { 'want-met': 0, 'worth-spent': 0, 'want-no-longer-holds': 0, 'nothing-worth-its-cost': 0 },
@@ -431,10 +436,9 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
       behaviour.descents += 1;
       if (fm.expect) behaviour.withExpectation += 1;
     }
-    if (fm.surprise !== undefined) {
-      behaviour.answers += 1;
-      if (isSurprise(fm.surprise)) behaviour.surprised += 1;
-    }
+    if ((fm.readings ?? 0) > 0) behaviour.withReadings += 1;
+    if (fm.ground !== undefined) behaviour.answers += 1;
+    if (fm.surprise !== undefined && isSurprise(fm.surprise)) behaviour.surprised += 1;
     if (fm.ground && fm.ground in behaviour.grounds) {
       behaviour.grounds[fm.ground] += 1;
       if (fm.ground === 'want-no-longer-holds' || fm.ground === 'nothing-worth-its-cost') behaviour.early += 1;
@@ -596,7 +600,7 @@ export function formatMetrics(r: MetricsReport): string {
   if (bh.descents + bh.restatements > 0) {
     const g = bh.grounds;
     out.push(
-      `behaviour: descents ${bh.descents} (${bh.withExpectation} with an expectation); answers ${bh.answers} (${bh.surprised} with a surprise); restatements ${bh.restatements} (${bh.rowChanges} changed the row); ` +
+      `behaviour: descents ${bh.descents} (${bh.withExpectation} with an expectation); answers ${bh.answers} (${bh.surprised} with a surprise); restatements ${bh.restatements} (${bh.rowChanges} changed the row); readings stated in ${bh.withReadings} frames; ` +
         `returns want-met ${g['want-met']}, worth-spent ${g['worth-spent']}, want-no-longer-holds ${g['want-no-longer-holds']}, nothing-worth-its-cost ${g['nothing-worth-its-cost']} (early ${bh.early})`,
     );
   }
