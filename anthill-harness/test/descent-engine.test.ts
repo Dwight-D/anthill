@@ -9,6 +9,7 @@ import type { Git } from '../src/core/git.ts';
 import { ALL_BUILTINS, type FrameRequest } from '../src/core/provider.ts';
 import { buildMetrics, formatMetrics } from '../src/core/engine/metrics.ts';
 import { HEAD_TURN_SUFFIX_QUESTIONS } from '../src/core/engine/prompts.ts';
+import { groundLabel } from '../src/core/engine/render.ts';
 import { createStackEngine, type StackEngine } from '../src/core/engine/stack-engine.ts';
 import { createFrameStore } from '../src/core/store/frame-store.ts';
 import { createFreshRunner } from '../src/core/tools/fresh-runner.ts';
@@ -83,10 +84,23 @@ const promptsOf = (p: FakeProvider, frame: string): string =>
     .map((c) => JSON.stringify([c.request.prefix, c.request.append, c.conversation]))
     .join('\n');
 
-const stateCall = (want: string, facts: string[], open: string[] = ['SENTINEL-OPEN']) => act('state', { want, facts, open });
-const rootAnswer = () => act('answer', { facts: ['root finished'], left: 'nothing' });
-const childAnswer = (fact: string, extra: Record<string, unknown> = {}) => act('answer', { facts: [fact], left: 'nothing', ...extra });
-const NO_LABELS = /\b(look|try|make|way)\b/;
+const ROW = [
+  { name: 'BET-A', why: 'WHY-A', standing: 'untried' },
+  { name: 'SIDE-BET-SENTINEL', why: 'WHY-SIDE', standing: 'promising' },
+];
+const stateCall = (want: string, picture: string[], row: unknown[] = ROW) => act('state', { want, picture, row });
+const descendArgs = (extra: Record<string, unknown> = {}) => ({
+  bet: 'BET-A',
+  for: 'FOR-TEXT',
+  expect: 'EXPECT-TEXT',
+  changes: 'CHANGES-TEXT',
+  worth: 'WORTH-TEXT',
+  ...extra,
+});
+const descendCall = (extra: Record<string, unknown> = {}) => act('descend', descendArgs(extra));
+const answerArgs = (happened: string[], extra: Record<string, unknown> = {}) => ({ happened, surprise: 'none', left: 'nothing', ground: 'want-met', ...extra });
+const rootAnswer = () => act('answer', answerArgs(['root finished']));
+const childAnswer = (fact: string, extra: Record<string, unknown> = {}) => act('answer', answerArgs([fact], extra));
 const ALL_SIX = [...ALL_BUILTINS].sort();
 const FRAME_TOOLS = ['state', 'descend', 'answer'];
 
@@ -145,13 +159,13 @@ test('children of every tier, changing and read-only: built-ins by rights, frame
   const queues: Queues = {
     'F-0001': [
       stateCall('W', ['f1']),
-      act('descend', { question: 'Q small', use: 'u', tier: 'small', readOnly: false }),
+      descendCall({ tier: 'small', readOnly: false }),
       stateCall('W', ['f1', 'f2']),
-      act('descend', { question: 'Q medium', use: 'u', tier: 'medium', readOnly: false }),
+      descendCall({ tier: 'medium', readOnly: false }),
       stateCall('W', ['f1', 'f2', 'f3']),
-      act('descend', { question: 'Q large', use: 'u', tier: 'large', readOnly: false }),
+      descendCall({ tier: 'large', readOnly: false }),
       stateCall('W', ['f1', 'f2', 'f3', 'f4']),
-      act('descend', { question: 'Q reading', use: 'u', tier: 'small', readOnly: true }),
+      descendCall({ tier: 'small', readOnly: true }),
       rootAnswer(),
     ],
     'F-0002': [childAnswer('a')],
@@ -184,7 +198,7 @@ async function childTiers(config: HarnessConfig, descends: Record<string, unknow
   const queues: Queues = {};
   descends.forEach((d, i) => {
     rootCycles.push(stateCall('W', Array.from({ length: i + 1 }, (_, k) => `f${k}`)));
-    rootCycles.push(act('descend', { question: `Q${i}`, use: 'u', ...d }));
+    rootCycles.push(descendCall({ ...d }));
     queues[`F-${String(i + 2).padStart(4, '0')}`] = [childAnswer(`c${i}`)];
   });
   rootCycles.push(rootAnswer());
@@ -236,7 +250,7 @@ test('ANT-112: a read-only child naming no tier stays on the survey tier, whatev
 });
 
 test('perf1 chain: large frames descending with change rights to the depth limit; the last frame can work', async () => {
-  const down = { question: 'Narrower question', use: 'u', tier: 'large', readOnly: false };
+  const down = descendArgs({ tier: 'large', readOnly: false });
   const mid = (id: string): FakeRunScript[] => [
     stateCall(`W-${id}`, ['f1']),
     act('descend', down),
@@ -248,7 +262,7 @@ test('perf1 chain: large frames descending with change rights to the depth limit
     'F-0002': mid('2'),
     'F-0003': mid('3'),
     'F-0004': mid('4'),
-    'F-0005': [act('answer', { facts: ['did the work'], left: 'an increment' })],
+    'F-0005': [act('answer', answerArgs(['did the work'], { left: 'an increment' }))],
   };
   const config: HarnessConfig = { ...BASE, models: { ...BASE.models, frame: 'large' } };
   await withEnv(queues, config, async (e) => {
@@ -272,11 +286,11 @@ test('perf1 chain: large frames descending with change rights to the depth limit
 });
 
 test('with maxDepth 1 the child on the last level is not offered descend and answers itself', async () => {
-  const down = { question: 'Narrower question', use: 'u', readOnly: false };
+  const down = descendArgs({ readOnly: false });
   const config: HarnessConfig = { ...BASE, limits: { ...BASE.limits, maxDepth: 1 } };
   const queues: Queues = {
     'F-0001': [stateCall('W', ['f1']), act('descend', down), rootAnswer()],
-    'F-0002': [stateCall('W2', ['g1']), act('answer', { facts: ['did it myself'], left: 'nothing' })],
+    'F-0002': [stateCall('W2', ['g1']), act('answer', answerArgs(['did it myself']))],
   };
   await withEnv(queues, config, async (e) => {
     assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
@@ -289,12 +303,12 @@ test('with maxDepth 1 the child on the last level is not offered descend and ans
   });
 });
 
-test('line child (from omitted): first prompt has the line, question and use, not the parent\'s open questions, and no continuation fork', async () => {
+test('line child (from line): first prompt has the line, bet, expectation and worth, not the parent\'s other bets, and no continuation fork', async () => {
   const queues: Queues = {
     'F-0001': [
       stateCall('Improve performance', ['no telemetry yet']),
-      act('descend', { question: 'What is cheapest to measure?', use: 'pick the first baseline' }),
-      stateCall('Improve performance', ['no telemetry yet', 'timing works'], ['ANOTHER-SENTINEL']),
+      descendCall({ from: 'line', expect: 'EXPECT-LINE', worth: 'WORTH-LINE' }),
+      stateCall('Improve performance', ['no telemetry yet', 'timing works']),
       rootAnswer(),
     ],
     'F-0002': [childAnswer('timing is cheap', { pointers: ['scratch/t.md'] })],
@@ -307,24 +321,22 @@ test('line child (from omitted): first prompt has the line, question and use, no
     const prompt = promptsOf(e.provider, 'F-0002');
     assert.match(prompt, /Improve performance/);
     assert.match(prompt, /no telemetry yet/);
-    assert.match(prompt, /What is cheapest to measure\?/);
-    assert.match(prompt, /pick the first baseline/);
-    assert.doesNotMatch(prompt, /SENTINEL-OPEN/);
+    assert.match(prompt, /BET-A/);
+    assert.match(prompt, /EXPECT-LINE/);
+    assert.match(prompt, /WORTH-LINE/);
+    assert.doesNotMatch(prompt, /SIDE-BET-SENTINEL/);
     const head = await createFrameStore(e.runDir(), clk).head('F-0002');
-    assert.doesNotMatch(head, /SENTINEL-OPEN/);
+    assert.doesNotMatch(head, /SIDE-BET-SENTINEL/);
+    assert.match(head, /EXPECT-LINE/);
     const f2 = (await createFrameStore(e.runDir(), clk).list()).find((f) => f.id === 'F-0002')!;
     assert.equal(f2.descent?.from, 'line');
     assert.equal(f2.descent?.readOnly, false);
   });
 });
 
-test('from context: the child forks the parent\'s anchor and its first message starts with the child head', async () => {
+test('from omitted: the child starts from the parent\'s context, forks its anchor, and its first message has the expectation and worth', async () => {
   const queues: Queues = {
-    'F-0001': [
-      stateCall('W', ['f1']),
-      act('descend', { question: 'FORK-QUESTION', use: 'u', from: 'context' }),
-      rootAnswer(),
-    ],
+    'F-0001': [stateCall('W', ['f1']), descendCall({ expect: 'EXPECT-FORK', worth: 'WORTH-FORK' }), rootAnswer()],
     'F-0002': [childAnswer('forked answer')],
   };
   await withEnv(queues, BASE, async (e) => {
@@ -335,7 +347,9 @@ test('from context: the child forks the parent\'s anchor and its first message s
     const first = requestsOf(e.provider, 'F-0002')[0]!.request;
     assert.deepEqual(first.continuation, parent.anchor!.continuation);
     assert.match(first.append, /^# Frame F-0002/);
-    assert.match(first.append, /FORK-QUESTION/);
+    assert.match(first.append, /BET-A/);
+    assert.match(first.append, /EXPECT-FORK/);
+    assert.match(first.append, /WORTH-FORK/);
     const f2 = (await store.list()).find((f) => f.id === 'F-0002')!;
     assert.equal(f2.descent?.from, 'context');
   });
@@ -346,34 +360,60 @@ test('the answer reaches the parent\'s next cycle; a second descent without rest
   const queues: Queues = {
     'F-0001': [
       stateCall('W', ['f1']),
-      act('descend', { question: 'Q1', use: 'U1' }),
+      descendCall({ expect: 'EXPECT-ONE' }),
       // next cycle: descend again without restating
       {
         turns: [
-          () => ({ calls: [call('descend', { question: 'Q2', use: 'U2' })] }),
+          () => ({ calls: [call('descend', descendArgs())] }),
           (ctx) => {
             refusal = ctx.results.map((r) => r.content).join('\n');
-            return { calls: [call('state', { want: 'W', facts: ['f1', 'learned'] })] };
+            return { calls: [call('state', { want: 'W', picture: ['f1', 'learned'], row: ROW })] };
           },
-          () => ({ calls: [call('descend', { question: 'Q2', use: 'U2' })] }),
+          () => ({ calls: [call('descend', descendArgs())] }),
         ],
       },
       rootAnswer(),
     ],
-    'F-0002': [childAnswer('ANSWER-FACT-1', { pointers: ['PTR-ONE'], left: 'LEFT-ONE' })],
+    'F-0002': [
+      childAnswer('ANSWER-FACT-1', { pointers: ['PTR-ONE'], left: 'LEFT-ONE', surprise: 'SURPRISE-ONE', above: 'ABOVE-ONE', ground: 'worth-spent' }),
+    ],
     'F-0003': [childAnswer('ANSWER-FACT-2')],
   };
   await withEnv(queues, BASE, async (e) => {
     assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
     const msgs = requestsOf(e.provider, 'F-0001').map((c) => c.request.append).join('\n=====\n');
-    assert.match(msgs, /ANSWER-FACT-1/);
-    assert.match(msgs, /PTR-ONE/);
-    assert.match(msgs, /Left in the world: LEFT-ONE/);
-    assert.match(msgs, /Restate your frame/);
+    for (const s of ['EXPECT-ONE', 'ANSWER-FACT-1', 'PTR-ONE', 'LEFT-ONE', 'SURPRISE-ONE', 'ABOVE-ONE']) assert.match(msgs, new RegExp(s), s);
+    assert.match(msgs, /You expected/);
+    assert.ok(msgs.includes(groundLabel('worth-spent')));
+    assert.match(msgs, /Restate/i);
     assert.match(refusal, /restate/i);
-    assert.match(refusal, /second descent without a restatement is refused/);
     const frames = await createFrameStore(e.runDir(), clk).list();
     assert.ok(frames.some((f) => f.id === 'F-0003'), 'the descent after state opened a child');
+  });
+});
+
+test('descend without a state is refused with a message to state first; after state it works', async () => {
+  let refusal = '';
+  const queues: Queues = {
+    'F-0001': [
+      {
+        turns: [
+          () => ({ calls: [call('descend', descendArgs())] }),
+          (ctx) => {
+            refusal = ctx.results.map((r) => r.content).join('\n');
+            return { calls: [call('state', { want: 'W', picture: ['f1'], row: ROW })] };
+          },
+          () => ({ calls: [call('descend', descendArgs())] }),
+        ],
+      },
+      rootAnswer(),
+    ],
+    'F-0002': [childAnswer('x')],
+  };
+  await withEnv(queues, BASE, async (e) => {
+    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
+    assert.match(refusal, /state/i);
+    assert.ok((await createFrameStore(e.runDir(), clk).list()).some((f) => f.id === 'F-0002'));
   });
 });
 
@@ -381,9 +421,9 @@ test('a changing child\'s answer commits with a commit pointer; a read-only chil
   const queues: Queues = {
     'F-0001': [
       stateCall('W', ['f1']),
-      act('descend', { question: 'Read the thing', use: 'u', readOnly: true }),
+      descendCall({ readOnly: true }),
       stateCall('W', ['f1', 'read']),
-      act('descend', { question: 'Change the thing', use: 'u', readOnly: false }),
+      descendCall({ readOnly: false }),
       rootAnswer(),
     ],
     'F-0002': [childAnswer('read it')],
@@ -391,7 +431,7 @@ test('a changing child\'s answer commits with a commit pointer; a read-only chil
   };
   await withEnv(queues, BASE, async (e) => {
     assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
-    assert.ok(e.commits.some((c) => /^F-0003: Change the thing/.test(c)), e.commits.join('|'));
+    assert.ok(e.commits.some((c) => /^F-0003:/.test(c)), e.commits.join('|'));
     assert.ok(!e.commits.some((c) => /^F-0002:/.test(c)), 'a read-only answer does not commit');
     const frames = await createFrameStore(e.runDir(), clk).list();
     const f3 = frames.find((f) => f.id === 'F-0003')!;
@@ -409,45 +449,76 @@ test('the root answer commits too, since the root may change things', async () =
   });
 });
 
-test('line.md records the states, descent and answer; metrics count descents by from and readOnly and restatements', async () => {
-  const queues: Queues = {
-    'F-0001': [
-      stateCall('LINE-WANT', ['LINE-FACT'], ['LINE-OPEN']),
-      act('descend', { question: 'LINE-QUESTION', use: 'LINE-USE' }),
-      stateCall('LINE-WANT', ['LINE-FACT', 'LINE-FACT-2'], ['LINE-OPEN']),
-      rootAnswer(),
-    ],
-    'F-0002': [childAnswer('LINE-ANSWER', { left: 'LINE-LEFT' })],
-  };
-  await withEnv(queues, BASE, async (e) => {
+// ---------------------------------------------------------------- records (ANT-114)
+
+const recordQueues = (): Queues => ({
+  'F-0001': [
+    stateCall('LINE-WANT', ['LINE-PIC']),
+    descendCall({ from: 'line', expect: 'LINE-EXPECT', changes: 'LINE-CHANGES', worth: 'LINE-WORTH' }),
+    stateCall('LINE-WANT', ['LINE-PIC', 'LINE-PIC-2'], [{ name: 'BET-A', why: 'WHY-A', standing: 'good-enough' }, ROW[1]]),
+    rootAnswer(),
+  ],
+  'F-0002': [childAnswer('LINE-HAPPENED', { left: 'LINE-LEFT', surprise: 'LINE-SURPRISE', ground: 'worth-spent' })],
+});
+
+test('line.md and frame.json hold the expectation, the surprise and the ground', async () => {
+  await withEnv(recordQueues(), BASE, async (e) => {
     assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
     const line = readFileSync(join(e.runDir(), 'line.md'), 'utf8');
-    for (const s of ['LINE-WANT', 'LINE-FACT', 'LINE-OPEN', 'LINE-QUESTION', 'LINE-USE', 'LINE-ANSWER', 'LINE-LEFT']) {
+    for (const s of ['LINE-WANT', 'LINE-PIC', 'BET-A', 'LINE-EXPECT', 'LINE-CHANGES', 'LINE-WORTH', 'LINE-HAPPENED', 'LINE-LEFT', 'LINE-SURPRISE']) {
       assert.match(line, new RegExp(s), s);
     }
+    for (const label of ['Bet:', 'Expects:', 'Changes:', 'Worth:', 'Surprise:', 'Ground:']) assert.ok(line.includes(label), label);
+    assert.match(line, /Row \(laid out\)/);
+    assert.match(line, /Row \(changed\)/);
     assert.match(line, /F-0001 descends to F-0002 \(from line, may change/);
-    assert.doesNotMatch(line, NO_LABELS);
+    const f2 = (await createFrameStore(e.runDir(), clk).list()).find((f) => f.id === 'F-0002')!;
+    assert.equal(f2.descent?.bet, 'BET-A');
+    assert.equal(f2.descent?.expect, 'LINE-EXPECT');
+    assert.equal(f2.descent?.worth, 'LINE-WORTH');
+    assert.equal(f2.answer?.surprise, 'LINE-SURPRISE');
+    assert.equal(f2.answer?.ground, 'worth-spent');
+    const root = (await createFrameStore(e.runDir(), clk).list()).find((f) => f.id === 'F-0001')!;
+    assert.equal(root.state?.row.find((b) => b.name === 'BET-A')?.standing, 'good-enough');
+  });
+});
+
+test('metrics: per-frame expect, surprise and ground; lead behaviour counts; a behaviour line in the text', async () => {
+  await withEnv(recordQueues(), BASE, async (e) => {
+    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
     const m = await buildMetrics(e.runDir());
     assert.equal(m.lead.descents.line.count, 1);
     assert.equal(m.lead.descents.line.readOnly, 0);
     assert.equal(m.lead.descents.context.count, 0);
     assert.equal(m.lead.restatements, 1);
+    const b = m.lead.behaviour;
+    assert.equal(b.descents, 1);
+    assert.equal(b.withExpectation, 1);
+    assert.ok(b.answers >= 1);
+    assert.ok(b.surprised >= 1);
+    assert.equal(b.restatements, 1);
+    assert.equal(b.rowChanges, 1);
+    assert.equal(b.grounds['worth-spent'], 1);
+    assert.equal(b.early, 0);
+    const flat: typeof m.frames = [];
+    const walk = (fs: typeof m.frames): void => fs.forEach((f) => (flat.push(f), walk(f.children)));
+    walk(m.frames);
+    const child = flat.find((f) => f.id === 'F-0002')!;
+    assert.equal(child.bet, 'BET-A');
+    assert.equal(child.expect, 'LINE-EXPECT');
+    assert.equal(child.surprise, 'LINE-SURPRISE');
+    assert.equal(child.ground, 'worth-spent');
     const text = formatMetrics(m);
-    assert.match(text, /descents:/);
     const descentsLine = text.split('\n').find((l) => l.includes('descents:')) ?? '';
-    assert.doesNotMatch(descentsLine, /\b(look|try|make)\b/);
     assert.match(descentsLine, /from line 1/);
+    assert.ok(text.split('\n').some((l) => l.startsWith('behaviour:')), text);
   });
 });
 
-test('metrics: a read-only descent from context counts under context with a read-only count', async () => {
+test('metrics: a descent that ends early counts under early; a read-only descent from context counts under context', async () => {
   const queues: Queues = {
-    'F-0001': [
-      stateCall('W', ['f1']),
-      act('descend', { question: 'Q', use: 'u', from: 'context', readOnly: true }),
-      rootAnswer(),
-    ],
-    'F-0002': [childAnswer('seen')],
+    'F-0001': [stateCall('W', ['f1']), descendCall({ from: 'context', readOnly: true }), rootAnswer()],
+    'F-0002': [childAnswer('seen', { ground: 'want-no-longer-holds' })],
   };
   await withEnv(queues, BASE, async (e) => {
     assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
@@ -457,143 +528,46 @@ test('metrics: a read-only descent from context counts under context with a read
     assert.equal(m.lead.descents.context.count, 1);
     assert.equal(m.lead.descents.context.readOnly, 1);
     assert.equal(m.lead.descents.line.count, 0);
+    assert.equal(m.lead.behaviour.grounds['want-no-longer-holds'], 1);
+    assert.equal(m.lead.behaviour.early, 1);
   });
 });
 
-// ---------------------------------------------------------------- ANT-113: the row
-
-test('ANT-113: a root lays out a row, descends for an item, restates after the return, changes the row, then drops it', async () => {
-  let childRefusal = '';
-  let secondDescent = '';
-  const row1 = { kind: 'alternatives', items: [{ name: 'ALT-ONE', status: 'open' }, { name: 'ALT-TWO', status: 'open' }] };
-  const row2 = { kind: 'alternatives', items: [{ name: 'ALT-ONE', status: 'chosen' }, { name: 'ALT-TWO', status: 'open' }] };
-  const queues: Queues = {
-    'F-0001': [
-      act('state', { want: 'ROW-WANT', facts: ['f1'], row: row1 }),
-      act('descend', { question: 'Work out ALT-ONE', use: 'weigh it', item: 'ALT-ONE' }),
-      {
-        turns: [
-          () => ({ calls: [call('descend', { question: 'again', use: 'u', item: 'ALT-TWO' })] }),
-          (ctx) => {
-            secondDescent = ctx.results.map((r) => r.content).join('\n');
-            return { calls: [call('state', { want: 'ROW-WANT', facts: ['f1', 'f2'], row: row2 })] };
-          },
-          () => ({ calls: [call('state', { want: 'ROW-WANT', facts: ['f1', 'f2'] })] }),
-          () => ({ calls: [call('answer', { facts: ['root finished'], left: 'nothing' })] }),
-        ],
-      },
-    ],
-    'F-0002': [
-      {
-        turns: [
-          () => ({ calls: [call('answer', { facts: ['ITEM-FACT'], left: 'nothing' })] }),
-          (ctx) => {
-            childRefusal = ctx.results.map((r) => r.content).join('\n');
-            return { calls: [call('answer', { facts: ['ITEM-FACT'], left: 'nothing', toward: 'TOWARD-ENGINE' })] };
-          },
-        ],
-      },
-    ],
-  };
-  await withEnv(queues, BASE, async (e) => {
-    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
-    assert.match(childRefusal, /toward/);
-    assert.match(secondDescent, /restate/i);
-
-    const store = createFrameStore(e.runDir(), clk);
-    const child = (await store.list()).find((f) => f.id === 'F-0002')!;
-    assert.equal(child.descent?.item?.name, 'ALT-ONE');
-    assert.deepEqual(child.descent?.item?.others, ['ALT-TWO']);
-    assert.equal(child.answer?.toward, 'TOWARD-ENGINE');
-
-    const childPrompt = promptsOf(e.provider, 'F-0002');
-    assert.match(childPrompt, /Your work/);
-    assert.match(childPrompt, /ROW-WANT/);
-    assert.match(childPrompt, /ALT-TWO/);
-
-    const parentMsgs = requestsOf(e.provider, 'F-0001').map((c) => c.request.append).join('\n=====\n');
-    assert.match(parentMsgs, /Toward the want: TOWARD-ENGINE/);
-    assert.match(parentMsgs, /Carry your row forward/);
-    assert.match(parentMsgs, /Row \(alternatives\):/);
-
-    const line = readFileSync(join(e.runDir(), 'line.md'), 'utf8');
-    assert.match(line, /Row \(alternatives, laid out\):/);
-    assert.match(line, /Row \(alternatives, changed\):/);
-    assert.match(line, /Row dropped \(alternatives; open items: ALT-TWO\)/);
-    assert.match(line, /Item: ALT-ONE of a row of alternatives \(others: ALT-TWO\)/);
-    assert.match(line, /for item ALT-ONE/);
-    assert.match(line, /Toward: TOWARD-ENGINE/);
-
-    const m = await buildMetrics(e.runDir());
-    assert.equal(m.lead.rows.alternatives, 1);
-    assert.equal(m.lead.rows.parts, 0);
-    assert.equal(m.lead.rows.droppedBeforeCompletion, 1);
-    assert.equal(m.lead.rows.itemDescents, 1);
-    assert.equal(m.lead.rows.items.chosen, 1);
-    assert.equal(m.lead.rows.items.open, 1);
-    assert.equal(m.lead.rows.items.dropped, 0);
-    const text = formatMetrics(m);
-    const rowsLine = text.split('\n').find((l) => l.startsWith('rows:')) ?? '';
-    assert.match(rowsLine, /alternatives 1/);
-    assert.match(rowsLine, /dropped before completion 1/);
-    assert.match(rowsLine, /item descents 1/);
-  });
-});
-
-test('ANT-113: a row of parts finished and left standing counts its done items, none dropped before completion', async () => {
-  const parts = (a: string, b: string) => ({ kind: 'parts', items: [{ name: 'P-ONE', status: a }, { name: 'P-TWO', status: b }] });
-  const queues: Queues = {
-    'F-0001': [
-      {
-        turns: [
-          () => ({ calls: [call('state', { want: 'W', facts: ['f1'], row: parts('open', 'open') })] }),
-          () => ({ calls: [call('state', { want: 'W', facts: ['f1'], row: parts('done', 'done') })] }),
-          () => ({ calls: [call('answer', { facts: ['root finished'], left: 'nothing' })] }),
-        ],
-      },
-    ],
-  };
-  await withEnv(queues, BASE, async (e) => {
-    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
-    const m = await buildMetrics(e.runDir());
-    assert.equal(m.lead.rows.parts, 1);
-    assert.equal(m.lead.rows.alternatives, 0);
-    assert.equal(m.lead.rows.items.done, 2);
-    assert.equal(m.lead.rows.droppedBeforeCompletion, 0);
-    assert.equal(m.lead.rows.itemDescents, 0);
-  });
-});
-
-test('ANT-113: a run without rows prints no rows line in the metrics text', async () => {
+test('metrics: a run without descents prints no behaviour line', async () => {
   await withEnv({ 'F-0001': [rootAnswer()] }, BASE, async (e) => {
     assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
     const text = formatMetrics(await buildMetrics(e.runDir()));
-    assert.ok(!text.split('\n').some((l) => l.startsWith('rows:')));
+    assert.ok(!text.split('\n').some((l) => l.startsWith('behaviour:')));
   });
 });
 
-test('ANT-113: with lead.row false the tools carry no row, item or toward and the system prompt no row', async () => {
-  const config: HarnessConfig = { ...BASE, lead: { ...BASE.lead, row: false } };
-  await withEnv({ 'F-0001': [rootAnswer()] }, config, async (e) => {
+test('metrics and watch read frame records of the old shape without throwing', async () => {
+  await withEnv(recordQueues(), BASE, async (e) => {
     assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
-    const req = requestsOf(e.provider, 'F-0001')[0]!.request;
-    const keys = (name: string) => Object.keys((req.tools.find((t) => t.name === name)?.schema ?? {}) as object);
-    assert.ok(req.tools.some((t) => t.name === 'descend'));
-    assert.ok(!keys('state').includes('row'), keys('state').join(','));
-    assert.ok(!keys('descend').includes('item'), keys('descend').join(','));
-    assert.ok(!keys('answer').includes('toward'), keys('answer').join(','));
-    assert.doesNotMatch(req.system, /\brow\b/i);
+    const store = createFrameStore(e.runDir(), clk);
+    await store.update('F-0001', {
+      state: { want: 'OLD-WANT', facts: ['OLD-FACT'], open: ['OLD-OPEN'], now: 'n', row: { kind: 'alternatives', items: [{ name: 'X', status: 'open' }] }, newest: ['OLD-FACT'], version: 1, at: 't' } as never,
+    });
+    await store.update('F-0002', {
+      descent: { question: 'OLD-QUESTION', use: 'u', from: 'line', readOnly: false } as never,
+      answer: { facts: ['OLD-ANSWER'], pointers: [], reframe: 'r', left: 'l' } as never,
+    });
+    const m = await buildMetrics(e.runDir());
+    assert.ok(m.frames.length > 0);
+    assert.equal(typeof formatMetrics(m), 'string');
   });
 });
 
-test('ANT-113: with lead.row (default) the root tools carry row, item and toward and the prompt explains the row', async () => {
+test('the system prompt is part A of the frame prompt: way of working first, no open questions or rows of alternatives', async () => {
   await withEnv({ 'F-0001': [rootAnswer()] }, BASE, async (e) => {
     assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
     const req = requestsOf(e.provider, 'F-0001')[0]!.request;
+    const how = req.system.indexOf('### How to work');
+    assert.ok(how >= 0 && req.system.indexOf('### Your tools') > how);
+    assert.doesNotMatch(req.system, /open question|line of questions|alternatives/i);
     const keys = (name: string) => Object.keys((req.tools.find((t) => t.name === name)?.schema ?? {}) as object);
     assert.ok(keys('state').includes('row'));
-    assert.ok(keys('descend').includes('item'));
-    assert.ok(keys('answer').includes('toward'));
-    assert.match(req.system, /\brow\b/);
+    assert.ok(keys('descend').includes('expect'));
+    assert.ok(keys('answer').includes('ground'));
   });
 });

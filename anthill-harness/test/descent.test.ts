@@ -8,16 +8,17 @@ import { DEFAULT_CONFIG, parseConfig, withDefaults, type HarnessConfig } from '.
 import { fixedClock } from '../src/core/clock.ts';
 import type { ToolDef, ToolResult } from '../src/core/provider.ts';
 import { LEAD_SYSTEM, leadSystem, questionsSystem } from '../src/core/engine/prompts.ts';
-import { renderDescentHead, renderLine, renderQuestionsCycle } from '../src/core/engine/render.ts';
+import { groundLabel, renderDescentHead, renderLine, renderQuestionsCycle } from '../src/core/engine/render.ts';
 import { createEscalationStore } from '../src/core/store/escalation-store.ts';
 import { createEventLog } from '../src/core/store/event-log.ts';
-import { createFrameStore, type FrameRecord, type Row } from '../src/core/store/frame-store.ts';
+import { watchLine } from '../src/core/engine/watch-follow.ts';
+import { createFrameStore, type Bet, type FrameRecord, type FrameState } from '../src/core/store/frame-store.ts';
 import { createLineLog } from '../src/core/store/line-log.ts';
 import { createNoteStore } from '../src/core/store/note-store.ts';
 import { createRunStore, type RunRecord } from '../src/core/store/run-store.ts';
 import { createTaskStore } from '../src/core/store/task-store.ts';
 import type { ToolDeps } from '../src/core/tools/deps.ts';
-import { ROW_MAX_ITEMS, ROW_NAME_MAX_TOKENS, newestFacts, renderAnswer, renderRow, rowCounts, validateRow } from '../src/core/tools/question-tools.ts';
+import { ASSUMPTIONS_MAX, BET_NAME_MAX_TOKENS, BET_WHY_MAX_TOKENS, ROW_MAX_BETS, betCounts, isSurprise, newestPicture, renderAnswer, renderRow, renderState, rowsEqual, validateRow } from '../src/core/tools/question-tools.ts';
 import { leadToolset, questionToolset } from '../src/core/tools/toolsets.ts';
 
 const cfg = (lead: Partial<HarnessConfig['lead']> = {}): HarnessConfig => ({
@@ -160,175 +161,352 @@ test('leadToolset: map tools only when lead.map', async () => {
   }, cfg({ mode: 'plan', map: true }));
 });
 
-test('state tool schema offers open only while lead.openQuestions', async () => {
-  await withEnv(async (e) => {
-    const t = questionToolset(e.deps).find((x) => x.name === 'state')!;
-    assert.match(JSON.stringify(t.schema ?? t), /open/);
-  });
-  await withEnv(async (e) => {
-    const t = questionToolset(e.deps).find((x) => x.name === 'state')!;
-    assert.doesNotMatch(JSON.stringify(Object.keys((t.schema ?? {}) as object)), /"open"/);
-  }, cfg({ openQuestions: false }));
+// ---------------------------------------------------------------- helpers (ANT-114)
+
+const bet = (name: string, standing: Bet['standing'] = 'untried', why = `why ${name}`): Bet => ({ name, why, standing });
+const ROW: Bet[] = [bet('A'), bet('B', 'promising')];
+const stateArgs = (over: Record<string, unknown> = {}) => ({ want: 'measure', picture: ['p1'], row: ROW, ...over });
+const descendArgs = (over: Record<string, unknown> = {}) => ({
+  bet: 'A',
+  for: 'FOR-TEXT',
+  expect: 'EXPECT-TEXT',
+  changes: 'CHANGES-TEXT',
+  worth: 'WORTH-TEXT',
+  ...over,
+});
+const answerArgs = (over: Record<string, unknown> = {}) => ({
+  happened: ['done'],
+  surprise: 'none',
+  left: 'nothing',
+  ground: 'want-met',
+  ...over,
+});
+const stateIt = (e: Env, id: string, over: Record<string, unknown> = {}) => e.call('state', stateArgs(over), id);
+const keysOf = (e: Env, tool: string): string => JSON.stringify(Object.keys((questionToolset(e.deps).find((x) => x.name === tool)?.schema ?? {}) as object));
+/** True when the call came back as an error result or threw (a schema refusal). */
+const refused = (p: Promise<ToolResult>): Promise<boolean> => p.then((r) => r.isError === true, () => true);
+const deps4 = (e: Env) => ({ runDir: e.dir, run: e.deps.run, frames: e.deps.frames, tasks: e.deps.tasks, notes: e.deps.notes, escalations: e.deps.escalations });
+const fstate = (want: string, picture: string[], row: Bet[] = ROW, extra: Partial<FrameState> = {}): FrameState => ({
+  want,
+  picture,
+  row,
+  assumptions: [],
+  newest: picture,
+  version: 1,
+  at: 't',
+  ...extra,
+});
+const fdescent = (over: Record<string, unknown> = {}) => ({
+  bet: 'A',
+  why: 'why A',
+  for: 'FOR-TEXT',
+  expect: 'EXPECT-TEXT',
+  changes: 'CHANGES-TEXT',
+  worth: 'WORTH-TEXT',
+  from: 'line' as const,
+  readOnly: false,
+  ...over,
+});
+const fanswer = (over: Record<string, unknown> = {}) => ({
+  happened: ['HAPPENED-X'],
+  surprise: 'SURPRISE-X',
+  left: 'LEFT-X',
+  above: 'ABOVE-X',
+  pointers: ['PTR-X'],
+  ground: 'want-met' as const,
+  ...over,
 });
 
 // ---------------------------------------------------------------- state
 
-test('newestFacts: facts not in the previous state, at most two; else the last; [] when none', () => {
-  assert.deepEqual(newestFacts(['a'], ['a', 'b']), ['b']);
-  assert.deepEqual(newestFacts([], ['a', 'b', 'c']).length, 2);
-  assert.deepEqual(newestFacts(['a', 'b'], ['a', 'b']), ['b']);
-  assert.deepEqual(newestFacts([], []), []);
+test('newestPicture: statements not in the previous picture, at most two; else the last; [] when none', () => {
+  assert.deepEqual(newestPicture(['a'], ['a', 'b']), ['b']);
+  assert.equal(newestPicture([], ['a', 'b', 'c']).length, 2);
+  assert.deepEqual(newestPicture(['a', 'b'], ['a', 'b']), ['b']);
+  assert.deepEqual(newestPicture([], []), []);
 });
 
-test('state: stores want, facts, open and newest; version increments; clears restateDue', async () => {
+test('state: stores want, picture, bar, row, assumptions and newest; version increments; clears restateDue', async () => {
   await withEnv(async (e) => {
     const f = await e.frame({ restateDue: 'F-0002' });
-    const r = await e.call('state', { want: 'measure', facts: ['no telemetry'], open: ['how?'], now: 'ask' }, f.id);
+    const r = await e.call(
+      'state',
+      stateArgs({ picture: ['no telemetry'], bar: 'a rough trial', assumptions: [{ what: 'logs exist', check: 'grep the logs' }] }),
+      f.id,
+    );
     assert.ok(!r.isError, r.content);
+    assert.match(r.content, /recorded \(v\d+\)/);
     const got = await e.deps.frames.get(f.id);
     assert.equal(got.state?.want, 'measure');
-    assert.deepEqual(got.state?.facts, ['no telemetry']);
-    assert.deepEqual(got.state?.open, ['how?']);
-    assert.equal(got.state?.now, 'ask');
+    assert.deepEqual(got.state?.picture, ['no telemetry']);
+    assert.equal(got.state?.bar, 'a rough trial');
+    assert.deepEqual(got.state?.row, ROW);
+    assert.deepEqual(got.state?.assumptions, [{ what: 'logs exist', check: 'grep the logs' }]);
     assert.deepEqual(got.state?.newest, ['no telemetry']);
     assert.equal(got.restateDue, undefined);
     const v1 = got.state!.version;
-    await e.call('state', { want: 'measure', facts: ['no telemetry', 'logs exist'] }, f.id);
+    await stateIt(e, f.id, { picture: ['no telemetry', 'logs exist'] });
     const again = await e.deps.frames.get(f.id);
     assert.ok(again.state!.version > v1);
     assert.deepEqual(again.state?.newest, ['logs exist']);
   });
 });
 
-test('state: more than lead.maxFacts is refused with a merge message', async () => {
+test('state: the first state says the row was laid out; the same row again says unchanged; a different one changed', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
-    const r = await e.call('state', { want: 'w', facts: ['a', 'b', 'c'] }, f.id);
-    assert.ok(r.isError);
-    assert.match(r.content, /too many facts: 3, max 2/);
-    assert.match(r.content, /merge/);
+    const r1 = await stateIt(e, f.id);
+    assert.match(r1.content, /row laid out \(2 bets\)/);
+    const r2 = await stateIt(e, f.id);
+    assert.ok(!r2.isError, r2.content);
+    assert.match(r2.content, /row unchanged/);
+    const r3 = await stateIt(e, f.id, { row: [bet('A', 'good-enough'), bet('B', 'promising')] });
+    assert.match(r3.content, /row changed/);
+  });
+});
+
+test('state: a second state replaces the row; a bet removed and another added is accepted', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id);
+    const next = [bet('A', 'dead'), bet('C')];
+    const r = await stateIt(e, f.id, { row: next });
+    assert.ok(!r.isError, r.content);
+    assert.deepEqual((await e.deps.frames.get(f.id)).state?.row, next);
+  });
+});
+
+test('state: refusals leave the stored state unchanged', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id);
+    const before = await e.deps.frames.get(f.id);
+    const bad: Record<string, unknown>[] = [
+      { want: '' },
+      { picture: [] },
+      { picture: ['  '] },
+      { row: Array.from({ length: ROW_MAX_BETS + 1 }, (_, i) => bet(`N${i}`)) },
+      { row: [bet('A'), bet('A')] },
+      { row: [bet('')] },
+      { row: [{ name: 'A', why: '', standing: 'untried' }] },
+      { row: [{ name: 'A', why: 'w', standing: 'bogus' }] },
+      { assumptions: [{ what: 'x', check: '' }] },
+      { assumptions: [{ what: '', check: 'y' }] },
+    ];
+    for (const over of bad) assert.ok(await refused(stateIt(e, f.id, over)), JSON.stringify(over).slice(0, 80));
+    const after = await e.deps.frames.get(f.id);
+    assert.deepEqual(after.state?.row, before.state?.row);
+    assert.equal(after.state?.version, before.state?.version);
+  });
+});
+
+test('state: a picture over lead.maxFacts is refused', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    assert.ok(await refused(stateIt(e, f.id, { picture: ['a', 'b', 'c'] })));
     assert.equal((await e.deps.frames.get(f.id)).state, undefined);
+    assert.ok(!(await stateIt(e, f.id, { picture: ['a', 'b'] })).isError);
   }, cfg({ maxFacts: 2 }));
 });
 
-test('state: open questions are dropped when lead.openQuestions is false', async () => {
+test('state: an empty row is accepted and prints nothing about the row', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
-    await e.call('state', { want: 'w', facts: ['a'], open: ['q?'] }, f.id).catch(() => undefined);
-    const got = await e.deps.frames.get(f.id);
-    assert.deepEqual(got.state?.open ?? [], []);
-  }, cfg({ openQuestions: false }));
+    const r = await stateIt(e, f.id, { row: [] });
+    assert.ok(!r.isError, r.content);
+    assert.doesNotMatch(r.content, /row laid out/);
+    assert.deepEqual((await e.deps.frames.get(f.id)).state?.row, []);
+  });
 });
 
-test('state: a fresh delegate child does not keep a frame', async () => {
+test('state: the schema offers want, picture, bar, row and assumptions, and no open or now', async () => {
   await withEnv(async (e) => {
-    const f = await e.frame({ kind: 'step', role: 'worker', depth: 1, parent: 'F-0001' });
-    const d = await e.frame({ kind: 'step', role: 'worker', depth: 1 });
-    void f;
-    const r = await e.call('state', { want: 'w', facts: [] }, d.id);
-    // a delegate is a fresh child; callers that are not delegates are not refused here
-    assert.equal(typeof r.content, 'string');
+    const k = keysOf(e, 'state');
+    for (const key of ['want', 'picture', 'bar', 'row', 'assumptions']) assert.match(k, new RegExp(`"${key}"`));
+    assert.doesNotMatch(k, /"open"|"now"|"facts"/);
   });
+});
+
+test('validateRow: constants', () => {
+  assert.equal(ROW_MAX_BETS, 7);
+  assert.equal(BET_NAME_MAX_TOKENS, 40);
+  assert.equal(BET_WHY_MAX_TOKENS, 120);
+  assert.equal(ASSUMPTIONS_MAX, 5);
+});
+
+test('validateRow: not an array is refused; 0 and 7 bets pass; 8 is refused', () => {
+  for (const bad of [null, 'row', 3, { name: 'A' }]) assert.ok('error' in validateRow(bad), JSON.stringify(bad));
+  const many = (n: number) => Array.from({ length: n }, (_, i) => bet(`B${i}`));
+  assert.ok('row' in validateRow(many(7)));
+  assert.ok('row' in validateRow(many(0)));
+  assert.ok('error' in validateRow(many(8)));
+});
+
+test('validateRow: empty, over-long and repeated names, empty or over-long why, bad standing are refused', () => {
+  assert.ok('error' in validateRow([bet('A'), bet('   ')]));
+  assert.ok('error' in validateRow([bet('A'), bet('word '.repeat(200))]));
+  assert.ok('error' in validateRow([bet('A'), bet(' A ')]));
+  assert.ok('error' in validateRow([{ name: 'A', why: '   ', standing: 'untried' }]));
+  assert.ok('error' in validateRow([{ name: 'A', why: 'word '.repeat(400), standing: 'untried' }]));
+  assert.ok('error' in validateRow([{ name: 'A', why: 'w', standing: 'chosen' }]));
+  for (const s of ['untried', 'promising', 'good-enough', 'dead']) assert.ok('row' in validateRow([{ name: 'A', why: 'w', standing: s }]), s);
+});
+
+test('validateRow: a valid row is returned normalised (names trimmed)', () => {
+  const r = validateRow([{ name: '  P1 ', why: 'w', standing: 'untried' }]);
+  assert.ok('row' in r);
+  assert.equal(r.row[0]?.name, 'P1');
+});
+
+test('renderRow, betCounts, rowsEqual', () => {
+  const row = [bet('A', 'good-enough'), bet('B'), bet('C', 'dead'), bet('D', 'promising')];
+  const lines = renderRow(row).join('\n');
+  for (const s of ['A', 'B', 'C', 'D', 'good-enough', 'dead', 'why A']) assert.match(lines, new RegExp(s));
+  assert.deepEqual(betCounts(row), { bets: 4, untried: 1, promising: 1, goodEnough: 1, dead: 1 });
+  assert.ok(rowsEqual(ROW, [bet('A'), bet('B', 'promising')]));
+  assert.ok(!rowsEqual(ROW, [bet('A'), bet('B')]));
+  assert.ok(!rowsEqual(ROW, [bet('A')]));
+});
+
+test('renderState: shows want, picture, bar, bets and assumptions with their checks', () => {
+  const out = renderState({ want: 'WANT-R', picture: ['PIC-R'], bar: 'BAR-R', row: ROW, assumptions: [{ what: 'WHAT-R', check: 'CHECK-R' }] });
+  for (const s of ['WANT-R', 'PIC-R', 'BAR-R', 'WHAT-R', 'CHECK-R', 'why A']) assert.match(out, new RegExp(s));
+});
+
+test('isSurprise: none, nothing, no, no surprise and n/a (any case, trailing period) are not surprises', () => {
+  for (const s of ['none', 'None.', 'nothing', 'No', 'no surprise', 'N/A', ' n/a. ']) assert.equal(isSurprise(s), false, s);
+  for (const s of ['the logs were empty', 'none of the tests ran']) assert.equal(isSurprise(s), true, s);
 });
 
 // ---------------------------------------------------------------- descend
 
-const stateIt = (e: Env, id: string) => e.call('state', { want: 'measure', facts: ['f1'], open: ['q1'] }, id);
-
 test('descend: refused before the frame has a state', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
-    const r = await e.call('descend', { question: 'How?', use: 'decide' }, f.id);
+    const r = await e.call('descend', descendArgs(), f.id);
     assert.ok(r.isError);
-    assert.match(r.content, /state your frame first/);
+    assert.match(r.content, /state/i);
     assert.equal(await e.deps.frames.intent(f.id), undefined);
   });
 });
 
-test('descend: refused while restateDue is set, with a message about restatement', async () => {
+test('descend: refused while restateDue is set, with a message about restatement naming the child', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
     await stateIt(e, f.id);
     await e.deps.frames.update(f.id, { restateDue: 'F-0002' });
-    const r = await e.call('descend', { question: 'How?', use: 'decide' }, f.id);
+    const r = await e.call('descend', descendArgs(), f.id);
     assert.ok(r.isError);
-    assert.match(r.content, /restate your frame first/);
+    assert.match(r.content, /restate/i);
     assert.match(r.content, /F-0002/);
-    assert.match(r.content, /second descent without a restatement is refused/);
+    assert.equal(await e.deps.frames.intent(f.id), undefined);
   });
 });
 
-test('descend: after state it records an intent with from, readOnly and the line; defaults are line and false', async () => {
+test('descend: a bet not on the row and a dead bet are refused', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id, { row: [bet('A'), bet('D', 'dead')] });
+    const unknown = await e.call('descend', descendArgs({ bet: 'Zed' }), f.id);
+    assert.ok(unknown.isError);
+    assert.match(unknown.content, /Zed/);
+    const dead = await e.call('descend', descendArgs({ bet: 'D' }), f.id);
+    assert.ok(dead.isError);
+    assert.match(dead.content, /dead/);
+    assert.equal(await e.deps.frames.intent(f.id), undefined);
+  });
+});
+
+test('descend: with no row the frame has no bet to take', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id, { row: [] });
+    assert.ok((await e.call('descend', descendArgs(), f.id)).isError);
+  });
+});
+
+test('descend: any of bet, for, expect, changes, worth missing or empty is refused', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
     await stateIt(e, f.id);
-    const r = await e.call('descend', { question: 'Build it?', use: 'unlock step', tier: 'small' }, f.id);
+    for (const key of ['bet', 'for', 'expect', 'changes', 'worth']) {
+      const missing: Record<string, unknown> = descendArgs();
+      delete missing[key];
+      assert.ok(await refused(e.call('descend', missing, f.id)), `${key} missing`);
+      assert.ok(await refused(e.call('descend', descendArgs({ [key]: '' }), f.id)), `${key} empty`);
+    }
+    assert.equal(await e.deps.frames.intent(f.id), undefined);
+    const k = keysOf(e, 'descend');
+    for (const key of ['bet', 'for', 'expect', 'changes', 'worth', 'from', 'readOnly']) assert.match(k, new RegExp(`"${key}"`));
+    assert.doesNotMatch(k, /"question"|"use"|"item"/);
+  });
+});
+
+test('descend: an accepted descent records bet, why, for, expect, changes, worth; from defaults to context, readOnly to false', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id);
+    const r = await e.call('descend', descendArgs({ tier: 'small' }), f.id);
     assert.ok(!r.isError, r.content);
     const intent = await e.deps.frames.intent(f.id);
     assert.equal(intent?.kind, 'descend');
     if (intent?.kind === 'descend') {
-      assert.equal(intent.question, 'Build it?');
-      assert.equal(intent.use, 'unlock step');
+      assert.equal(intent.bet, 'A');
+      assert.equal(intent.why, 'why A');
+      assert.equal(intent.for, 'FOR-TEXT');
+      assert.equal(intent.expect, 'EXPECT-TEXT');
+      assert.equal(intent.changes, 'CHANGES-TEXT');
+      assert.equal(intent.worth, 'WORTH-TEXT');
       assert.equal(intent.tier, 'small');
-      assert.equal(intent.from, 'line');
+      assert.equal(intent.from, 'context');
       assert.equal(intent.readOnly, false);
       assert.match(intent.line, /measure/);
     }
   });
 });
 
-test('descend: from context and readOnly true are recorded', async () => {
+test('descend: from line is recorded, and readOnly true', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
     await stateIt(e, f.id);
-    const r = await e.call('descend', { question: 'Q?', use: 'u', from: 'context', readOnly: true }, f.id);
+    const r = await e.call('descend', descendArgs({ from: 'line', readOnly: true }), f.id);
     assert.ok(!r.isError, r.content);
     const intent = await e.deps.frames.intent(f.id);
-    assert.equal(intent?.kind, 'descend');
-    if (intent?.kind === 'descend') {
-      assert.equal(intent.from, 'context');
-      assert.equal(intent.readOnly, true);
-    }
+    assert.ok(intent?.kind === 'descend' && intent.from === 'line' && intent.readOnly === true);
+  });
+});
+
+test('descend: a bet in good-enough or promising standing may still be taken', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id, { row: [bet('G', 'good-enough'), bet('P', 'promising')] });
+    assert.ok(!(await e.call('descend', descendArgs({ bet: 'G' }), f.id)).isError);
+    const g = await e.frame();
+    await stateIt(e, g.id, { row: [bet('G', 'good-enough'), bet('P', 'promising')] });
+    assert.ok(!(await e.call('descend', descendArgs({ bet: 'P' }), g.id)).isError);
   });
 });
 
 test('descend: a read-only caller cannot open a changing child; an omitted readOnly becomes true', async () => {
   await withEnv(async (e) => {
-    const f = await e.frame({
-      kind: 'step',
-      depth: 1,
-      parent: 'F-0001',
-      descent: { question: 'q', use: 'u', from: 'line', readOnly: true },
-    });
+    const f = await e.frame({ kind: 'step', depth: 1, parent: 'F-0001', descent: fdescent({ readOnly: true }) });
     await stateIt(e, f.id);
-    const refused = await e.call('descend', { question: 'q2', use: 'u2', readOnly: false }, f.id);
-    assert.ok(refused.isError);
-    assert.match(refused.content, /read-only/);
+    const refusedRw = await e.call('descend', descendArgs({ readOnly: false }), f.id);
+    assert.ok(refusedRw.isError);
+    assert.match(refusedRw.content, /read-only/);
     assert.equal(await e.deps.frames.intent(f.id), undefined);
-    const ok = await e.call('descend', { question: 'q2', use: 'u2' }, f.id);
+    const ok = await e.call('descend', descendArgs(), f.id);
     assert.ok(!ok.isError, ok.content);
     const intent = await e.deps.frames.intent(f.id);
     assert.ok(intent?.kind === 'descend' && intent.readOnly === true);
   });
 });
 
-test('descend: the tool description and schema keys use no look, try, make or way label', async () => {
-  await withEnv(async (e) => {
-    const t = questionToolset(e.deps).find((x) => x.name === 'descend')!;
-    assert.doesNotMatch(t.description, /\b(look|try|make|way)\b/i);
-    assert.doesNotMatch(JSON.stringify(Object.keys((t.schema ?? {}) as object)), /\b(look|try|make|way)\b/);
-    for (const k of ['question', 'use', 'from', 'readOnly']) assert.match(JSON.stringify(t.schema ?? t), new RegExp(k));
-    assert.match(t.description, /narrower/);
-  });
-});
-
-test('descend: empty question or use, and a missing ref, are refused', async () => {
+test('descend: a missing ref is refused', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
     await stateIt(e, f.id);
-    assert.ok((await e.call('descend', { question: '', use: 'x' }, f.id)).isError);
-    assert.ok((await e.call('descend', { question: 'q', use: '' }, f.id)).isError);
-    assert.ok((await e.call('descend', { question: 'q', use: 'u', refs: ['/nonexistent/file.md'] }, f.id)).isError);
+    assert.ok((await e.call('descend', descendArgs({ refs: ['/nonexistent/file.md'] }), f.id)).isError);
   });
 });
 
@@ -337,229 +515,260 @@ test('descend: refused beyond limits.maxDepth for every descent, read-only inclu
   await withEnv(async (e) => {
     const f = await e.frame({ depth: 1, kind: 'step', parent: 'F-0001' });
     await stateIt(e, f.id);
-    const r = await e.call('descend', { question: 'q', use: 'u' }, f.id);
+    const r = await e.call('descend', descendArgs(), f.id);
     assert.ok(r.isError, r.content);
     assert.match(r.content, /maximum depth 1 reached/);
-    assert.match(r.content, /last level/);
-    assert.ok((await e.call('descend', { question: 'q', use: 'u', readOnly: true }, f.id)).isError);
+    assert.ok((await e.call('descend', descendArgs({ readOnly: true }), f.id)).isError);
     assert.equal(await e.deps.frames.intent(f.id), undefined);
   }, config);
 });
 
+test('descend: with the anchor at the soft threshold a context descent is refused, naming from line; from line passes', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame({ anchor: { version: 1, contextTokens: 1_000_000_000 } as never });
+    await stateIt(e, f.id);
+    const r = await e.call('descend', descendArgs(), f.id);
+    assert.ok(r.isError);
+    assert.match(r.content, /from: "line"/);
+    const ok = await e.call('descend', descendArgs({ from: 'line' }), f.id);
+    assert.ok(!ok.isError, ok.content);
+  });
+});
+
+test('descend: a delegate is refused', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame({ kind: 'delegate', role: 'worker', depth: 1, parent: 'F-0001' });
+    assert.ok((await e.call('descend', descendArgs(), f.id)).isError);
+  });
+});
+
 // ---------------------------------------------------------------- answer
 
-test('answer: records an answer intent with facts, pointers, reframe and left', async () => {
+test('answer: records happened, surprise, left, above, pointers and ground in the intent', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
-    const r = await e.call('answer', { facts: ['done'], pointers: ['x.md'], reframe: 'bigger', left: 'a script' }, f.id);
+    const r = await e.call('answer', answerArgs({ happened: ['h1', 'h2'], surprise: 'it was slow', above: 'bigger', pointers: ['x.md'], ground: 'worth-spent' }), f.id);
     assert.ok(!r.isError, r.content);
     assert.deepEqual(await e.deps.frames.intent(f.id), {
       kind: 'answer',
-      facts: ['done'],
+      happened: ['h1', 'h2'],
+      surprise: 'it was slow',
+      left: 'nothing',
+      above: 'bigger',
       pointers: ['x.md'],
-      reframe: 'bigger',
-      left: 'a script',
+      ground: 'worth-spent',
     });
   });
 });
 
-test('answer: pointers default to []; no facts is refused', async () => {
+test('answer: pointers default to []; above is optional', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
-    assert.ok((await e.call('answer', { facts: [], left: 'nothing' }, f.id)).isError);
-    assert.ok(!(await e.call('answer', { facts: ['a'], left: 'nothing' }, f.id)).isError);
+    assert.ok(!(await e.call('answer', answerArgs(), f.id)).isError);
     const intent = await e.deps.frames.intent(f.id);
     assert.deepEqual(intent?.kind === 'answer' ? intent.pointers : undefined, []);
   });
 });
 
-test('answer: five facts are accepted, six are refused with a pointer to the report file', async () => {
+test('answer: every ground is accepted; a missing or unknown ground is refused', async () => {
+  await withEnv(async (e) => {
+    for (const g of ['want-met', 'worth-spent', 'want-no-longer-holds', 'nothing-worth-its-cost']) {
+      const f = await e.frame();
+      assert.ok(!(await e.call('answer', answerArgs({ ground: g }), f.id)).isError, g);
+    }
+    const f = await e.frame();
+    const noGround: Record<string, unknown> = answerArgs();
+    delete noGround.ground;
+    assert.ok(await refused(e.call('answer', noGround, f.id)));
+    assert.ok(await refused(e.call('answer', answerArgs({ ground: 'tired' }), f.id)));
+    assert.equal(await e.deps.frames.intent(f.id), undefined);
+  });
+});
+
+test('answer: a missing or empty surprise, left or happened is refused', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    for (const key of ['surprise', 'left', 'happened']) {
+      const missing: Record<string, unknown> = answerArgs();
+      delete missing[key];
+      assert.ok(await refused(e.call('answer', missing, f.id)), `${key} missing`);
+    }
+    assert.ok(await refused(e.call('answer', answerArgs({ surprise: '' }), f.id)));
+    assert.ok(await refused(e.call('answer', answerArgs({ left: '' }), f.id)));
+    assert.ok(await refused(e.call('answer', answerArgs({ happened: [] }), f.id)));
+    assert.equal(await e.deps.frames.intent(f.id), undefined);
+  });
+});
+
+test('answer: five happened are accepted, six are refused with a pointer to the report file', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
     const five = ['a', 'b', 'c', 'd', 'e'];
-    assert.ok(!(await e.call('answer', { facts: five, left: 'nothing' }, f.id)).isError);
+    assert.ok(!(await e.call('answer', answerArgs({ happened: five }), f.id)).isError);
     const g = await e.frame();
-    const r = await e.call('answer', { facts: [...five, 'f'], left: 'nothing' }, g.id);
+    const r = await e.call('answer', answerArgs({ happened: [...five, 'f'] }), g.id);
     assert.ok(r.isError);
-    assert.match(r.content, /too many facts: 6/);
     assert.match(r.content, /max 5/);
     assert.match(r.content, /scratch\/F-\d+\/report\.md/);
     assert.equal(await e.deps.frames.intent(g.id), undefined);
   });
 });
 
-test('answer: lead.maxAnswerFacts is the cap, independent of lead.maxFacts', async () => {
+test('answer: lead.maxAnswerFacts is the cap on happened, independent of lead.maxFacts', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
-    assert.ok(!(await e.call('answer', { facts: ['a', 'b', 'c'], left: 'nothing' }, f.id)).isError);
+    assert.ok(!(await e.call('answer', answerArgs({ happened: ['a', 'b', 'c'] }), f.id)).isError);
     const g = await e.frame();
-    const r = await e.call('answer', { facts: ['a', 'b', 'c', 'd'], left: 'nothing' }, g.id);
+    const r = await e.call('answer', answerArgs({ happened: ['a', 'b', 'c', 'd'] }), g.id);
     assert.ok(r.isError);
     assert.match(r.content, /max 3/);
   }, cfg({ maxFacts: 1, maxAnswerFacts: 3 }));
 });
 
-test('answer: a missing or empty left is refused', async () => {
+test('answer: a read-only frame over the cap is told to merge, not to write a report file', async () => {
   await withEnv(async (e) => {
-    const f = await e.frame();
-    assert.ok((await e.call('answer', { facts: ['a'] }, f.id)).isError);
-    assert.ok((await e.call('answer', { facts: ['a'], left: '' }, f.id)).isError);
-    assert.equal(await e.deps.frames.intent(f.id), undefined);
+    const f = await e.frame({ kind: 'step', depth: 1, parent: 'F-0001', descent: fdescent({ readOnly: true }) });
+    const r = await e.call('answer', answerArgs({ happened: ['a', 'b', 'c', 'd', 'e', 'f'] }), f.id);
+    assert.ok(r.isError);
+    assert.match(r.content, /merge/);
+    assert.doesNotMatch(r.content, /report\.md/);
   });
 });
 
 test('answer: a rendered answer over lead.reportMaxTokens is refused', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
-    const r = await e.call('answer', { facts: ['word '.repeat(2000)], left: 'nothing' }, f.id);
-    assert.ok(r.isError);
+    assert.ok((await e.call('answer', answerArgs({ happened: ['word '.repeat(2000)] }), f.id)).isError);
   }, cfg({ reportMaxTokens: 50 }));
 });
 
 test('answer: a delegate is refused', async () => {
   await withEnv(async (e) => {
     const f = await e.frame({ kind: 'delegate', role: 'worker', depth: 1, parent: 'F-0001' });
-    const r = await e.call('answer', { facts: ['a'], left: 'nothing' }, f.id);
-    assert.ok(r.isError);
-    assert.match(JSON.stringify(r), /line of questions/);
+    assert.ok((await e.call('answer', answerArgs(), f.id)).isError);
   });
 });
 
-test('renderAnswer: facts, Changes the picture, Left in the world and Pointers', () => {
-  const out = renderAnswer({ facts: ['f1', 'f2'], pointers: ['p1'], reframe: 'shift', left: 'LEFT-X' });
-  assert.match(out, /Left in the world: LEFT-X/);
-  assert.doesNotMatch(renderAnswer({ facts: ['f1'], pointers: [] }), /Left in the world/);
-  assert.match(out, /f1/);
-  assert.match(out, /f2/);
-  assert.match(out, /Changes the picture: shift/);
-  assert.match(out, /Pointers:/);
-  assert.match(out, /p1/);
+test('answer: the schema offers happened, surprise, left, above, pointers and ground, and no facts or toward', async () => {
+  await withEnv(async (e) => {
+    const k = keysOf(e, 'answer');
+    for (const key of ['happened', 'surprise', 'left', 'above', 'pointers', 'ground']) assert.match(k, new RegExp(`"${key}"`));
+    assert.doesNotMatch(k, /"facts"|"toward"|"reframe"/);
+  });
+});
+
+test('renderAnswer: happened, surprise, left, above, pointers and the ground label', () => {
+  const out = renderAnswer(fanswer({ happened: ['f1', 'f2'] }));
+  for (const s of ['f1', 'f2', 'SURPRISE-X', 'LEFT-X', 'ABOVE-X', 'PTR-X']) assert.match(out, new RegExp(s));
+  assert.ok(out.includes(groundLabel('want-met')));
+  const bare = renderAnswer({ happened: ['f1'], surprise: 'S', left: 'L', pointers: [], ground: 'worth-spent' });
+  assert.doesNotMatch(bare, /ABOVE-X/);
+  assert.ok(bare.includes(groundLabel('worth-spent')));
+  assert.notEqual(groundLabel('want-met'), groundLabel('nothing-worth-its-cost'));
 });
 
 // ---------------------------------------------------------------- line and heads
 
-const st = (want: string, newest: string[]) => ({ want, facts: newest, open: ['SECRET-OPEN'], newest, version: 1, at: 't' });
-
-test('renderLine: wants and newest facts from the root down, joined with >', async () => {
+test('renderLine: wants and newest picture statements from the root down, joined with >', async () => {
   await withEnv(async (e) => {
-    const a = await e.frame({ state: st('Improve performance', []) });
+    const a = await e.frame({ state: fstate('Improve performance', []) });
     const b = await e.frame({
       kind: 'step',
       depth: 1,
       parent: a.id,
-      descent: { question: 'how measure?', use: 'u', from: 'line', readOnly: true },
-      state: st('I want to measure', ['there is no telemetry']),
+      descent: fdescent({ readOnly: true }),
+      state: fstate('I want to measure', ['there is no telemetry']),
     });
     const line = await renderLine(e.deps.frames, b.id, 'Improve the thing');
     assert.equal(line, 'Improve performance > I want to measure: there is no telemetry');
   });
 });
 
-test('renderLine: a frame without state shows its question; the root shows the first goal line', async () => {
+test('renderLine: a frame without state shows its bet; the root shows the first goal line', async () => {
   await withEnv(async (e) => {
     const a = await e.frame();
-    const b = await e.frame({ kind: 'step', depth: 1, parent: a.id, descent: { question: 'what is X?', use: 'u', from: 'line', readOnly: true } });
-    assert.equal(await renderLine(e.deps.frames, b.id, 'First line\nsecond'), 'First line > what is X?');
+    const b = await e.frame({ kind: 'step', depth: 1, parent: a.id, descent: fdescent({ bet: 'BET-NAME' }) });
+    const line = await renderLine(e.deps.frames, b.id, 'First line\nsecond');
+    assert.match(line, /^First line > /);
+    assert.match(line, /BET-NAME/);
   });
 });
 
-test('renderDescentHead: a changing child from the line has Start, Rights and Depth', () => {
-  const head = renderDescentHead({
-    frameId: 'F-0003',
-    depth: 2,
-    parent: 'F-0002',
-    line: 'A > B: fact',
-    question: 'Q-TEXT',
-    use: 'USE-TEXT',
-    from: 'line',
-    readOnly: false,
-    maxDepth: 4,
-    scope: 'SCOPE-TEXT',
-    refs: ['/abs/ref.md'],
-    scratch: '/run/scratch/F-0003',
-  });
-  assert.match(head, /# Frame F-0003 \(depth 2\), opened by F-0002 on a line of questions/);
-  assert.match(head, /## Start\n/);
-  assert.match(head, /## Line\nA > B: fact/);
-  assert.match(head, /## Your question\nQ-TEXT/);
-  assert.match(head, /## What the answer is used for\nUSE-TEXT/);
-  assert.match(head, /## Rights\n/);
-  assert.match(head, /commits the work tree/);
-  assert.match(head, /\/run\/scratch\/F-0003/);
-  assert.match(head, /## Depth\nDepth 2 of 4/);
-  assert.match(head, /SCOPE-TEXT/);
-  assert.match(head, /## References/);
-  assert.match(head, /\/abs\/ref\.md/);
-  assert.doesNotMatch(head, /Open questions|SECRET-OPEN/);
-  assert.doesNotMatch(head, /\b(look|try|make|way)\b/i);
+const headBase = {
+  frameId: 'F-0002',
+  depth: 1,
+  parent: 'F-0001',
+  line: 'L',
+  bet: 'BET-N',
+  why: 'WHY-N',
+  for: 'FOR-N',
+  expect: 'EXPECT-N',
+  changes: 'CHANGES-N',
+  worth: 'WORTH-N',
+  maxDepth: 4,
+  refs: [] as string[],
+};
+
+test('renderDescentHead: bet, why, for, expectation, changes and worth; the parent bar when set', () => {
+  const head = renderDescentHead({ ...headBase, from: 'line', readOnly: false, bar: 'BAR-N', scope: 'SCOPE-TEXT', refs: ['/abs/ref.md'], scratch: '/run/scratch/F-0002' });
+  for (const s of ['F-0002', 'F-0001', 'BET-N', 'WHY-N', 'FOR-N', 'EXPECT-N', 'CHANGES-N', 'WORTH-N', 'BAR-N', 'SCOPE-TEXT', '/abs/ref\\.md', '/run/scratch/F-0002']) {
+    assert.match(head, new RegExp(s), s);
+  }
+  assert.match(head, /Depth 1 of 4/);
+  assert.doesNotMatch(head, /Open questions/);
+  assert.doesNotMatch(renderDescentHead({ ...headBase, from: 'line', readOnly: false }), /BAR-N/);
 });
 
-test('renderDescentHead: a read-only fork from context; scope and refs left out when absent', () => {
-  const base = { frameId: 'F-0002', depth: 1, parent: 'F-0001', line: 'L', question: 'q', use: 'u', maxDepth: 4, refs: [] as string[] };
-  const ro = renderDescentHead({ ...base, from: 'context', readOnly: true });
+test('renderDescentHead: a read-only fork from context; references left out when absent', () => {
+  const ro = renderDescentHead({ ...headBase, from: 'context', readOnly: true });
   assert.match(ro, /fork of F-0001/);
   assert.match(ro, /Read-only/);
-  assert.match(ro, /[Cc]hange nothing/);
-  assert.doesNotMatch(ro, /commits the work tree|References/);
-  const line = renderDescentHead({ ...base, from: 'line', readOnly: true });
-  assert.doesNotMatch(line, /fork of F-0001/);
-  const last = renderDescentHead({ ...base, depth: 4, from: 'line', readOnly: false });
-  assert.match(last, /Depth 4 of 4: the last level/);
+  assert.doesNotMatch(ro, /References/);
+  assert.doesNotMatch(renderDescentHead({ ...headBase, from: 'line', readOnly: true }), /fork of F-0001/);
+  assert.match(renderDescentHead({ ...headBase, depth: 4, from: 'line', readOnly: false }), /Depth 4 of 4: the last level/);
 });
 
 // ---------------------------------------------------------------- questions cycle
 
-test('renderQuestionsCycle: not stated, then frame, line, restate and no plan sections', async () => {
+test('renderQuestionsCycle: not stated, then want, picture, row, assumptions, restate and no plan sections', async () => {
   await withEnv(async (e) => {
     const f = await e.frame();
-    const d = { runDir: e.dir, run: e.deps.run, frames: e.deps.frames, tasks: e.deps.tasks, notes: e.deps.notes, escalations: e.deps.escalations };
+    const d = deps4(e);
     const first = await renderQuestionsCycle(d, f);
-    assert.match(first, /None \(first cycle\)\./);
-    assert.match(first, /Not stated yet: state it \(state\) before you descend\./);
-    assert.match(first, /## Next/);
+    assert.match(first, /Not stated yet/);
     assert.doesNotMatch(first, /## Plan|## Tasks|## Notes|## Restate/);
 
-    const stated = await e.deps.frames.update(f.id, { state: st('WANT-X', ['FACT-1', 'FACT-2']), restateDue: 'F-0002' });
+    const stated = await e.deps.frames.update(f.id, {
+      state: fstate('WANT-X', ['PIC-1', 'PIC-2'], [bet('BET-ONE', 'promising', 'WHY-ONE')], { assumptions: [{ what: 'ASSUME-X', check: 'CHECK-X' }], bar: 'BAR-X' }),
+      restateDue: 'F-0002',
+    });
     const out = await renderQuestionsCycle(d, stated);
-    assert.match(out, /Want: WANT-X/);
-    assert.match(out, /Facts \(2 of 7\)/);
-    assert.match(out, /Open questions:/);
-    assert.match(out, /SECRET-OPEN/);
+    for (const s of ['WANT-X', 'PIC-1', 'PIC-2', 'BET-ONE', 'WHY-ONE', 'promising', 'ASSUME-X', 'CHECK-X', 'BAR-X']) assert.match(out, new RegExp(s), s);
     assert.match(out, /## Restate/);
-    assert.match(out, /F-0002 answered\. Restate your frame \(state\) before you descend again\./);
+    assert.match(out, /F-0002/);
+    assert.doesNotMatch(out, /Open questions/);
   });
 });
 
 test('renderQuestionsCycle: a Depth section with the levels that remain, a last-level variant, a read-only line', async () => {
   await withEnv(async (e) => {
-    const d = { runDir: e.dir, run: e.deps.run, frames: e.deps.frames, tasks: e.deps.tasks, notes: e.deps.notes, escalations: e.deps.escalations };
+    const d = deps4(e);
     const root = await e.frame();
     const out = await renderQuestionsCycle(d, root);
-    assert.match(out, /## Depth\nDepth 0 of 4: 4 levels remain below you\./);
+    assert.match(out, /Depth 0 of 4/);
     assert.doesNotMatch(out, /Read-only frame/);
-    const last = await e.frame({ kind: 'step', depth: 4, parent: root.id, descent: { question: 'q', use: 'u', from: 'line', readOnly: false } });
+    const last = await e.frame({ kind: 'step', depth: 4, parent: root.id, descent: fdescent() });
     const lastOut = await renderQuestionsCycle(d, last);
-    assert.match(lastOut, /Depth 4 of 4: the last level\. descend is not offered; answer your question yourself\./);
-    assert.match(lastOut, /End this cycle with answer, fail_step or escalate\./);
-    const ro = await e.frame({ kind: 'step', depth: 1, parent: root.id, descent: { question: 'q', use: 'u', from: 'line', readOnly: true } });
-    const roOut = await renderQuestionsCycle(d, ro);
-    assert.match(roOut, /Read-only frame: you change nothing; children you open are read-only too\./);
-    for (const o of [out, lastOut, roOut]) assert.doesNotMatch(o, /\b(look|try|make|way)\b/i);
+    assert.match(lastOut, /Depth 4 of 4: the last level/);
+    assert.match(lastOut, /answer/);
+    const ro = await e.frame({ kind: 'step', depth: 1, parent: root.id, descent: fdescent({ readOnly: true }) });
+    assert.match(await renderQuestionsCycle(d, ro), /Read-only frame/);
   });
 });
 
-test('renderQuestionsCycle: lead.openQuestions false drops the open questions', async () => {
+test('renderQuestionsCycle: the answer of a popped child reaches the parent with what it expected and the ground', async () => {
   await withEnv(async (e) => {
-    const f = await e.frame({ state: st('WANT-X', ['FACT-1']) });
-    const d = { runDir: e.dir, run: e.deps.run, frames: e.deps.frames, tasks: e.deps.tasks, notes: e.deps.notes, escalations: e.deps.escalations };
-    const out = await renderQuestionsCycle(d, f);
-    assert.doesNotMatch(out, /Open questions|SECRET-OPEN/);
-  }, cfg({ openQuestions: false }));
-});
-
-test('renderQuestionsCycle: the answer of a popped child reaches the parent', async () => {
-  await withEnv(async (e) => {
-    const p = await e.frame();
+    const p = await e.frame({ state: fstate('W', ['F1']) });
     const c = await e.frame({
       kind: 'step',
       depth: 1,
@@ -567,20 +776,17 @@ test('renderQuestionsCycle: the answer of a popped child reaches the parent', as
       tier: 'small',
       status: 'done',
       outcome: 'done',
-      descent: { question: 'Q-ASKED', use: 'USE-FOR', from: 'line', readOnly: false },
-      answer: { facts: ['ANSWER-FACT'], pointers: ['PTR-1'], reframe: 'PICTURE', left: 'LEFT-Z' },
+      descent: fdescent({ bet: 'BET-ASKED', expect: 'EXPECT-ASKED', worth: 'WORTH-ASKED', from: 'context' }),
+      answer: fanswer({ ground: 'worth-spent' }),
     });
     const parent = await e.deps.frames.update(p.id, { pending: { kind: 'pop', child: c.id } as never });
-    const d = { runDir: e.dir, run: e.deps.run, frames: e.deps.frames, tasks: e.deps.tasks, notes: e.deps.notes, escalations: e.deps.escalations };
-    const out = await renderQuestionsCycle(d, parent);
-    assert.match(out, /answered: Q-ASKED/);
-    assert.match(out, /Used for: USE-FOR/);
-    assert.match(out, /ANSWER-FACT/);
-    assert.match(out, /Changes the picture: PICTURE/);
-    assert.match(out, /PTR-1/);
-    assert.match(out, /Left in the world: LEFT-Z/);
-    assert.match(out, /from line, may change, small/);
-    assert.doesNotMatch(out, /Answered by/);
+    const out = await renderQuestionsCycle(deps4(e), parent);
+    assert.match(out, /You expected/);
+    for (const s of ['BET-ASKED', 'EXPECT-ASKED', 'HAPPENED-X', 'SURPRISE-X', 'LEFT-X', 'ABOVE-X', 'PTR-X']) assert.match(out, new RegExp(s), s);
+    assert.ok(out.includes(groundLabel('worth-spent')));
+    assert.match(out, /Surprise/);
+    assert.match(out, /Ground/);
+    assert.match(out, /small/);
   });
 });
 
@@ -592,18 +798,30 @@ test('leadSystem(true) is LEAD_SYSTEM; leadSystem(false) has no map_ tools', () 
   assert.doesNotMatch(leadSystem(false), /map_/);
 });
 
-test('questionsSystem: open-question text only when openQuestions; map text only with map; no role, no way labels', () => {
-  const o = { openQuestions: true, maxFacts: 5, maxAnswerFacts: 4, map: false, row: false };
-  const on = questionsSystem(o);
-  assert.match(on, /Open questions/);
-  assert.match(on, /at most 5/);
+test('questionsSystem: part A of FRAME_PROMPT.md, way of working before the tools; map text only with map', () => {
+  const on = questionsSystem({ map: false });
+  const order = ['### How to work', '### Your tools'].map((s) => on.indexOf(s));
+  assert.ok(order[0]! >= 0 && order[1]! > order[0]!, `headings out of order: ${order.join(',')}`);
+  let at = 0;
+  for (const s of ['Look first', 'Hold bets, not a plan', 'When you descend, say what you expect', 'When to return']) {
+    const i = on.indexOf(s, at);
+    assert.ok(i >= 0, `lacks "${s}" after position ${at}`);
+    at = i;
+  }
+  assert.ok(at < on.indexOf('### Your tools') || on.indexOf('### Your tools') > on.indexOf('Look first'));
   assert.doesNotMatch(on, /map_note/);
-  assert.doesNotMatch(questionsSystem({ ...o, openQuestions: false }), /Open questions/);
-  assert.match(questionsSystem({ ...o, map: true }), /map_note/);
-  assert.match(on, /narrower question/);
-  assert.match(on, /last level/);
-  assert.match(on, /at most 4/);
-  assert.doesNotMatch(on, /\b(look|try|make|way)\b/i);
+  assert.match(questionsSystem({ map: true }), /map_note/);
+});
+
+test('questionsSystem: no open questions, line of questions, alternatives, rows of parts or Facts', () => {
+  for (const map of [false, true]) {
+    const s = questionsSystem({ map });
+    assert.doesNotMatch(s, /open question/i);
+    assert.doesNotMatch(s, /line of questions/i);
+    assert.doesNotMatch(s, /alternatives/i);
+    assert.doesNotMatch(s, /row of parts/i);
+    assert.doesNotMatch(s, /Facts/);
+  }
 });
 
 // ---------------------------------------------------------------- line log
@@ -612,32 +830,34 @@ test('line log: states, descents and returns are written to line.md', async () =
   const dir = mkdtempSync(join(tmpdir(), 'harness-linelog-'));
   try {
     const log = createLineLog(dir, () => '2026-12-21T10:00:00.000Z');
-    await log.state('F-0001', { want: 'WANT-A', facts: ['FACT-A'], open: ['OPEN-A'], now: 'NOW-A', newest: ['FACT-A'], version: 1, at: 't' }, true);
-    await log.descent('F-0001', 'F-0002', { question: 'QUESTION-A', use: 'USE-A', from: 'context', readOnly: true }, 'small');
+    await log.state('F-0001', fstate('WANT-A', ['PIC-A'], [bet('BET-A', 'promising', 'WHY-A')], { assumptions: [{ what: 'ASSUME-A', check: 'CHECK-A' }] }));
+    await log.descent('F-0001', 'F-0002', fdescent({ bet: 'BET-A', from: 'context', readOnly: true }) as never, 'small');
     await log.returned(
       {
         ...frameBase,
         id: 'F-0002',
         createdAt: 't',
         parent: 'F-0001',
-        answer: { facts: ['ANS-FACT'], pointers: ['PTR-A'], reframe: 'REFRAME-A', left: 'LEFT-A' },
-        descent: { question: 'QUESTION-A', use: 'USE-A', from: 'line', readOnly: false },
-      } as FrameRecord,
+        answer: fanswer({ ground: 'worth-spent' }),
+        descent: fdescent(),
+      } as unknown as FrameRecord,
       'done',
-      'ANS-FACT',
+      'HAPPENED-X',
     );
     await log.returned({ ...frameBase, id: 'F-0003', createdAt: 't', parent: 'F-0001' } as FrameRecord, 'failed', 'it broke\nmore');
     const text = readFileSync(join(dir, 'line.md'), 'utf8');
-    assert.match(text, /^# Line of questions/);
     assert.match(text, /F-0001 states \(v1\)/);
-    for (const s of ['WANT-A', 'FACT-A', 'OPEN-A', 'NOW-A']) assert.match(text, new RegExp(s));
+    for (const s of ['WANT-A', 'PIC-A', 'BET-A', 'WHY-A', 'ASSUME-A', 'CHECK-A']) assert.match(text, new RegExp(s), s);
+    assert.match(text, /Row \(laid out\)/);
     assert.match(text, /F-0001 descends to F-0002 \(from context, read-only, small\)/);
-    assert.match(text, /QUESTION-A/);
-    assert.match(text, /USE-A/);
+    assert.match(text, /Bet:/);
+    assert.match(text, /Expects:.*EXPECT-TEXT/);
+    assert.match(text, /Changes:.*CHANGES-TEXT/);
+    assert.match(text, /Worth:.*WORTH-TEXT/);
     assert.match(text, /F-0002 answers F-0001/);
-    assert.match(text, /Left: LEFT-A/);
-    assert.doesNotMatch(text, /\b(look|try|make|way)\b/i);
-    for (const s of ['ANS-FACT', 'REFRAME-A', 'PTR-A', 'LEFT-A']) assert.match(text, new RegExp(s));
+    assert.match(text, /Surprise:.*SURPRISE-X/);
+    assert.match(text, /Ground:/);
+    for (const s of ['HAPPENED-X', 'LEFT-X', 'ABOVE-X', 'PTR-X']) assert.match(text, new RegExp(s), s);
     assert.match(text, /F-0003 returns to F-0001 without an answer \(failed\)/);
     assert.match(text, /it broke/);
     assert.doesNotMatch(text, /more/);
@@ -646,519 +866,41 @@ test('line log: states, descents and returns are written to line.md', async () =
   }
 });
 
-test('line log: open questions are left out when off', async () => {
+test('line log: a state is marked row laid out, then unchanged, then changed', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'harness-linelog-'));
   try {
     const log = createLineLog(dir, () => 'ts');
-    await log.state('F-0001', { want: 'w', facts: [], open: ['HIDDEN-Q'], newest: [], version: 1, at: 't' }, false);
-    assert.doesNotMatch(readFileSync(join(dir, 'line.md'), 'utf8'), /HIDDEN-Q|Open questions/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-// ---------------------------------------------------------------- ANT-113: the row
-
-const altRow = (over: Partial<Row> = {}): Row => ({
-  kind: 'alternatives',
-  items: [
-    { name: 'A', status: 'open' },
-    { name: 'B', status: 'open' },
-  ],
-  ...over,
-});
-const partsRow = (): Row => ({
-  kind: 'parts',
-  items: [
-    { name: 'P1', status: 'open' },
-    { name: 'P2', status: 'open' },
-  ],
-});
-const failed = (r: unknown): string => {
-  assert.ok(r && typeof r === 'object' && 'error' in r, `expected a refusal, got ${JSON.stringify(r)}`);
-  return (r as { error: string }).error;
-};
-const accepted = (r: unknown): Row => {
-  assert.ok(r && typeof r === 'object' && 'row' in r, `expected a row, got ${JSON.stringify(r)}`);
-  return (r as { row: Row }).row;
-};
-const rowDeps = (e: Env) => ({ runDir: e.dir, run: e.deps.run, frames: e.deps.frames, tasks: e.deps.tasks, notes: e.deps.notes, escalations: e.deps.escalations });
-const stateRow = (e: Env, id: string, row?: unknown) => e.call('state', { want: 'measure', facts: ['f1'], ...(row === undefined ? {} : { row }) }, id);
-
-test('row config: lead.row defaults true, a non-boolean is rejected, an old snapshot gets true', () => {
-  assert.equal(DEFAULT_CONFIG.lead.row, true);
-  assert.throws(() => parseConfig({ ...DEFAULT_CONFIG, lead: { ...DEFAULT_CONFIG.lead, row: 'yes' } }));
-  assert.equal(parseConfig(cfg({ row: false })).lead.row, false);
-  const { row: _r, ...oldLead } = DEFAULT_CONFIG.lead;
-  assert.equal(withDefaults({ ...DEFAULT_CONFIG, lead: oldLead } as never).lead.row, true);
-});
-
-test('validateRow: constants', () => {
-  assert.equal(ROW_MAX_ITEMS, 7);
-  assert.equal(ROW_NAME_MAX_TOKENS, 40);
-});
-
-test('validateRow: a row that is not one plain object is refused (arrays, null, strings)', () => {
-  for (const bad of [[altRow()], null, 'row', 3]) {
-    assert.match(failed(validateRow(bad, undefined)), /at most one row/, JSON.stringify(bad));
-  }
-});
-
-test('validateRow: kind must be alternatives or parts', () => {
-  failed(validateRow({ kind: 'steps', items: altRow().items }, undefined));
-  failed(validateRow({ items: altRow().items }, undefined));
-});
-
-test('validateRow: fewer than 2 and more than 7 items are refused; 2 and 7 pass', () => {
-  failed(validateRow({ kind: 'alternatives', items: [{ name: 'A', status: 'open' }] }, undefined));
-  failed(validateRow({ kind: 'alternatives', items: [] }, undefined));
-  const many = (n: number) => ({ kind: 'parts', items: Array.from({ length: n }, (_, i) => ({ name: `P${i}`, status: 'open' })) });
-  assert.match(failed(validateRow(many(8), undefined)), /group them into fewer/);
-  accepted(validateRow(many(7), undefined));
-  accepted(validateRow(many(2), undefined));
-});
-
-test('validateRow: empty, over-long and repeated item names are refused', () => {
-  const row = (names: string[]) => ({ kind: 'alternatives', items: names.map((name) => ({ name, status: 'open' })) });
-  failed(validateRow(row(['A', '   ']), undefined));
-  failed(validateRow(row(['A', 'word '.repeat(200)]), undefined));
-  failed(validateRow(row(['A', ' A ']), undefined));
-  accepted(validateRow(row(['A', 'a']), undefined));
-});
-
-test('validateRow: statuses belong to the kind; at most one chosen', () => {
-  const mk = (kind: string, ...statuses: string[]) => ({ kind, items: statuses.map((status, i) => ({ name: `N${i}`, status })) });
-  failed(validateRow(mk('alternatives', 'open', 'done'), undefined));
-  failed(validateRow(mk('parts', 'open', 'chosen'), undefined));
-  failed(validateRow(mk('alternatives', 'chosen', 'chosen'), undefined));
-  failed(validateRow(mk('alternatives', 'open', 'bogus'), undefined));
-  accepted(validateRow(mk('alternatives', 'chosen', 'dropped'), undefined));
-  accepted(validateRow(mk('parts', 'done', 'dropped', 'open'), undefined));
-});
-
-test('validateRow: a valid row is returned normalised (names and statuses trimmed)', () => {
-  const r = accepted(validateRow({ kind: 'parts', items: [{ name: '  P1 ', status: ' open ' }, { name: 'P2', status: 'done' }] }, undefined));
-  assert.deepEqual(r, { kind: 'parts', items: [{ name: 'P1', status: 'open' }, { name: 'P2', status: 'done' }] });
-});
-
-test('validateRow: a second row of another kind while items are open is refused, naming them', () => {
-  const msg = failed(validateRow(partsRow(), altRow()));
-  assert.match(msg, /at most one row/);
-  assert.match(msg, /A, B/);
-  assert.match(msg, /parts/);
-});
-
-test('validateRow: another kind replaces a row that has no open item', () => {
-  const ended = altRow({ items: [{ name: 'A', status: 'chosen' }, { name: 'B', status: 'dropped' }] });
-  assert.deepEqual(accepted(validateRow(partsRow(), ended)), partsRow());
-});
-
-test('validateRow: same kind is the same row, changed; removing an item is refused, dropping it is not', () => {
-  const msg = failed(validateRow({ kind: 'alternatives', items: [{ name: 'A', status: 'open' }, { name: 'C', status: 'open' }] }, altRow()));
-  assert.match(msg, /not removed/);
-  assert.match(msg, /dropped/);
-  const changed = { kind: 'alternatives', items: [{ name: 'A', status: 'chosen' }, { name: 'B', status: 'dropped' }, { name: 'C', status: 'open' }] };
-  assert.equal(accepted(validateRow(changed, altRow())).items.length, 3);
-});
-
-test('renderRow and rowCounts', () => {
-  const lines = renderRow({ kind: 'alternatives', items: [{ name: 'A', status: 'chosen' }, { name: 'B', status: 'open' }] });
-  assert.equal(lines[0], 'Row (alternatives):');
-  assert.ok(lines.includes('- A: chosen'));
-  assert.ok(lines.includes('- B: open'));
-  assert.deepEqual(rowCounts({ kind: 'parts', items: [{ name: 'a', status: 'done' }, { name: 'b', status: 'done' }, { name: 'c', status: 'open' }, { name: 'd', status: 'dropped' }] }), {
-    kind: 'parts',
-    items: 4,
-    open: 1,
-    chosen: 0,
-    done: 2,
-    dropped: 1,
-  });
-});
-
-test('state: stores the row and says it was laid out; the same row again says changed', async () => {
-  await withEnv(async (e) => {
-    const f = await e.frame();
-    const r = await stateRow(e, f.id, altRow());
-    assert.ok(!r.isError, r.content);
-    assert.match(r.content, /row laid out \(alternatives, 2 items\)/);
-    assert.deepEqual((await e.deps.frames.get(f.id)).state?.row, altRow());
-    const r2 = await stateRow(e, f.id, altRow({ items: [{ name: 'A', status: 'chosen' }, { name: 'B', status: 'open' }] }));
-    assert.ok(!r2.isError, r2.content);
-    assert.match(r2.content, /row changed/);
-    assert.equal((await e.deps.frames.get(f.id)).state?.row?.items[0]?.status, 'chosen');
-  });
-});
-
-test('state: a second row of another kind with open items is refused and the state is unchanged', async () => {
-  await withEnv(async (e) => {
-    const f = await e.frame();
-    await stateRow(e, f.id, altRow());
-    const before = await e.deps.frames.get(f.id);
-    const r = await stateRow(e, f.id, partsRow());
-    assert.ok(r.isError);
-    assert.match(r.content, /at most one row/);
-    const after = await e.deps.frames.get(f.id);
-    assert.deepEqual(after.state?.row, altRow());
-    assert.equal(after.state?.version, before.state?.version);
-  });
-});
-
-test('state: removing an item of the row is refused', async () => {
-  await withEnv(async (e) => {
-    const f = await e.frame();
-    await stateRow(e, f.id, altRow());
-    const r = await stateRow(e, f.id, { kind: 'alternatives', items: [{ name: 'A', status: 'open' }, { name: 'Z', status: 'open' }] });
-    assert.ok(r.isError);
-    assert.match(r.content, /not removed/);
-  });
-});
-
-test('state: a later state without row clears it and says the row was dropped', async () => {
-  await withEnv(async (e) => {
-    const f = await e.frame();
-    await stateRow(e, f.id, altRow());
-    const r = await stateRow(e, f.id);
-    assert.ok(!r.isError, r.content);
-    assert.match(r.content, /row dropped \(no row given\)/);
-    assert.equal((await e.deps.frames.get(f.id)).state?.row, undefined);
-  });
-});
-
-test('state: a state without a row, on a frame that held none, says nothing about a row', async () => {
-  await withEnv(async (e) => {
-    const f = await e.frame();
-    const r = await stateRow(e, f.id);
-    assert.doesNotMatch(r.content, /row/);
-  });
-});
-
-test('state: lead.row false has no row in the schema and ignores a passed row', async () => {
-  await withEnv(
-    async (e) => {
-      const t = questionToolset(e.deps).find((x) => x.name === 'state')!;
-      assert.doesNotMatch(JSON.stringify(Object.keys((t.schema ?? {}) as object)), /"row"/);
-      const f = await e.frame();
-      const r = await stateRow(e, f.id, altRow());
-      assert.ok(!r.isError, r.content);
-      assert.equal((await e.deps.frames.get(f.id)).state?.row, undefined);
-    },
-    cfg({ row: false }),
-  );
-});
-
-test('state: with lead.row the schema offers row', async () => {
-  await withEnv(async (e) => {
-    const t = questionToolset(e.deps).find((x) => x.name === 'state')!;
-    assert.match(JSON.stringify(Object.keys((t.schema ?? {}) as object)), /"row"/);
-  });
-});
-
-test('descend: item is refused without a row, for an unknown name, and for a dropped item', async () => {
-  await withEnv(async (e) => {
-    const f = await e.frame();
-    await stateRow(e, f.id);
-    const none = await e.call('descend', { question: 'Q', use: 'u', item: 'A' }, f.id);
-    assert.ok(none.isError);
-    assert.match(none.content, /no row/);
-    assert.equal(await e.deps.frames.intent(f.id), undefined);
-
-    await stateRow(e, f.id, altRow({ items: [{ name: 'A', status: 'open' }, { name: 'B', status: 'dropped' }, { name: 'C', status: 'open' }] }));
-    const unknown = await e.call('descend', { question: 'Q', use: 'u', item: 'Zed' }, f.id);
-    assert.ok(unknown.isError);
-    assert.match(unknown.content, /no item named Zed/);
-    assert.match(unknown.content, /A, B, C/);
-    const dropped = await e.call('descend', { question: 'Q', use: 'u', item: 'B' }, f.id);
-    assert.ok(dropped.isError);
-    assert.match(dropped.content, /B is dropped/);
-    assert.equal(await e.deps.frames.intent(f.id), undefined);
-  });
-});
-
-test('descend: an accepted item records name, kind, want and the other names in order', async () => {
-  await withEnv(async (e) => {
-    const f = await e.frame();
-    await stateRow(e, f.id, altRow({ items: [{ name: 'A', status: 'open' }, { name: 'B', status: 'open' }, { name: 'C', status: 'open' }] }));
-    const r = await e.call('descend', { question: 'Work on B', use: 'decide', item: 'B' }, f.id);
-    assert.ok(!r.isError, r.content);
-    const intent = await e.deps.frames.intent(f.id);
-    assert.ok(intent?.kind === 'descend');
-    assert.deepEqual(intent.item, { name: 'B', kind: 'alternatives', want: 'measure', others: ['A', 'C'] });
-  });
-});
-
-test('descend: a descent without item is unchanged while a row stands', async () => {
-  await withEnv(async (e) => {
-    const f = await e.frame();
-    await stateRow(e, f.id, altRow());
-    const r = await e.call('descend', { question: 'Q', use: 'u' }, f.id);
-    assert.ok(!r.isError, r.content);
-    const intent = await e.deps.frames.intent(f.id);
-    assert.ok(intent?.kind === 'descend' && intent.item === undefined);
-  });
-});
-
-test('descend: the restate gate still refuses an item descent while restateDue', async () => {
-  await withEnv(async (e) => {
-    const f = await e.frame();
-    await stateRow(e, f.id, altRow());
-    await e.deps.frames.update(f.id, { restateDue: 'F-0002' });
-    const r = await e.call('descend', { question: 'Q', use: 'u', item: 'A' }, f.id);
-    assert.ok(r.isError);
-    assert.match(r.content, /restate your frame first/);
-  });
-});
-
-test('descend: item is in the schema only with lead.row; the description tells a read-only child to return findings in its answer', async () => {
-  await withEnv(async (e) => {
-    const t = questionToolset(e.deps).find((x) => x.name === 'descend')!;
-    assert.match(JSON.stringify(Object.keys((t.schema ?? {}) as object)), /"item"/);
-    assert.match(t.description, /findings in its answer/);
-  });
-  await withEnv(
-    async (e) => {
-      const t = questionToolset(e.deps).find((x) => x.name === 'descend')!;
-      assert.doesNotMatch(JSON.stringify(Object.keys((t.schema ?? {}) as object)), /"item"/);
-      assert.match(t.description, /findings in its answer/);
-    },
-    cfg({ row: false }),
-  );
-});
-
-const itemFrame = (e: Env, over: Partial<FrameRecord> = {}) =>
-  e.frame({
-    kind: 'step',
-    depth: 1,
-    parent: 'F-0001',
-    descent: { question: 'Work on A', use: 'u', from: 'line', readOnly: false, item: { name: 'A', kind: 'alternatives', want: 'measure', others: ['B'] } },
-    ...over,
-  });
-
-test('answer: an item child without toward is refused; with toward it is recorded in the intent', async () => {
-  await withEnv(async (e) => {
-    const f = await itemFrame(e);
-    const refused = await e.call('answer', { facts: ['a'], left: 'nothing' }, f.id);
-    assert.ok(refused.isError);
-    assert.match(refused.content, /toward/);
-    assert.match(refused.content, /item A/);
-    const blank = await e.call('answer', { facts: ['a'], left: 'nothing', toward: '  ' }, f.id);
-    assert.ok(blank.isError);
-    assert.equal(await e.deps.frames.intent(f.id), undefined);
-    const ok = await e.call('answer', { facts: ['a'], left: 'nothing', toward: 'halfway' }, f.id);
-    assert.ok(!ok.isError, ok.content);
-    const intent = await e.deps.frames.intent(f.id);
-    assert.ok(intent?.kind === 'answer');
-    assert.equal(intent.toward, 'halfway');
-  });
-});
-
-test('answer: a child that was not opened for an item needs no toward; a given one is kept', async () => {
-  await withEnv(async (e) => {
-    const f = await e.frame();
-    assert.ok(!(await e.call('answer', { facts: ['a'], left: 'nothing' }, f.id)).isError);
-    const g = await e.frame();
-    assert.ok(!(await e.call('answer', { facts: ['a'], left: 'nothing', toward: 'some' }, g.id)).isError);
-    const intent = await e.deps.frames.intent(g.id);
-    assert.ok(intent?.kind === 'answer' && intent.toward === 'some');
-  });
-});
-
-test('answer: lead.row false has no toward in the schema and an item-less frame still answers', async () => {
-  await withEnv(
-    async (e) => {
-      const t = questionToolset(e.deps).find((x) => x.name === 'answer')!;
-      assert.doesNotMatch(JSON.stringify(Object.keys((t.schema ?? {}) as object)), /"toward"/);
-      const f = await e.frame();
-      assert.ok(!(await e.call('answer', { facts: ['a'], left: 'nothing' }, f.id)).isError);
-    },
-    cfg({ row: false }),
-  );
-  await withEnv(async (e) => {
-    const t = questionToolset(e.deps).find((x) => x.name === 'answer')!;
-    assert.match(JSON.stringify(Object.keys((t.schema ?? {}) as object)), /"toward"/);
-  });
-});
-
-test('answer: a read-only frame over the facts cap is told to merge, not to write a report file', async () => {
-  await withEnv(async (e) => {
-    const f = await e.frame({ kind: 'step', depth: 1, parent: 'F-0001', descent: { question: 'q', use: 'u', from: 'line', readOnly: true } });
-    const r = await e.call('answer', { facts: ['a', 'b', 'c', 'd', 'e', 'f'], left: 'nothing' }, f.id);
-    assert.ok(r.isError);
-    assert.match(r.content, /too many facts: 6/);
-    assert.match(r.content, /merge/);
-    assert.doesNotMatch(r.content, /report\.md/);
-  });
-});
-
-test('renderAnswer: toward shows after the facts', () => {
-  const out = renderAnswer({ facts: ['f1'], pointers: [], toward: 'TOWARD-R' });
-  assert.match(out, /Toward the want: TOWARD-R/);
-  assert.ok(out.indexOf('f1') < out.indexOf('Toward the want'));
-  assert.doesNotMatch(renderAnswer({ facts: ['f1'], pointers: [] }), /Toward the want/);
-});
-
-const itemHeadBase = {
-  frameId: 'F-0002',
-  depth: 1,
-  parent: 'F-0001',
-  line: 'L',
-  question: 'WORK-QUESTION',
-  use: 'USE-T',
-  from: 'line' as const,
-  maxDepth: 4,
-  refs: [] as string[],
-  item: { name: 'ITEM-A', kind: 'alternatives' as const, want: 'WANT-PARENT', others: ['ITEM-B', 'ITEM-C'] },
-};
-
-test('renderDescentHead with item: work, the want it serves, the other names, the toward instruction', () => {
-  const head = renderDescentHead({ ...itemHeadBase, readOnly: false });
-  assert.match(head, /## Your work\nITEM-A: WORK-QUESTION/);
-  assert.doesNotMatch(head, /## Your question/);
-  assert.match(head, /## The want it serves\nWANT-PARENT/);
-  assert.match(head, /## The row\n/);
-  assert.match(head, /alternatives/);
-  assert.match(head, /ITEM-B/);
-  assert.match(head, /ITEM-C/);
-  assert.match(head, /## Your answer\n[^]*toward/);
-  assert.match(head, /## What the answer is used for\nUSE-T/);
-  assert.doesNotMatch(head, /Open questions/);
-});
-
-test('renderDescentHead with item: a parts row has no judge-and-take-another sentence; a read-only head says it cannot write files', () => {
-  const alt = renderDescentHead({ ...itemHeadBase, readOnly: false });
-  const parts = renderDescentHead({ ...itemHeadBase, readOnly: false, item: { ...itemHeadBase.item, kind: 'parts' } });
-  assert.match(alt, /may take another/);
-  assert.doesNotMatch(parts, /may take another/);
-  assert.match(parts, /parts/);
-  const ro = renderDescentHead({ ...itemHeadBase, readOnly: true });
-  assert.match(ro, /cannot write files/);
-  assert.match(ro, /answer/);
-  const plain = renderDescentHead({ ...itemHeadBase, item: undefined, readOnly: true });
-  assert.match(plain, /cannot write files/);
-  assert.match(plain, /## Your question/);
-});
-
-test('renderQuestionsCycle: a standing row is listed with statuses; Restate carries the row hint', async () => {
-  await withEnv(async (e) => {
-    const f = await e.frame({ state: { ...st('WANT-X', ['F1']), row: altRow({ items: [{ name: 'A', status: 'chosen' }, { name: 'B', status: 'open' }] }) } });
-    const d = rowDeps(e);
-    const out = await renderQuestionsCycle(d, f);
-    assert.match(out, /Row \(alternatives\):/);
-    assert.match(out, /- A: chosen/);
-    assert.match(out, /- B: open/);
-    assert.doesNotMatch(out, /Carry your row forward/);
-    const due = await renderQuestionsCycle(d, await e.deps.frames.update(f.id, { restateDue: 'F-0002' }));
-    assert.match(due, /Carry your row forward in state \(row\)/);
-    const noRow = await e.frame({ state: st('W', ['F1']), restateDue: 'F-0003' });
-    const plain = await renderQuestionsCycle(d, noRow);
-    assert.doesNotMatch(plain, /Row \(|Carry your row/);
-  });
-});
-
-test('renderQuestionsCycle: an item child\'s answer reads for item and shows Toward the want', async () => {
-  await withEnv(async (e) => {
-    const p = await e.frame({ state: { ...st('W', ['F1']), row: altRow() } });
-    const c = await e.frame({
-      kind: 'step',
-      depth: 1,
-      parent: p.id,
-      status: 'done',
-      outcome: 'done',
-      descent: { question: 'Q-ITEM', use: 'USE-I', from: 'line', readOnly: false, item: { name: 'A', kind: 'alternatives', want: 'W', others: ['B'] } },
-      answer: { facts: ['ANS-I'], pointers: [], left: 'nothing', toward: 'TOWARD-I' },
-    });
-    const parent = await e.deps.frames.update(p.id, { pending: { kind: 'pop', child: c.id } as never });
-    const out = await renderQuestionsCycle(rowDeps(e), parent);
-    assert.match(out, /answered for item A of your row: Q-ITEM/);
-    assert.match(out, /Toward the want: TOWARD-I/);
-    assert.match(out, /Used for: USE-I/);
-  });
-});
-
-test('line log: a row is laid out, then changed, then dropped, each marked', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'harness-linelog-'));
-  try {
-    const log = createLineLog(dir, () => '2026-12-21T10:00:00.000Z');
-    const base = { want: 'w', facts: [], newest: [], version: 1, at: 't' };
-    const r1 = altRow();
-    const r2 = altRow({ items: [{ name: 'A', status: 'chosen' }, { name: 'B', status: 'open' }] });
-    await log.state('F-0001', { ...base, open: [], row: r1 }, false, undefined, undefined);
-    await log.state('F-0001', { ...base, open: [], row: r1 }, false, undefined, r1);
-    await log.state('F-0001', { ...base, open: [], row: r2 }, false, undefined, r1);
-    await log.state('F-0001', { ...base, open: [] }, false, undefined, r2);
+    const r2 = [bet('A', 'good-enough'), bet('B', 'promising')];
+    await log.state('F-0001', fstate('w', ['p'], ROW), undefined, undefined);
+    await log.state('F-0001', fstate('w', ['p'], ROW), undefined, ROW);
+    await log.state('F-0001', fstate('w', ['p'], r2), undefined, ROW);
     const text = readFileSync(join(dir, 'line.md'), 'utf8');
-    assert.match(text, /Row \(alternatives, laid out\):/);
-    assert.match(text, /Row \(alternatives, changed\):/);
-    assert.match(text, /- A: chosen/);
-    assert.match(text, /- B: open/);
-    assert.match(text, /Row dropped \(alternatives; open items: B\)/);
-    assert.equal(text.match(/laid out/g)?.length, 1);
-    assert.equal(text.match(/changed/g)?.length, 1);
+    assert.equal(text.match(/Row \(laid out\)/g)?.length, 1);
+    assert.equal(text.match(/Row \(unchanged\)/g)?.length, 1);
+    assert.equal(text.match(/Row \(changed\)/g)?.length, 1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('line log: a dropped row with no open item says so; another kind counts as laid out', async () => {
+test('line log: old-shape records (facts, open, question) are written without throwing', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'harness-linelog-'));
   try {
     const log = createLineLog(dir, () => 'ts');
-    const base = { want: 'w', facts: [], newest: [], version: 1, at: 't' };
-    const done: Row = { kind: 'parts', items: [{ name: 'P1', status: 'done' }, { name: 'P2', status: 'done' }] };
-    await log.state('F-0001', { ...base, open: [] }, false, undefined, done);
-    await log.state('F-0001', { ...base, open: [], row: altRow() }, false, undefined, done);
-    const text = readFileSync(join(dir, 'line.md'), 'utf8');
-    assert.match(text, /Row dropped \(parts; no open item\)/);
-    assert.match(text, /Row \(alternatives, laid out\):/);
+    await log.state('F-0001', { want: 'w', facts: ['OLD-FACT'], open: ['q'], newest: ['OLD-FACT'], version: 1, at: 't' } as never);
+    await log.descent('F-0001', 'F-0002', { question: 'OLD-QUESTION', use: 'u', from: 'line', readOnly: false } as never, 'small');
+    assert.match(readFileSync(join(dir, 'line.md'), 'utf8'), /F-0001 descends to F-0002/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('line log: an item descent shows the item; the return names the item and shows Toward', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'harness-linelog-'));
-  try {
-    const log = createLineLog(dir, () => 'ts');
-    const item = { name: 'A', kind: 'alternatives' as const, want: 'w', others: ['B', 'C'] };
-    await log.descent('F-0001', 'F-0002', { question: 'Q', use: 'U', from: 'line', readOnly: false, item }, 'medium');
-    await log.returned(
-      {
-        ...frameBase,
-        id: 'F-0002',
-        createdAt: 't',
-        parent: 'F-0001',
-        answer: { facts: ['ANS'], pointers: [], left: 'nothing', toward: 'TOWARD-L' },
-        descent: { question: 'Q', use: 'U', from: 'line', readOnly: false, item },
-      } as FrameRecord,
-      'done',
-      'ANS',
-    );
-    const text = readFileSync(join(dir, 'line.md'), 'utf8');
-    assert.match(text, /F-0001 descends to F-0002/);
-    assert.match(text, /Item: A of a row of alternatives \(others: B, C\)/);
-    assert.match(text, /F-0002 answers F-0001 for item A/);
-    assert.match(text, /Toward: TOWARD-L/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+// ---------------------------------------------------------------- watch
 
-test('questionsSystem with row: explains the row, alternatives, parts, not a plan and the shape of the problem', () => {
-  const o = { openQuestions: true, maxFacts: 5, maxAnswerFacts: 4, map: false, row: true };
-  const on = questionsSystem(o);
-  assert.match(on, /\brow\b/);
-  assert.match(on, /alternatives/);
-  assert.match(on, /parts/);
-  assert.match(on, /not a plan/);
-  assert.match(on, /shape of the problem/);
-  assert.match(on, /item/);
-  assert.match(on, /toward/);
-  assert.doesNotMatch(on, /\b(look|try|make)\b/i);
-  assert.match(on, /narrower question/);
-});
-
-test('questionsSystem without row: no row text and no retired labels', () => {
-  const off = questionsSystem({ openQuestions: true, maxFacts: 5, maxAnswerFacts: 4, map: false, row: false });
-  assert.doesNotMatch(off, /\brow\b/i);
-  assert.doesNotMatch(off, /\b(look|try|make)\b/i);
+test('watchLine: the answer line shows happened=<n> and ground=<g>; the descent line names the bet', () => {
+  const answer = watchLine({ type: 'answer', frame: 'F-0002', happened: 2, ground: 'want-met' } as never);
+  assert.match(answer ?? '', /F-0002 answer happened=2 ground=want-met/);
+  const descent = watchLine({ type: 'descent', frame: 'F-0001', child: 'F-0002', from: 'context', tier: 'small', bet: 'BET-W' } as never);
+  assert.match(descent ?? '', /F-0001 descend F-0002/);
+  assert.match(descent ?? '', /BET-W/);
 });
