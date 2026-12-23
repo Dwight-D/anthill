@@ -92,13 +92,12 @@ export const HarnessConfigSchema = z
       .strict(),
     /** Lead frames (LEAD_SPEC §2, §8): in plan mode frames on a tier in `tiers` start as leads (no
      *  built-in tools); all others, and fresh children, are workers. `mode` picks how a lead moves the
-     *  goal (DESCENT_SPEC): questions = a line of questions (state, descend, answer; every frame has
+     *  goal (DESCENT_SPEC): questions = bets and expectations (state, descend, answer; every frame has
      *  the built-ins, the tier picks the model only; a changing descent child that names no tier runs on `models.child`), plan = the LEAD_SPEC §1-7 architect
      *  (map/inquire/decide/tasks). `map` offers the map tools (plan mode default off);
-     *  `openQuestions` keeps open questions in the frame; `maxFacts` caps the facts of a frame's
-     *  state, `maxAnswerFacts` the facts of an answer. `rootTools` (questions mode): false gives the
-     *  root the frame tools only, no built-ins (DECISIONS: tools at the root are on trial). `row` (questions
-     *  mode): frames may hold a row, CONCEPTS.md §2; false removes it from tools and prompt. */
+     *  `maxFacts` caps the picture statements of a frame's state, `maxAnswerFacts` the statements of
+     *  an answer's `happened`. `openQuestions` and `row` are retired (ANT-114), kept so old snapshots load. `rootTools` (questions mode): false gives the
+     *  root the frame tools only, no built-ins (DECISIONS: tools at the root are on trial). */
     lead: z
       .object({
         tiers: z.array(tier),

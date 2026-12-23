@@ -53,7 +53,7 @@ function mapTools(deps: ToolDeps): ToolDef[] {
   return [mapNoteTool(deps), mapRelateTool(deps), mapKindTool(deps), mapViewTool(deps)];
 }
 
-/** The toolset of frames on a line of questions (DESCENT_SPEC): state, descend, answer, fail_step, escalate, plus the map when `lead.map`. `descend: false` leaves out `descend` (the last level). */
+/** The toolset of questions-mode frames (DESCENT_SPEC): state, descend, answer, fail_step, escalate, plus the map when `lead.map`. `descend: false` leaves out `descend` (the last level). */
 export function questionToolset(deps: ToolDeps, o: { descend?: boolean } = {}): ToolDef[] {
   return [
     stateTool(deps),

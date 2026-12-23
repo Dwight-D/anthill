@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { DEFAULT_CONFIG } from '../../config.ts';
 import { budgetLimits } from './budget.ts';
 import type { DoneReason } from '../provider.ts';
-import { descentFrom, descentReadOnly, type Answer, type Descent, type Charter, type DescentFrom, type DescentItem, type FrameRecord, type FrameStore } from '../store/frame-store.ts';
+import { descentBet, descentFrom, descentReadOnly, type Answer, type Descent, type Charter, type DescentFrom, type FrameRecord, type FrameStore, type Ground } from '../store/frame-store.ts';
 import type { EscalationStore } from '../store/escalation-store.ts';
 import type { NoteStore } from '../store/note-store.ts';
 import type { RunStore } from '../store/run-store.ts';
@@ -160,12 +160,12 @@ export function renderInquiryHead(a: InquiryHeadArgs): string {
 
 /** One segment of the line: the frame's want and its newest facts. */
 export function lineSegment(f: FrameRecord, goal: string): string {
-  const want = f.state?.want ?? f.descent?.question ?? firstLine(goal);
+  const want = f.state?.want ?? (descentBet(f.descent) || firstLine(goal));
   const newest = f.state?.newest ?? [];
   return newest.length > 0 ? `${want}: ${newest.join('; ')}` : want;
 }
 
-/** The breadcrumb from the root down to `frameId`: each level's want and newest facts, joined with ` > `. */
+/** The breadcrumb from the root down to `frameId`: each level's want and newest picture, joined with ` > `. */
 export async function renderLine(frames: FrameStore, frameId: string, goal: string): Promise<string> {
   const segs: string[] = [];
   const seen = new Set<string>();
@@ -181,15 +181,19 @@ export interface DescentHeadArgs {
   depth: number;
   parent: string;
   line: string;
-  question: string;
-  use: string;
+  bet: string;
+  why: string;
+  for: string;
+  expect: string;
+  changes: string;
+  worth: string;
+  bar?: string;
   from: DescentFrom;
   readOnly: boolean;
   maxDepth: number;
   scope?: string;
   refs: string[];
   scratch?: string;
-  item?: DescentItem;
 }
 
 /** The depth section: where the frame stands and how many levels remain below it. */
@@ -197,41 +201,53 @@ export function depthText(depth: number, maxDepth: number): string {
   const remain = maxDepth - depth;
   return remain > 0
     ? `Depth ${depth} of ${maxDepth}: ${remain} level${remain === 1 ? '' : 's'} remain${remain === 1 ? 's' : ''} below you.`
-    : `Depth ${depth} of ${maxDepth}: the last level. descend is not offered; answer your question yourself.`;
+    : `Depth ${depth} of ${maxDepth}: the last level. descend is not offered; do the work yourself.`;
 }
 
-/** The head of a child opened by descend (DESCENT_SPEC). A line child never carries the parent's open questions. */
+/** The head of a child opened by descend (DESCENT_SPEC): its bet, what the parent expects, what the result changes and the worth. */
 export function renderDescentHead(a: DescentHeadArgs): string {
   const start =
     a.from === 'context'
-      ? `A fork of ${a.parent}'s context: you continue from what ${a.parent} knew, with the question below.`
-      : `The line and your question below; you see nothing else of ${a.parent}'s work.`;
+      ? `A fork of ${a.parent}'s context: you continue from what ${a.parent} knew, with the bet below.`
+      : `The line and your bet below; you see nothing else of ${a.parent}'s work.`;
   const rights = a.readOnly
     ? 'Read-only: read, glob and grep. Change nothing; children you open are read-only too. You cannot write files: return what you found in your answer.'
     : `You may build, run and change. Say in answer (left) what you left in the world. The harness commits the work tree when you answer. Put throwaway files under ${a.scratch ?? 'a scratch directory'}.`;
   let out =
-    `# Frame ${a.frameId} (depth ${a.depth}), opened by ${a.parent} on a line of questions\n` +
+    `# Frame ${a.frameId} (depth ${a.depth}), opened by ${a.parent} to take one bet\n` +
     `## Start\n${start}\n\n` +
     `## Line\n${a.line}\n\n` +
-    (a.item
-      ? `## Your work\n${a.item.name}: ${a.question}\n\n## The want it serves\n${a.item.want}\n\n` +
-        `## The row\n${a.parent} holds a row of ${a.item.kind}: ${[a.item.name, ...a.item.others].join(', ')}. You are ${a.item.name}; you see only the names of the others.` +
-        (a.item.kind === 'alternatives' ? ` ${a.parent} will judge what you bring back and may take another.` : '') +
-        `\n\n## What the answer is used for\n${a.use}\n\n` +
-        `## Your answer\nSay in toward how far this moved the want above, and point to something ${a.parent} can see.\n\n`
-      : `## Your question\n${a.question}\n\n## What the answer is used for\n${a.use}\n\n`) +
-    `## Rights\n${rights}\n\n## Depth\n${depthText(a.depth, a.maxDepth)}\n`;
+    `## Your bet\n${a.bet}: ${a.why}\n\n` +
+    `## What it is for\n${a.for}\n\n` +
+    `## What ${a.parent} expects back\n${a.expect}\nThis is ${a.parent}'s guess, not a test: say in your answer what happened against it and what surprised you.\n\n` +
+    `## What the result would change\n${a.changes}\n\n` +
+    `## Worth\n${a.worth}\nCome back when the bet is settled or about that much effort is spent, whichever is first.\n\n` +
+    (a.bar ? `## The bar\n${a.bar}\n\n` : '') +
+    `## Rights\n${rights}\n\n## Depth\n${depthText(a.depth, a.maxDepth)}\n\n` +
+    `## Your answer\nServe ${a.parent}'s want, not the wording of the bet. Come back early when the want no longer holds, there is a much cheaper way, or it rests on something you cannot check from here; that is a good answer. answer with happened, surprise, left, above, pointers and ground.\n`;
   if (a.scope) out += `\n## Where to read\n${a.scope}\n`;
   if (a.refs.length > 0) out += `\n## References\n${a.refs.map((r) => `- ${r}`).join('\n')}\n`;
   return out;
 }
 
+const GROUND_LABELS: Record<Ground, string> = {
+  'want-met': 'the want is met',
+  'worth-spent': 'the worth is spent',
+  'want-no-longer-holds': 'the want no longer holds',
+  'nothing-worth-its-cost': 'nothing left is worth its cost',
+};
+/** The words for a ground; an unknown value is returned as is. */
+export function groundLabel(g: Ground | string): string {
+  return GROUND_LABELS[g as Ground] ?? String(g);
+}
+
 /** The answer as plain lines; also the summary of the returning frame. */
 export function renderAnswer(a: Answer): string {
-  const lines = a.facts.map((f) => `- ${f}`);
-  if (a.toward) lines.push(`Toward the want: ${a.toward}`);
-  if (a.reframe) lines.push(`Changes the picture: ${a.reframe}`);
-  if (a.left) lines.push(`Left in the world: ${a.left}`);
+  const lines = a.happened.map((f) => `- ${f}`);
+  lines.push(`Surprise: ${a.surprise}`);
+  lines.push(`Left in the world: ${a.left}`);
+  if (a.above) lines.push(`Matters above: ${a.above}`);
+  lines.push(`Ground: ${groundLabel(a.ground)}`);
   if (a.pointers.length > 0) lines.push('Pointers:', ...a.pointers.map((p) => `- ${p}`));
   return lines.join('\n');
 }
@@ -428,16 +444,14 @@ async function lastQuestionsResult(d: RenderDeps, f: FrameRecord): Promise<strin
       const desc = c.descent;
       if (c.answer) {
         const a = c.answer;
-        const lines = [
-          desc?.item
-            ? `${c.id} (${descentTag(desc, c.tier)}) answered for item ${desc.item.name} of your row: ${desc.question}`
-            : `${c.id} (${descentTag(desc, c.tier)}) answered: ${desc?.question ?? ''}`,
-        ];
-        if (desc) lines.push(`Used for: ${desc.use}`);
-        if (a.toward) lines.push(`Toward the want: ${a.toward}`);
-        lines.push('Facts:', ...a.facts.map((x) => `- ${x}`));
-        if (a.reframe) lines.push(`Changes the picture: ${a.reframe}`);
-        if (a.left) lines.push(`Left in the world: ${a.left}`);
+        const lines = [`${c.id} (${descentTag(desc, c.tier)}) answered for bet ${descentBet(desc)}`];
+        if (desc?.for) lines.push(`For: ${desc.for}`);
+        if (desc?.expect) lines.push(`You expected: ${desc.expect}`);
+        lines.push('What happened:', ...a.happened.map((x) => `- ${x}`));
+        lines.push(`Surprise: ${a.surprise}`);
+        lines.push(`Left in the world: ${a.left}`);
+        if (a.above) lines.push(`Matters above you: ${a.above}`);
+        lines.push(`Ground: ${groundLabel(a.ground)}`);
         if (a.pointers.length > 0) lines.push('Pointers:', ...a.pointers.map((x) => `- ${x}`));
         return lines.join('\n');
       }
@@ -454,7 +468,7 @@ async function lastQuestionsResult(d: RenderDeps, f: FrameRecord): Promise<strin
       return 'The run was resumed after an interruption. Check your frame before continuing.';
     case 'overflow_retry': {
       const auto = (await d.frames.summary(f.id)) ?? '';
-      return `Your last cycle hit the context limit and was stopped. Auto-summary:\n${auto}\nDo less per cycle: descend with a narrower question.`;
+      return `Your last cycle hit the context limit and was stopped. Auto-summary:\n${auto}\nDo less per cycle: descend with a smaller bet.`;
     }
   }
 }
@@ -471,22 +485,22 @@ export async function renderQuestionsCycle(d: RenderDeps, f: FrameRecord): Promi
   out.push('## Your frame');
   const st = f.state;
   if (st) {
-    out.push(`Want: ${st.want}`, `Facts (${st.facts.length} of ${lead.maxFacts}):`);
-    st.facts.forEach((x, i) => out.push(`${i + 1}. ${x}`));
-    if (lead.openQuestions) {
-      out.push('Open questions:');
-      for (const q of st.open) out.push(`- ${q}`);
-    }
-    if (st.now) out.push(`Now: ${st.now}`);
-    if (st.row) out.push(`Row (${st.row.kind}):`, ...st.row.items.map((i) => `- ${i.name}: ${i.status}`));
+    out.push(`Want: ${st.want}`, `Picture (${st.picture.length} of ${lead.maxFacts}):`);
+    st.picture.forEach((x, i) => out.push(`${i + 1}. ${x}`));
+    if (st.bar) out.push(`Bar: ${st.bar}`);
+    if (st.row.length > 0) out.push('Row:', ...st.row.map((b) => `- ${b.name} (${b.standing}): ${b.why}`));
+    if (st.assumptions.length > 0) out.push('Assumptions:', ...st.assumptions.map((x) => `- ${x.what} (check: ${x.check})`));
   } else {
-    out.push('Not stated yet: state it (state) before you descend.');
+    out.push('Not stated yet: state your frame (want, picture, row) before you descend.');
   }
   out.push('## Depth', depthText(f.depth, maxDepth));
   if (descentReadOnly(f.descent)) out.push('Read-only frame: you change nothing; children you open are read-only too.');
   out.push('## Line', await renderLine(d.frames, f.id, goal));
   if (f.restateDue) {
-    out.push('## Restate', `${f.restateDue} answered. Restate your frame (state) before you descend again.${st?.row ? ' Carry your row forward in state (row), changed as this answer suggests, or leave it out to drop it.' : ''}`);
+    out.push(
+      '## Restate',
+      `${f.restateDue} answered. Restate your frame (state) before you descend again: fold the answer into your picture, look again at every bet on your row and at your assumptions, then make the move worth most now. Your restatement replaces your row.`,
+    );
   }
   out.push('## Budget', ...budgetLines(f, await contextUse(d, f), limits));
   out.push('## Next', lastLevel ? 'End this cycle with answer, fail_step or escalate.' : 'End this cycle with descend, answer, fail_step or escalate.');

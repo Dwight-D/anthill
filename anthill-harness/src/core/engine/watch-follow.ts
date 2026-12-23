@@ -17,9 +17,9 @@ export function watchLine(e: HarnessEvent): string | undefined {
     case 'pop':
       return `${e.frame} pop ${e.outcome} max=${fmt(Number(e.maxContextTokens ?? 0))}`;
     case 'descent':
-      return `${e.frame} descend ${e.child} from ${e.from ?? 'line'}${e.readOnly ? ' read-only' : ''} ${e.tier}`;
+      return `${e.frame} descend ${e.child} from ${e.from ?? 'line'}${e.readOnly ? ' read-only' : ''} ${e.tier}${e.bet ? ` bet ${e.bet}` : ''}`;
     case 'answer':
-      return `${e.frame} answer facts=${e.facts}`;
+      return `${e.frame} answer happened=${e.happened ?? e.facts} ground=${e.ground ?? '-'}`;
     case 'judge':
       return `${e.frame} judge ${e.child} ${e.verdict}${e.task ? ` task=${e.task}` : ''}`;
     case 'watchdog':

@@ -268,7 +268,7 @@ waiting for data).
 - **Options.** (a) A line of questions: a frame descends for what it does not know, and the
   structure ends when the unknowns run out (D12, D15, `DESCENT_SPEC.md`). (b) A frame holds a row
   of bets and always makes the move worth most now, judging again after every answer.
-- **In force: (b)** (user, 2026-12-23; `CONCEPTS.md`). Not yet in the prompt or the code.
+- **In force: (b)** (user, 2026-12-23; `CONCEPTS.md`). Built in ANT-114 (prompt, tools, records).
 - **What it reverses.** One row of bets replaces questions, open questions and the two kinds of
   row (D15). A descent carries the frame's expectation, which is its own guess and not a contract;
   there is still no verdict on a return (`DESCENT_SPEC.md` §7.2). A child starts from the parent's context by default (`DESCENT_SPEC.md` §7.6 had the

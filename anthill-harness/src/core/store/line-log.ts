@@ -1,29 +1,21 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { readTextIfExists, serialized } from '../fsutil.ts';
-import { descentFrom, descentReadOnly, type Descent, type FrameRecord, type FrameState, type Outcome, type Row } from './frame-store.ts';
+import { descentFrom, descentReadOnly, type Bet, type Descent, type FrameRecord, type FrameState, type Outcome } from './frame-store.ts';
+import { rowsEqual } from '../tools/question-tools.ts';
 import type { Tier } from '../provider.ts';
 
-/** Append-only `line.md`: the readable record of the line of questions (DESCENT_SPEC). */
+/** Append-only `line.md`: the readable record of a questions run (DESCENT_SPEC). */
 export interface LineLog {
-  state(frameId: string, s: FrameState, openQuestions: boolean, restatedAfter?: string, prevRow?: Row): Promise<void>;
+  state(frameId: string, s: FrameState, restatedAfter?: string, prevRow?: Bet[]): Promise<void>;
   /** `parentTook`: what the parent had taken in with its own tools since its last stated frame. */
   descent(parentId: string, childId: string, d: Descent, tier: Tier, parentTook?: string): Promise<void>;
   returned(child: FrameRecord, outcome: Outcome | string, summary: string): Promise<void>;
 }
 
-function rowsEqual(a: Row, b: Row): boolean {
-  return a.kind === b.kind && a.items.length === b.items.length && a.items.every((x, i) => x.name === b.items[i]?.name && x.status === b.items[i]?.status);
-}
-
-function rowLines(row: Row | undefined, prev: Row | undefined): string[] {
-  if (!row) {
-    if (!prev) return [];
-    const open = prev.items.filter((i) => i.status === 'open').map((i) => i.name);
-    return [`Row dropped (${prev.kind}; ${open.length > 0 ? `open items: ${open.join(', ')}` : 'no open item'})`];
-  }
-  const mark = !prev || prev.kind !== row.kind ? ', laid out' : rowsEqual(prev, row) ? '' : ', changed';
-  return [`Row (${row.kind}${mark}):`, ...row.items.map((i) => `- ${i.name}: ${i.status}`)];
+function rowLines(row: Bet[], prev: Bet[] | undefined): string[] {
+  const mark = !prev ? 'laid out' : rowsEqual(prev, row) ? 'unchanged' : 'changed';
+  return [`Row (${mark}):`, ...row.map((b) => `- ${b.name} (${b.standing}): ${b.why}`)];
 }
 
 function bullets(label: string, items: string[]): string[] {
@@ -35,26 +27,28 @@ export function createLineLog(runDir: string, stamp: () => string): LineLog {
   const write = (lines: string[]) =>
     serialized(file, async () => {
       await mkdir(dirname(file), { recursive: true });
-      const head = (await readTextIfExists(file)) === undefined ? '# Line of questions\n' : '';
+      const head = (await readTextIfExists(file)) === undefined ? '# Line\n' : '';
       await appendFile(file, `${head}\n${lines.join('\n')}\n`, 'utf8');
     });
   return {
-    state(frameId, s, openQuestions, restatedAfter, prevRow) {
+    state(frameId, s, restatedAfter, prevRow) {
       return write([
         `## ${stamp()} ${frameId} states (v${s.version})${restatedAfter ? ` after ${restatedAfter}` : ''}`,
         `Want: ${s.want}`,
-        ...bullets('Facts', s.facts),
-        ...(openQuestions ? bullets('Open questions', s.open) : []),
-        ...(s.now ? [`Now: ${s.now}`] : []),
-        ...rowLines(s.row, prevRow),
+        ...bullets('Picture', s.picture),
+        ...(s.bar ? [`Bar: ${s.bar}`] : []),
+        ...(s.row.length > 0 || prevRow ? rowLines(s.row, prevRow) : []),
+        ...(s.assumptions.length > 0 ? ['Assumptions:', ...s.assumptions.map((x) => `- ${x.what} (check: ${x.check})`)] : []),
       ]);
     },
     descent(parentId, childId, d, tier, parentTook) {
       return write([
         `## ${stamp()} ${parentId} descends to ${childId} (from ${descentFrom(d)}, ${descentReadOnly(d) ? 'read-only' : 'may change'}, ${tier})`,
-        `Question: ${d.question}`,
-        ...(d.item ? [`Item: ${d.item.name} of a row of ${d.item.kind} (others: ${d.item.others.join(', ')})`] : []),
-        `Used for: ${d.use}`,
+        `Bet: ${d.bet}: ${d.why}`,
+        `For: ${d.for}`,
+        `Expects: ${d.expect}`,
+        `Changes: ${d.changes}`,
+        `Worth: ${d.worth}`,
         ...(parentTook ? [`Parent since its last state: ${parentTook}`] : []),
       ]);
     },
@@ -63,11 +57,12 @@ export function createLineLog(runDir: string, stamp: () => string): LineLog {
       if (child.answer) {
         const a = child.answer;
         return write([
-          `## ${stamp()} ${child.id} answers ${to}${child.descent?.item ? ` for item ${child.descent.item.name}` : ''}`,
-          ...bullets('Facts', a.facts),
-          ...(a.toward ? [`Toward: ${a.toward}`] : []),
-          ...(a.reframe ? [`Changes the picture: ${a.reframe}`] : []),
-          ...(a.left ? [`Left: ${a.left}`] : []),
+          `## ${stamp()} ${child.id} answers ${to}`,
+          ...bullets('Happened', a.happened),
+          `Surprise: ${a.surprise}`,
+          `Left: ${a.left}`,
+          ...(a.above ? [`Above: ${a.above}`] : []),
+          `Ground: ${a.ground}`,
           ...bullets('Pointers', a.pointers),
         ]);
       }

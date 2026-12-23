@@ -1134,50 +1134,61 @@ two groups of tools.
   how many levels remain (`## Depth` in its head and in every cycle message); a read-only frame is
   told so. `lead.rootTools: false` gives the root the frame tools only (no built-ins); this is a
   trial switch (`DECISIONS.md` D13).
-- **The row** (`CONCEPTS.md` §2, `DECISIONS.md` D15). With `lead.row` (default true) the stated frame
-  may hold a row: `{kind: "alternatives" | "parts", items: [{name, status}]}`, status `open`,
-  `chosen` (alternatives), `done` (parts) or `dropped`; 2 to 7 items, names distinct and short.
-  At most one row: a row of another kind while the held one has an open item is refused; a state
-  without `row` drops it (line.md records the drop); items are dropped, not removed; at most one
-  `chosen`. `descend` with `item` opens a child for that item (refused without a row, for an unknown
-  or dropped item); the child's head shows the item as its work, the parent's want and the names of
-  the other items, and its `answer` requires `toward` (how far the want moved). `lead.row: false`
-  removes `row`, `item` and `toward` from the tools and the row from the prompt.
+- **The frame** (`CONCEPTS.md`, `DECISIONS.md` D16). `state(want, picture, bar?, row, assumptions?)`:
+  `picture` 1 to `lead.maxFacts` statements; `row` 0 to 7 bets `{name, why, standing}` with standing
+  `untried`, `promising`, `good-enough` or `dead`, names distinct; `assumptions` 0 to 5 `{what,
+  check}`. Each call replaces the stored frame, the row included; no rule ties it to the previous
+  row. `lead.row` and `lead.openQuestions` are retired and have no effect (kept so old snapshots
+  load).
 - **No background frame.** A questions run has no background frame and no charter, whatever the
   root tier: the engine moves from phase `background` straight to `main`; the root head holds the
   goal (and the input file text for a file goal) and the Harness lines.
-- **The line.** The frame record carries `state` (`want`, `facts`, `open`, `now`, `newest`,
-  `version`, `row` when `lead.row`), `descent` (`question`, `use`, `from`, `readOnly`, `item`), `answer` (`toward`) and `restateDue`. The
-  breadcrumb is each level's want and newest facts joined with ` > `.
-- **Descend.** One move: `descend(question, use, from, readOnly, tier, scope, refs, item)`. The question
-  must be narrower than the frame's own; a frame that would hand its whole question down does the
-  work itself. `from: "line"` (default) gives the child a head with the line, its question, what the
-  answer is used for, its rights and its depth, never the parent's open questions or conversation.
-  `from: "context"` forks the parent's context like a plan-mode inherit step: the child continues
-  the parent's anchor (native continuation, or the rendered prefix as fallback). `readOnly: true`
-  opens a child with `read`, `glob`, `grep` that changes nothing; its children are read-only too
-  (`readOnly: false` is refused), and an omitted `readOnly` inherits. A read-only child cannot write files: its head and the tool description say it returns its findings in its answer. `tier` picks the model only;
-  a read-only child without a tier defaults to `lead.inquiryTiers.survey`, others to `models.child` (default `medium`; the root and plan mode keep `models.frame`).
-  Every descent pushes an on-stack child (a record-and-attach like `handoff` inherit). The
-  in-tool read-only path of the first version is removed; `inquire` stays in plan mode only.
+- **The line.** The frame record carries `state` (`want`, `picture`, `bar`, `row`, `assumptions`,
+  `newest`, `version`), `descent` (`bet`, `why`, `for`, `expect`, `changes`, `worth`, `bar`, `from`,
+  `readOnly`), `answer` (`happened`, `surprise`, `left`, `above`, `pointers`, `ground`) and
+  `restateDue`. The breadcrumb is each level's want and newest picture joined with ` > `.
+- **Descend.** One move: `descend(bet, for, expect, changes, worth, from, readOnly, tier, scope,
+  refs)`; the five texts are required. `bet` names a bet on the caller's row (unknown or `dead` is
+  refused). Gates in order: delegate, no state, restate due, bet, caps, refs, depth, read-only
+  rights, anchor size. `from: "context"` (default) forks the parent's context like a plan-mode
+  inherit step (native continuation, or the rendered prefix as fallback); at the soft threshold it
+  is refused and the message names `from: "line"`. `from: "line"` gives the child a head with the
+  line, its bet, never the parent's other bets or conversation. The child's head shows the
+  bet and why, what it is for, the parent's expectation, what the result would change, the worth
+  and the bar. `readOnly: true` opens a child with `read`, `glob`, `grep` that changes nothing; its
+  children are read-only too (`readOnly: false` is refused), and an omitted `readOnly` inherits. A
+  read-only child cannot write files: it returns its findings in its answer. `tier` picks the model
+  only; a read-only child without a tier defaults to `lead.inquiryTiers.survey`, others to
+  `models.child` (default `medium`; the root and plan mode keep `models.frame`). Every descent
+  pushes an on-stack child (a record-and-attach like `handoff` inherit). `inquire` stays in plan
+  mode only.
 - **Restatement.** `restateDue` is set on the parent when a child returns, and cleared by `state`;
-  `descend` is refused while it is set.
-- **Answer.** `answer(facts, pointers, reframe, left, toward)`: at most `lead.maxAnswerFacts` (default 5)
-  facts; more is refused with a message that points to a report file
-  (`<run>/scratch/<frame>/report.md`) to put the rest in; a read-only frame is told to merge instead. `toward` is required of a child opened for a row item. `left` is required: what the frame left
-  in the world, `"nothing"` or the increment that stays.
+  `descend` is refused while it is set. The new state replaces the stored one.
+- **Answer.** `answer(happened, surprise, left, above, pointers, ground)`: at most
+  `lead.maxAnswerFacts` (default 5) statements in `happened`; more is refused with a message that
+  points to a report file (`<run>/scratch/<frame>/report.md`); a read-only frame is told to merge
+  instead. `surprise` and `left` are required, `ground` is one of `want-met`, `worth-spent`,
+  `want-no-longer-holds`, `nothing-worth-its-cost`. The parent's resume message shows what it
+  expected next to what happened, the surprise, what was left, what matters above and the ground.
+  `none`, `nothing`, `no`, `no surprise`, `n/a` count as no surprise in events and metrics.
 - **Commit.** The answer of a frame that may change things (not read-only; the root included)
-  commits the work tree (`<frame id>: <question first line>`, body = facts and `Left:`) and adds
-  `commit <sha>` to the answer's pointers; a read-only frame never commits. A parent's own
+  commits the work tree (`<frame id>: <bet>`, body = happened, `Surprise:`, `Left:`, `Ground:`) and
+  adds `commit <sha>` to the answer's pointers; a read-only frame never commits. A parent's own
   uncommitted changes at descent time end up in its child's answer commit; accepted for now.
 - **Run record.** `<run>/line.md` is an append-only journal of every state, descent and return; a
-  descent header reads `(from line|context, read-only|may change, <tier>)` and carries what the
-  parent had taken in with its own tools since its last state; a state prints its row (`Row (<kind>, laid out|changed):`, items with statuses) or `Row dropped (...)`, a descent for an item adds `Item:`, a return adds `for item <name>` and `Toward:`. Events: `state`, `descent`
-  (`from`, `readOnly`, `tier`, `item`, `row`), `answer`; the `state` event carries `row` counts; the `push` event of a descent child adds
-  `toolCallsSinceState`. Metrics add per-frame `from`, `readOnly`, `facts`, `openQuestions`,
-  `restatements`, the parent's `toolCallsSinceState` next to "parent at push: since anchor", and lead
-  `descents` by `from` with their read-only counts; per-frame `rows` and `item`, lead `rows` (rows by kind, items by status, rows dropped before completion, item descents). Old run records without `from`/`readOnly` read as
-  `line`, may change.
+  state prints `Want:`, `Picture:`, `Bar:`, `Row (laid out|changed|unchanged):` and `Assumptions:`;
+  a descent header reads `(from line|context, read-only|may change, <tier>)` and carries `Bet:`,
+  `For:`, `Expects:`, `Changes:`, `Worth:` and what the parent had taken in with its own tools
+  since its last state; a return prints `Happened:`, `Surprise:`, `Left:`, `Above:`, `Ground:` and
+  `Pointers:`. Events: `state` (`picture`, `bets` counts by standing, `assumptions`, `restated`,
+  `rowChanged`), `descent` (`bet`, `from`, `readOnly`, `tier`), `answer` (`happened`, `pointers`,
+  `surprise`, `ground`); the `push` event of a descent child adds `toolCallsSinceState`. Metrics add
+  per-frame `from`, `readOnly`, `picture`, `bets`, `assumptions`, `restatements`, `rowChanges`,
+  `bet`, `expect`, `surprise`, `ground`, the parent's `toolCallsSinceState`, lead `descents` by
+  `from`, and lead `behaviour` (descents, with an expectation, answers, surprised, restatements,
+  row changes, returns by ground, early returns), printed as the `behaviour:` line. Old run records
+  (state with `facts`/`open`, descent with `question`) read without error; those without
+  `from`/`readOnly` read as `line`, may change.
 
 ### 6.2 Frame toolset (background, root, step frames)
 
@@ -2106,13 +2117,13 @@ false) false turns both off. `lead` (`LEAD_SPEC.md` §8): `tiers` (tiers whose f
 leads in plan mode, default `["large"]`; in questions mode the tier no longer sets a role),
 `inquiryTiers` (`glance`, `survey`, `study` to a tier; default small,
 small, medium), `reportMaxTokens` (1500), `mapViewMaxTokens` (4000), `mode` (`"questions"`
-default: a line of questions, `DESCENT_SPEC.md`, §6.1b; `"plan"`: the architect of `LEAD_SPEC.md`
+default: bets, expectations and restatement, `DESCENT_SPEC.md`, §6.1b; `"plan"`: the architect of `LEAD_SPEC.md`
 §1-7), `map` (boolean, default false: offer the `map_*` tools; with `mode: "plan"` the baseline is
-`map: true`), `openQuestions` (boolean, default true: frames keep open questions; false removes
-them from the frame and its rendering), `maxFacts` (positive integer, default 7: most facts a
-frame state holds; more is refused with a request to merge), `maxAnswerFacts` (positive integer,
-default 5: most facts an answer holds; more is refused with a pointer to a report file) and
-`rootTools` (boolean, default true: false gives the questions-mode root the frame tools only) and `row` (boolean, default true: frames may hold a row, §6.1b; false removes it from tools and prompt). A stored `run.json`
+`map: true`), `openQuestions` and `row` (booleans, retired by ANT-114: no effect, kept so old snapshots
+load), `maxFacts` (positive integer, default 7: most picture statements a frame state holds; more is
+refused with a request to merge), `maxAnswerFacts` (positive integer, default 5: most statements in
+an answer's `happened`; more is refused with a pointer to a report file) and
+`rootTools` (boolean, default true: false gives the questions-mode root the frame tools only). A stored `run.json`
 snapshot without `lead.mode` resumes as `mode: "plan"`, `map: true`.
 
 `notify` (§8.2): `outbox` is a file path (relative: against the workdir) or null; `command` is an

@@ -1,7 +1,7 @@
 # How a frame thinks: the agreed prompt text
 
 Date: 2026-12-23, agreed with the user. Source: `CONCEPTS.md`. This replaces the text of
-`questionsSystem` in `src/core/engine/prompts.ts` (build: ANT-114). Part A is the prompt as the
+`questionsSystem` in `src/core/engine/prompts.ts` (built in ANT-114). Part A is the prompt as the
 agent reads it. Part B lists what the tools must change to carry it. Part C is what was left out
 and why.
 

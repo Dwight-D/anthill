@@ -20,9 +20,11 @@ import { createEscalationStore } from '../store/escalation-store.ts';
 import { createEventLog, type EventLog, type HarnessEvent } from '../store/event-log.ts';
 import {
   createFrameStore,
+  descentBet,
   descentFrom,
   descentReadOnly,
   type Answer,
+  type Descent,
   type FrameIntent,
   type FrameRecord,
   type FrameStore,
@@ -34,6 +36,7 @@ import { createRunStore, type RunRecord, type RunStore } from '../store/run-stor
 import { createTaskStore, type Task, type TaskStore } from '../store/task-store.ts';
 import { firstLine, resolveRef, type FreshRunner, type ToolDeps } from '../tools/deps.ts';
 import { applyVerdict } from '../tools/frame-tools.ts';
+import { isSurprise } from '../tools/question-tools.ts';
 import { createMapStore } from '../store/map-store.ts';
 import { frameToolset, leadToolset, questionToolset } from '../tools/toolsets.ts';
 import { createLineLog } from '../store/line-log.ts';
@@ -358,13 +361,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     return {
       frameId: f.id,
       system: usesQuestions(f)
-        ? questionsSystem({
-            openQuestions: config.lead.openQuestions,
-            maxFacts: config.lead.maxFacts,
-            maxAnswerFacts: config.lead.maxAnswerFacts,
-            map: config.lead.map,
-            row: config.lead.row,
-          })
+        ? questionsSystem({ map: config.lead.map })
         : f.role === 'lead'
           ? leadSystem(config.lead.map)
           : frameSystem(config.descent),
@@ -610,11 +607,12 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
           return pushChild(s, cur, intent);
         case 'answer': {
           const answer: Answer = {
-            facts: intent.facts,
-            pointers: [...intent.pointers],
-            ...(intent.reframe ? { reframe: intent.reframe } : {}),
+            happened: intent.happened,
+            surprise: intent.surprise,
             left: intent.left,
-            ...(intent.toward ? { toward: intent.toward } : {}),
+            ...(intent.above ? { above: intent.above } : {}),
+            pointers: [...intent.pointers],
+            ground: intent.ground,
           };
           if (usesQuestions(cur) && !readOnlyOf(cur)) {
             const sha = await commitAnswer(s, cur, answer);
@@ -624,8 +622,10 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
             type: 'answer',
             frame: f.id,
             ...(cur.descent ? { from: descentFrom(cur.descent), readOnly: descentReadOnly(cur.descent) } : {}),
-            facts: answer.facts.length,
+            happened: answer.happened.length,
             pointers: answer.pointers.length,
+            surprise: isSurprise(answer.surprise),
+            ground: answer.ground,
             outcome: 'done',
           });
           return pop(s, cur, 'done', renderAnswer(answer), { answer });
@@ -715,12 +715,16 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       (c) => c.parent === f.id && c.kind === 'step' && c.status === 'pending' && !c.endedAt && !c.anchor && !run.stack.includes(c.id),
     );
     if (!child && intent.kind === 'descend') {
-      const descent = {
-        question: intent.question,
-        use: intent.use,
+      const descent: Descent = {
+        bet: intent.bet,
+        why: intent.why,
+        for: intent.for,
+        expect: intent.expect,
+        changes: intent.changes,
+        worth: intent.worth,
+        ...(intent.bar ? { bar: intent.bar } : {}),
         from: intent.from,
         readOnly: intent.readOnly,
-        ...(intent.item ? { item: intent.item } : {}),
       };
       const tier = intent.tier ?? (intent.readOnly ? config.lead.inquiryTiers.survey : config.models.child);
       child = await s.frames.create(
@@ -731,20 +735,24 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
             depth: f.depth + 1,
             parent: f.id,
             line: intent.line,
-            question: intent.question,
-            use: intent.use,
+            bet: intent.bet,
+            why: intent.why,
+            for: intent.for,
+            expect: intent.expect,
+            changes: intent.changes,
+            worth: intent.worth,
+            ...(intent.bar ? { bar: intent.bar } : {}),
             from: intent.from,
             readOnly: intent.readOnly,
             maxDepth: config.limits.maxDepth,
             ...(intent.scope ? { scope: intent.scope } : {}),
             refs,
             scratch: join(s.runDir, 'scratch', id),
-            ...(intent.item ? { item: intent.item } : {}),
           }),
       );
       const took = await parentTook(s, f);
       await createLineLog(s.runDir, stamp).descent(f.id, child.id, descent, tier, took.text);
-      await s.events.append({ type: 'descent', frame: f.id, child: child.id, from: intent.from, readOnly: intent.readOnly, tier, ...(intent.item ? { item: intent.item.name, row: intent.item.kind } : {}) });
+      await s.events.append({ type: 'descent', frame: f.id, child: child.id, bet: intent.bet, from: intent.from, readOnly: intent.readOnly, tier });
     } else if (!child && intent.kind === 'push') {
       let task: { id: string; title: string; path: string; summary: string; acceptance: string } | undefined;
       if (intent.task) {
@@ -1048,8 +1056,8 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     try {
       const sha = await git.commitAll(
         {
-          subject: `${f.id}: ${firstLine(f.descent?.question ?? f.state?.want ?? 'answer')}`,
-          body: [...answer.facts.map((x) => `- ${x}`), ...(answer.left ? [`Left: ${answer.left}`] : []), ...(answer.toward ? [`Toward: ${answer.toward}`] : [])].join('\n'),
+          subject: `${f.id}: ${firstLine(descentBet(f.descent) || f.state?.want || 'answer')}`,
+          body: [...answer.happened.map((x) => `- ${x}`), `Surprise: ${answer.surprise}`, `Left: ${answer.left}`, `Ground: ${answer.ground}`].join('\n'),
         },
         harnessPaths(s),
       );

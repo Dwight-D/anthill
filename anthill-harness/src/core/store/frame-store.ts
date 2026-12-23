@@ -17,58 +17,75 @@ export type FrameStatus =
   | 'escalated';
 export type Outcome = 'done' | 'partial' | 'blocked' | 'failed' | 'overflow' | 'exhausted';
 
-/** A frame's stated want, facts and open questions. `newest` holds the facts new in this version (at most 2). */
-export type RowKind = 'alternatives' | 'parts';
-export type RowStatus = 'open' | 'chosen' | 'done' | 'dropped';
-export interface RowItem {
+export type Standing = 'untried' | 'promising' | 'good-enough' | 'dead';
+export interface Bet {
   name: string;
-  status: RowStatus;
+  why: string;
+  standing: Standing;
 }
-/** A row (CONCEPTS.md §2): a short list of named items of the same depth, alternatives or parts. */
-export interface Row {
-  kind: RowKind;
-  items: RowItem[];
+export interface Assumption {
+  what: string;
+  check: string;
 }
-/** Set on a descent opened for a row item: a snapshot taken at descend time. */
-export interface DescentItem {
-  name: string;
-  kind: RowKind;
-  want: string;
-  others: string[];
-}
+export const STANDINGS: Standing[] = ['untried', 'promising', 'good-enough', 'dead'];
 
+/** A frame's stated want, picture (with the bar), row of bets and assumptions. `newest` holds the picture statements new in this version (at most 2). */
 export interface FrameState {
   want: string;
-  facts: string[];
-  open: string[];
-  now?: string;
-  row?: Row;
+  picture: string[];
+  bar?: string;
+  row: Bet[];
+  assumptions: Assumption[];
   newest: string[];
   version: number;
   at: string;
 }
-/** The question a descent child was opened for. */
+/** The bet a descent child was opened for, with what the parent expects and what it is worth. */
 export interface Descent {
-  question: string;
-  use: string;
+  bet: string;
+  why: string;
+  for: string;
+  expect: string;
+  changes: string;
+  worth: string;
+  bar?: string;
   from: DescentFrom;
   readOnly: boolean;
-  item?: DescentItem;
 }
-/** What a descent child starts from: the line and its question, or a fork of the parent's context. */
+/** What a descent child starts from: the line and its bet, or a fork of the parent's context. */
 export type DescentFrom = 'line' | 'context';
 /** Old run records carry no `from`/`readOnly`: they read as `line` and `false`. */
 export const descentFrom = (d?: Partial<Descent>): DescentFrom => d?.from ?? 'line';
 export const descentReadOnly = (d?: Partial<Descent>): boolean => d?.readOnly === true;
-/** What a frame on a line of questions returns. */
+export type Ground = 'want-met' | 'worth-spent' | 'want-no-longer-holds' | 'nothing-worth-its-cost';
+export const GROUNDS: Ground[] = ['want-met', 'worth-spent', 'want-no-longer-holds', 'nothing-worth-its-cost'];
+/** What a frame returns to the frame above. */
 export interface Answer {
-  facts: string[];
+  happened: string[];
+  surprise: string;
+  left: string;
+  above?: string;
   pointers: string[];
-  reframe?: string;
-  /** What stays in the world: "nothing", or the increment. Absent only on old records. */
-  left?: string;
-  /** For an item child: how far this moved the parent's want. */
-  toward?: string;
+  ground: Ground;
+}
+
+const rec = (x: unknown): Record<string, unknown> => (x && typeof x === 'object' ? (x as Record<string, unknown>) : {});
+/** The picture of a stored state; reads the legacy `facts` of older records. Never throws. */
+export function pictureOf(s: unknown): string[] {
+  const o = rec(s);
+  const v = Array.isArray(o.picture) ? o.picture : Array.isArray(o.facts) ? o.facts : [];
+  return v.filter((x): x is string => typeof x === 'string');
+}
+/** The bets of a stored state; legacy rows (an object with items) read as none. Never throws. */
+export function betsOf(s: unknown): Bet[] {
+  const r = rec(s).row;
+  return Array.isArray(r) ? (r as Bet[]) : [];
+}
+/** The bet a descent was opened for; reads the legacy `question`. Never throws. */
+export function descentBet(d: unknown): string {
+  const o = rec(d);
+  const v = o.bet ?? o.question;
+  return typeof v === 'string' ? v : '';
 }
 
 export interface FrameRecord {
@@ -107,7 +124,7 @@ export interface FrameRecord {
   evidence?: EvidenceRef;
   /** The frame's own assessment from complete_step. */
   assessment?: string;
-  /** Questions mode: the frame's stated want, facts and open questions. */
+  /** Questions mode: the frame's stated want, picture, row of bets and assumptions. */
   state?: FrameState;
   /** Questions mode: set on a child opened by descend. */
   descent?: Descent;
@@ -177,8 +194,23 @@ export type FrameIntent =
     }
   | { kind: 'fail'; reason: string }
   | { kind: 'escalate'; escalation: string }
-  | { kind: 'descend'; question: string; use: string; from: DescentFrom; readOnly: boolean; tier?: Tier; scope?: string; refs: string[]; line: string; item?: DescentItem }
-  | { kind: 'answer'; facts: string[]; pointers: string[]; reframe?: string; left: string; toward?: string }
+  | {
+      kind: 'descend';
+      bet: string;
+      why: string;
+      for: string;
+      expect: string;
+      changes: string;
+      worth: string;
+      bar?: string;
+      from: DescentFrom;
+      readOnly: boolean;
+      tier?: Tier;
+      scope?: string;
+      refs: string[];
+      line: string;
+    }
+  | ({ kind: 'answer' } & Answer)
   /** Fresh handoff children: the result recorded by the `report` tool. */
   | { kind: 'report'; outcome: 'done' | 'partial' | 'blocked' | 'failed'; summary: string; files: string[]; proposal?: InquiryProposal };
 

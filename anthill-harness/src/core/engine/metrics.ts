@@ -3,10 +3,11 @@ import { systemClock } from '../clock.ts';
 import type { Tier, TokenCounts } from '../provider.ts';
 import { readTextIfExists } from '../fsutil.ts';
 import { createEventLog, type HarnessEvent } from '../store/event-log.ts';
-import { createFrameStore, descentFrom, descentReadOnly, type DescentFrom, type FrameKind, type FrameRecord, type FrameStatus, type Outcome } from '../store/frame-store.ts';
+import { createFrameStore, betsOf, descentBet, descentFrom, descentReadOnly, pictureOf, type DescentFrom, type Ground, type FrameKind, type FrameRecord, type FrameStatus, type Outcome } from '../store/frame-store.ts';
 import { mapSize } from '../store/map-store.ts';
 import { createRunStore, type RunStatus } from '../store/run-store.ts';
 import { createTaskStore, type TaskStatus } from '../store/task-store.ts';
+import { isSurprise } from '../tools/question-tools.ts';
 import { fmt } from './status.ts';
 
 const TIERS: Tier[] = ['small', 'medium', 'large'];
@@ -50,54 +51,6 @@ export interface ParentAtPush {
   contextTokens: number | null;
 }
 
-interface RowCountsEv {
-  kind: 'alternatives' | 'parts';
-  open: number;
-  chosen: number;
-  done: number;
-  dropped: number;
-}
-
-interface RowStats {
-  alternatives: number;
-  parts: number;
-  items: { open: number; chosen: number; done: number; dropped: number };
-  droppedBeforeCompletion: number;
-}
-
-function rowEvent(e: { row?: unknown }): RowCountsEv | undefined {
-  const r = e.row;
-  if (typeof r !== 'object' || r === null) return undefined;
-  const o = r as Record<string, unknown>;
-  if (o.kind !== 'alternatives' && o.kind !== 'parts') return undefined;
-  const c = (k: string): number => (typeof o[k] === 'number' ? (o[k] as number) : 0);
-  return { kind: o.kind, open: c('open'), chosen: c('chosen'), done: c('done'), dropped: c('dropped') };
-}
-
-/** Walks a frame's `state` events in order: rows laid out, the item counts of rows that ended or stand, rows that ended with an open item. */
-function rowStats(evs: { type: string; row?: unknown }[]): RowStats {
-  const st: RowStats = { alternatives: 0, parts: 0, items: { open: 0, chosen: 0, done: 0, dropped: 0 }, droppedBeforeCompletion: 0 };
-  const close = (r: RowCountsEv): void => {
-    st.items.open += r.open;
-    st.items.chosen += r.chosen;
-    st.items.done += r.done;
-    st.items.dropped += r.dropped;
-  };
-  let prev: RowCountsEv | undefined;
-  for (const e of evs) {
-    if (e.type !== 'state') continue;
-    const cur = rowEvent(e);
-    if (prev && (!cur || cur.kind !== prev.kind)) {
-      close(prev);
-      if (prev.open > 0) st.droppedBeforeCompletion += 1;
-    }
-    if (cur && (!prev || cur.kind !== prev.kind)) st[cur.kind] += 1;
-    prev = cur;
-  }
-  if (prev) close(prev);
-  return st;
-}
-
 export interface FrameMetrics {
   id: string;
   kind: FrameKind;
@@ -109,14 +62,18 @@ export interface FrameMetrics {
   /** Frames opened by descend: what they started from, and whether they were read-only. */
   from?: DescentFrom;
   readOnly?: boolean;
-  /** Questions mode: facts and open questions in the frame's state; state calls that followed a return. */
-  facts?: number;
-  openQuestions?: number;
+  /** Questions mode: picture statements, bets and assumptions in the frame's state; state calls that followed a return. */
+  picture?: number;
+  bets?: number;
+  assumptions?: number;
   restatements?: number;
-  /** Rows this frame laid out (questions mode, CONCEPTS.md §2); set when > 0. */
-  rows?: number;
-  /** Opened for this row item. */
-  item?: string;
+  /** Restatements that changed the row. */
+  rowChanges?: number;
+  /** Descent children: the bet, the parent's expectation, and what came back. */
+  bet?: string;
+  expect?: string;
+  surprise?: string;
+  ground?: Ground;
   model: string;
   task?: string;
   parent?: string;
@@ -143,12 +100,16 @@ export interface LeadMetrics {
   /** Descents by what the child started from: count, subtree USD and how many were read-only. */
   descents: Record<DescentFrom, { count: number; usd: number; readOnly: number }>;
   restatements: number;
-  rows: {
-    alternatives: number;
-    parts: number;
-    items: { open: number; chosen: number; done: number; dropped: number };
-    droppedBeforeCompletion: number;
-    itemDescents: number;
+  /** The four behaviours of CONCEPTS.md §6.1, counted. */
+  behaviour: {
+    descents: number;
+    withExpectation: number;
+    answers: number;
+    surprised: number;
+    restatements: number;
+    rowChanges: number;
+    grounds: Record<Ground, number>;
+    early: number;
   };
   map: { concepts: number; relations: number; kinds: number };
   decisions: number;
@@ -341,16 +302,6 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
   /** Latest event timestamp in each frame's subtree. */
   const subtreeLast = new Map<string, string>();
 
-  const rowStatsById = new Map<string, RowStats>();
-  const rowsOf = (id: string): RowStats => {
-    let r = rowStatsById.get(id);
-    if (!r) {
-      r = rowStats(byFrame.get(id) ?? []);
-      rowStatsById.set(id, r);
-    }
-    return r;
-  };
-
   const build = (f: FrameRecord): FrameMetrics => {
     const price = priceOfTier(f.tier);
     const evs = byFrame.get(f.id) ?? [];
@@ -396,12 +347,23 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
       ...(f.role ? { role: f.role } : {}),
       ...(f.inquiry ? { inquiry: f.inquiry } : {}),
       ...(f.descent ? { from: descentFrom(f.descent), readOnly: descentReadOnly(f.descent) } : {}),
-      ...(f.state ? { facts: f.state.facts.length, openQuestions: f.state.open.length } : {}),
-      ...(f.state || f.descent
-        ? { restatements: (byFrame.get(f.id) ?? []).filter((e) => e.type === 'state' && e.restated === true).length }
+      ...(f.state
+        ? { picture: pictureOf(f.state).length, bets: betsOf(f.state).length, assumptions: Array.isArray(f.state.assumptions) ? f.state.assumptions.length : 0 }
         : {}),
-      ...(rowsOf(f.id).alternatives + rowsOf(f.id).parts > 0 ? { rows: rowsOf(f.id).alternatives + rowsOf(f.id).parts } : {}),
-      ...(f.descent?.item ? { item: f.descent.item.name } : {}),
+      ...(f.state || f.descent
+        ? {
+            restatements: (byFrame.get(f.id) ?? []).filter((e) => e.type === 'state' && e.restated === true).length,
+            rowChanges: (byFrame.get(f.id) ?? []).filter((e) => e.type === 'state' && e.restated === true && e.rowChanged === true).length,
+          }
+        : {}),
+      ...(f.descent
+        ? {
+            bet: descentBet(f.descent),
+            ...(typeof f.descent.expect === 'string' ? { expect: f.descent.expect } : {}),
+          }
+        : {}),
+      ...(f.answer && typeof f.answer.surprise === 'string' ? { surprise: f.answer.surprise } : {}),
+      ...(f.answer && typeof f.answer.ground === 'string' ? { ground: f.answer.ground } : {}),
       model: models[f.tier],
       ...(f.task ? { task: f.task } : {}),
       ...(f.parent ? { parent: f.parent } : {}),
@@ -451,23 +413,32 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
     context: { count: 0, usd: 0, readOnly: 0 },
   };
   let restatements = 0;
-  const rowsTotal: LeadMetrics['rows'] = {
-    alternatives: 0,
-    parts: 0,
-    items: { open: 0, chosen: 0, done: 0, dropped: 0 },
-    droppedBeforeCompletion: 0,
-    itemDescents: 0,
+  const behaviour: LeadMetrics['behaviour'] = {
+    descents: 0,
+    withExpectation: 0,
+    answers: 0,
+    surprised: 0,
+    restatements: 0,
+    rowChanges: 0,
+    grounds: { 'want-met': 0, 'worth-spent': 0, 'want-no-longer-holds': 0, 'nothing-worth-its-cost': 0 },
+    early: 0,
   };
   const visit = (fm: FrameMetrics): void => {
     restatements += fm.restatements ?? 0;
-    const rs = rowStatsById.get(fm.id);
-    if (rs) {
-      rowsTotal.alternatives += rs.alternatives;
-      rowsTotal.parts += rs.parts;
-      for (const k of ['open', 'chosen', 'done', 'dropped'] as const) rowsTotal.items[k] += rs.items[k];
-      rowsTotal.droppedBeforeCompletion += rs.droppedBeforeCompletion;
+    behaviour.rowChanges += fm.rowChanges ?? 0;
+    behaviour.restatements += fm.restatements ?? 0;
+    if (fm.bet !== undefined) {
+      behaviour.descents += 1;
+      if (fm.expect) behaviour.withExpectation += 1;
     }
-    if (fm.item) rowsTotal.itemDescents += 1;
+    if (fm.surprise !== undefined) {
+      behaviour.answers += 1;
+      if (isSurprise(fm.surprise)) behaviour.surprised += 1;
+    }
+    if (fm.ground && fm.ground in behaviour.grounds) {
+      behaviour.grounds[fm.ground] += 1;
+      if (fm.ground === 'want-no-longer-holds' || fm.ground === 'nothing-worth-its-cost') behaviour.early += 1;
+    }
     if (fm.from) {
       descents[fm.from].count += 1;
       descents[fm.from].usd = round6(descents[fm.from].usd + fm.total.usd);
@@ -539,7 +510,7 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
       inquiries,
       descents,
       restatements,
-      rows: rowsTotal,
+      behaviour,
       map: { concepts: map.concepts, relations: map.relations, kinds: map.kinds },
       decisions: map.decisions,
     },
@@ -583,9 +554,8 @@ export function formatMetrics(r: MetricsReport): string {
     if (f.own.pushSteers > 0) parts.push(`push steers ${f.own.pushSteers}`);
     if (f.own.producedChars > 0 || f.own.ingestedChars > 0) parts.push(`produced ${fmt(f.own.producedChars)} chars, ingested ${fmt(f.own.ingestedChars)} chars`);
     if (f.own.delegationSteers > 0) parts.push(`delegation steers ${f.own.delegationSteers}`);
-    if (f.item) parts.unshift(`item ${f.item}`);
-    if (f.rows) parts.unshift(`rows ${f.rows}`);
-    if (f.facts !== undefined) parts.unshift(`facts ${f.facts}, open ${f.openQuestions ?? 0}, restatements ${f.restatements ?? 0}`);
+    if (f.bet !== undefined) parts.unshift(`bet ${f.bet}${f.ground ? `; ground ${f.ground}` : ''}${f.surprise !== undefined ? `; surprise ${isSurprise(f.surprise) ? 'yes' : 'no'}` : ''}`);
+    if (f.picture !== undefined) parts.unshift(`picture ${f.picture}, bets ${f.bets ?? 0}, assumptions ${f.assumptions ?? 0}, restatements ${f.restatements ?? 0}, row changes ${f.rowChanges ?? 0}`);
     if (f.from) parts.unshift(`descent from ${f.from}${f.readOnly ? ', read-only' : ''}`);
     if (f.role === 'lead') parts.unshift('role lead');
     if (f.inquiry) parts.unshift(`inquiry ${f.inquiry}`);
@@ -622,11 +592,12 @@ export function formatMetrics(r: MetricsReport): string {
       `descents: ${FROMS.map((w) => `from ${w} ${l.descents[w].count} ${usd(l.descents[w].usd)} (${l.descents[w].readOnly} read-only)`).join(', ')}; restatements ${l.restatements}`,
     );
   }
-  const rw = l.rows;
-  if (rw.alternatives + rw.parts + rw.itemDescents > 0) {
+  const bh = l.behaviour;
+  if (bh.descents + bh.restatements > 0) {
+    const g = bh.grounds;
     out.push(
-      `rows: alternatives ${rw.alternatives}, parts ${rw.parts}; items done ${rw.items.done}, chosen ${rw.items.chosen}, dropped ${rw.items.dropped}, open ${rw.items.open}; ` +
-        `dropped before completion ${rw.droppedBeforeCompletion}; item descents ${rw.itemDescents}`,
+      `behaviour: descents ${bh.descents} (${bh.withExpectation} with an expectation); answers ${bh.answers} (${bh.surprised} with a surprise); restatements ${bh.restatements} (${bh.rowChanges} changed the row); ` +
+        `returns want-met ${g['want-met']}, worth-spent ${g['worth-spent']}, want-no-longer-holds ${g['want-no-longer-holds']}, nothing-worth-its-cost ${g['nothing-worth-its-cost']} (early ${bh.early})`,
     );
   }
   const j = r.judging;
