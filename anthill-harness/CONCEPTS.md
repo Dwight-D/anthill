@@ -32,7 +32,7 @@ judgement.
 
 ## 2. The ideas
 
-There are seven. An agent should be able to hold all of them at once.
+There are eight. An agent should be able to hold all of them at once.
 
 **The stack.** The levels from the goal down to the work in hand. Each level exists to serve the
 one above it.
@@ -80,6 +80,18 @@ The frame also chooses what the child starts from: *my context* (the default), s
 works from the same understanding and the same reasons; or *the line* only, when shared
 background would not help or would bias (mechanical work, an unbiased review). And it chooses
 whether the child may change things or only look and run (read-only: it may build and run but leaves the project as it found it), and which model it runs on.
+
+**The trial.** (Agreed 2026-12-23; not built yet.) When a choice will shape much of what follows,
+and which way is better can only be told by seeing it, the frame does not choose by reasoning. It
+takes two or three ways that differ in kind down at once, each as a small version with nothing
+kept, and the answers come back together. The frame puts them side by side and picks one, mixes
+them, or drops them all. Three conditions, none tied to a kind of material: the choice carries
+later work; quality shows only in the thing (a layout, a game loop, an art style, a tone of
+voice, broad against deep); a small version is cheap next to the full one. How a small version is
+made is the child's craft. A trial is rare; it is for the choices that carry the rest.
+
+Each child of a trial starts from the same understanding and commits to one way. That is how the
+stack gets difference where one context would settle on its first idea.
 
 **The answer.** What comes back:
 
@@ -222,6 +234,12 @@ earlier versions of the concepts.
 
 ## 6. Open, in order of importance
 
+0. **The trial, to build after run `bh-polish2`.** `descend` takes two or three rival bets; the
+   children make their versions outside the project; the answers return in one message. Proposed
+   with it: the first time a frame sends a child to build with no trial before it, the tool
+   refuses once and asks what this was compared against; "not needed, because ..." passes. To
+   watch: stock answers to that question; rivals that are shades of one idea; trials used so
+   often that they cost more than they decide.
 1. **Ambition: how far a frame goes before it hands back.** A frame with a high-value open goal
    returned early with the hard, valuable bets untried (bh-polish1). Two causes to settle: the
    top frame is given no worth for its goal, so it cannot tell early from done; and what a frame

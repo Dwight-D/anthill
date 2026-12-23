@@ -105,6 +105,15 @@ ung3\patches`,
   (`~/gamedev/battlehounds`), not a separate work tree. The goal text notes that the worker has
   full control of the editor, and has authority over all matters of taste and may make any change
   it sees fit so long as it does not touch gameplay mechanics or balancing.
+- **Next idea, after `bh-polish2` finishes (user, 2026-12-23): compare before committing, as one
+  general principle.** The user wants frames to try quick mock-ups or prototypes of different
+  concepts and compare them before committing: visual design, but equally gameplay mechanics or
+  loops, art styles, tone, broad against deep. It must stay at a level that applies across
+  domains; no workflow per circumstance ("describing every workflow inside a harness is just
+  skills with extra steps"; if this cannot be generalised, the harness does not generalise). The
+  user finds it unfamiliar behaviour for the models and wants to push a bit more. Written up as
+  "the trial" in `anthill-harness/CONCEPTS.md` §2 and §6; whether to include the one-time refusal
+  on a first build is not yet confirmed by the user. Do not build while the run is live.
 - **How we work on the harness (user, 2026-12-22).** The harness is to be very focused on
   abstractions that can be conveyed to the agents; be deliberate and get them right. We mainly
   refine ideas and concepts rather than harness code and prose, and that holds for all work
