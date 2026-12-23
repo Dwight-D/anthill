@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-12-23 (readings nudge, then experiment bh-polish1 on battlehounds)
+Updated: 2026-12-23 (experiment bh-polish2 on battlehounds, main checkout)
 
 > The supervisor's survival file: user intent ONLY â€” goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -96,6 +96,15 @@ ung3\patches`,
   work tree `~/gamedev/battlehounds-bh-polish1`, branch `bh-polish1` (5 commits, not pushed, not
   looked at in the game). Open: `CONCEPTS.md` §6.1 (ambition; the top frame's worth; work a frame
   cannot see).
+- **Experiment `bh-polish2` (user, 2026-12-23): the same goal again, first run thrown away.** The
+  user's reading of `bh-polish1`: tooling was missing, so little could be expected; the user has
+  now given the agent eyes on the project. Make the recommended prompt changes and rerun. No
+  cost or budget reasoning for the agent ("too abstract"): either a tool that tracks budget
+  allocation and injects stop messages, later, or trust its judgement; the hope is that with a
+  way to see the game and have an impact it makes sensible choices. Run in the main checkout
+  (`~/gamedev/battlehounds`), not a separate work tree. The goal text notes that the worker has
+  full control of the editor, and has authority over all matters of taste and may make any change
+  it sees fit so long as it does not touch gameplay mechanics or balancing.
 - **How we work on the harness (user, 2026-12-22).** The harness is to be very focused on
   abstractions that can be conveyed to the agents; be deliberate and get them right. We mainly
   refine ideas and concepts rather than harness code and prose, and that holds for all work
