@@ -47,7 +47,7 @@ interface Env {
   frame(over?: Partial<FrameRecord>): Promise<FrameRecord>;
 }
 
-async function withEnv(fn: (e: Env) => Promise<void>, config: HarnessConfig = cfg()): Promise<void> {
+async function withEnv(fn: (e: Env) => Promise<void>, config: HarnessConfig = cfg(), steps?: ToolDeps['steps']): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'harness-descent-'));
   try {
     const clock = fixedClock('2026-12-21T10:00:00.000Z', 1000);
@@ -73,6 +73,7 @@ async function withEnv(fn: (e: Env) => Promise<void>, config: HarnessConfig = cf
       notes: createNoteStore(dir, clock),
       escalations: createEscalationStore(dir, clock),
       events: createEventLog(dir, clock),
+      ...(steps ? { steps } : {}),
     };
     const tools = new Map(questionToolset(deps).map((t) => [t.name, t]));
     await fn({
@@ -726,6 +727,59 @@ test('renderDescentHead: a read-only fork from context; references left out when
   assert.doesNotMatch(ro, /References/);
   assert.doesNotMatch(renderDescentHead({ ...headBase, from: 'line', readOnly: true }), /fork of F-0001/);
   assert.match(renderDescentHead({ ...headBase, depth: 4, from: 'line', readOnly: false }), /Depth 4 of 4: the last level/);
+});
+
+test('ANT-115: the head of a read-only descent says it may build and run, must leave the project as found, writes outside the project', () => {
+  const ro = renderDescentHead({ ...headBase, from: 'line', readOnly: true, scratch: '/run/scratch/F-0002' });
+  assert.match(ro, /build/i);
+  assert.match(ro, /\brun\b/i);
+  assert.match(ro, /as (you found it|it was|found)|leave/i);
+  assert.match(ro, /outside the project|temporary/i);
+  assert.match(ro, /\/run\/scratch\/F-0002/);
+});
+
+function stepsWith(changed: () => string[]): ToolDeps['steps'] {
+  return {
+    async baseline() {
+      return undefined;
+    },
+    async changedSince() {
+      return changed();
+    },
+  } as unknown as ToolDeps['steps'];
+}
+
+test('ANT-115: a read-only frame\'s answer is refused naming the changed paths, accepted after they are restored', async () => {
+  let changed = ['src/a.ts', 'notes/b.md'];
+  await withEnv(async (e) => {
+    const f = await e.frame({ kind: 'step', depth: 1, parent: 'F-0001', descent: fdescent({ readOnly: true }) });
+    await stateIt(e, f.id);
+    const refused = await e.call('answer', answerArgs(), f.id);
+    assert.ok(refused.isError, refused.content);
+    assert.match(refused.content, /src\/a\.ts/);
+    assert.match(refused.content, /notes\/b\.md/);
+    assert.equal((await e.deps.frames.intent(f.id))?.kind === 'answer', false);
+    changed = [];
+    const ok = await e.call('answer', answerArgs(), f.id);
+    assert.ok(!ok.isError, ok.content);
+    assert.equal((await e.deps.frames.intent(f.id))?.kind, 'answer');
+  }, cfg(), stepsWith(() => changed));
+});
+
+test('ANT-115: a pre-dirty tree at opening does not refuse (no changes since the baseline)', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame({ kind: 'step', depth: 1, parent: 'F-0001', descent: fdescent({ readOnly: true }) });
+    await stateIt(e, f.id);
+    assert.ok(!(await e.call('answer', answerArgs(), f.id)).isError);
+  }, cfg(), stepsWith(() => []));
+});
+
+test('ANT-115: a changing frame\'s answer is not refused for changed paths', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame({ kind: 'step', depth: 1, parent: 'F-0001', descent: fdescent({ readOnly: false }) });
+    await stateIt(e, f.id);
+    assert.ok(!(await e.call('answer', answerArgs(), f.id)).isError);
+  }, cfg(), stepsWith(() => ['x.ts']));
 });
 
 // ---------------------------------------------------------------- questions cycle

@@ -192,7 +192,8 @@ test('children of every tier, changing and read-only: built-ins by rights, frame
       for (const n of FRAME_TOOLS) assert.ok(names.includes(n), `${id} lacks ${n}`);
     }
     const ro = requestsOf(e.provider, 'F-0005')[0]!.request;
-    assert.deepEqual([...ro.builtins].sort(), ['glob', 'grep', 'read']);
+    assert.deepEqual([...ro.builtins].sort(), ['glob', 'grep', 'read', 'shell']);
+    assert.ok(!ro.builtins.includes('edit' as never) && !ro.builtins.includes('write' as never), 'read-only child has an edit or write tool');
     const roNames = ro.tools.map((t) => t.name);
     for (const n of FRAME_TOOLS) assert.ok(roNames.includes(n), `read-only child lacks ${n}`);
   });
