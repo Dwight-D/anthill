@@ -1,7 +1,7 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { readTextIfExists, serialized } from '../fsutil.ts';
-import { descentFrom, descentReadOnly, type Bet, type Descent, type FrameRecord, type FrameState, type Outcome } from './frame-store.ts';
+import { betsOf, descentBet, descentFrom, descentReadOnly, pictureOf, type Bet, type Descent, type FrameRecord, type FrameState, type Outcome } from './frame-store.ts';
 import { rowsEqual } from '../tools/question-tools.ts';
 import type { Tier } from '../provider.ts';
 
@@ -18,9 +18,15 @@ function rowLines(row: Bet[], prev: Bet[] | undefined): string[] {
   return [`Row (${mark}):`, ...row.map((b) => `- ${b.name} (${b.standing}): ${b.why}`)];
 }
 
-function bullets(label: string, items: string[]): string[] {
-  return items.length === 0 ? [] : [`${label}:`, ...items.map((x) => `- ${x}`)];
+function bullets(label: string, items: string[] | undefined): string[] {
+  return !Array.isArray(items) || items.length === 0 ? [] : [`${label}:`, ...items.map((x) => `- ${x}`)];
 }
+
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
+const field = (label: string, v: unknown): string[] => {
+  const s = str(v);
+  return s === undefined ? [] : [`${label}: ${s}`];
+};
 
 export function createLineLog(runDir: string, stamp: () => string): LineLog {
   const file = `${runDir}/line.md`;
@@ -32,23 +38,25 @@ export function createLineLog(runDir: string, stamp: () => string): LineLog {
     });
   return {
     state(frameId, s, restatedAfter, prevRow) {
+      const row = betsOf(s);
+      const assumptions = Array.isArray(s.assumptions) ? s.assumptions : [];
       return write([
         `## ${stamp()} ${frameId} states (v${s.version})${restatedAfter ? ` after ${restatedAfter}` : ''}`,
-        `Want: ${s.want}`,
-        ...bullets('Picture', s.picture),
-        ...(s.bar ? [`Bar: ${s.bar}`] : []),
-        ...(s.row.length > 0 || prevRow ? rowLines(s.row, prevRow) : []),
-        ...(s.assumptions.length > 0 ? ['Assumptions:', ...s.assumptions.map((x) => `- ${x.what} (check: ${x.check})`)] : []),
+        ...field('Want', s.want),
+        ...bullets('Picture', pictureOf(s)),
+        ...field('Bar', s.bar),
+        ...(row.length > 0 || prevRow ? rowLines(row, prevRow) : []),
+        ...(assumptions.length > 0 ? ['Assumptions:', ...assumptions.map((x) => `- ${x.what} (check: ${x.check})`)] : []),
       ]);
     },
     descent(parentId, childId, d, tier, parentTook) {
       return write([
         `## ${stamp()} ${parentId} descends to ${childId} (from ${descentFrom(d)}, ${descentReadOnly(d) ? 'read-only' : 'may change'}, ${tier})`,
-        `Bet: ${d.bet}: ${d.why}`,
-        `For: ${d.for}`,
-        `Expects: ${d.expect}`,
-        `Changes: ${d.changes}`,
-        `Worth: ${d.worth}`,
+        `Bet: ${descentBet(d)}${str(d.why) ? `: ${d.why}` : ''}`,
+        ...field('For', d.for),
+        ...field('Expects', d.expect),
+        ...field('Changes', d.changes),
+        ...field('Worth', d.worth),
         ...(parentTook ? [`Parent since its last state: ${parentTook}`] : []),
       ]);
     },
@@ -59,10 +67,10 @@ export function createLineLog(runDir: string, stamp: () => string): LineLog {
         return write([
           `## ${stamp()} ${child.id} answers ${to}`,
           ...bullets('Happened', a.happened),
-          `Surprise: ${a.surprise}`,
-          `Left: ${a.left}`,
-          ...(a.above ? [`Above: ${a.above}`] : []),
-          `Ground: ${a.ground}`,
+          ...field('Surprise', a.surprise),
+          ...field('Left', a.left),
+          ...field('Above', a.above),
+          ...field('Ground', a.ground),
           ...bullets('Pointers', a.pointers),
         ]);
       }
