@@ -131,6 +131,14 @@ ung3\patches`,
   idea, just enough to test, picked by a coherent theory of why it will be good and what to
   include and leave out; more prototypes are allowed, not required. This is the run that should
   show the trial (ANT-121): different concepts compared before one is built.
+  Running since 2026-12-24 08:57Z; it held a trial of three concepts and chose Holdfast.
+- **After `bh-solo1` succeeds (user, 2026-12-24): let it try the warband mode too.** "It can add
+  progression systems and equipment modifiers or whatever it wants to make it more interesting."
+  A finished run cannot be continued, so this is a new run on the same checkout.
+- **Run inspector (user, 2026-12-24), in parallel.** A system to inspect the frames/goals at each
+  level of the tree and look in at what a run is doing, without reading individual logs. Order:
+  a data model first, then a few UX sketches for the user to pick one design, and the data
+  available over MCP so a remote session can query the harness and give a text summary. ANT-122.
 - **How we work on the harness (user, 2026-12-22).** The harness is to be very focused on
   abstractions that can be conveyed to the agents; be deliberate and get them right. We mainly
   refine ideas and concepts rather than harness code and prose, and that holds for all work
