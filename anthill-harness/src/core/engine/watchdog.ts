@@ -1,4 +1,4 @@
-import type { HarnessConfig } from '../../config.ts';
+import { tierModels, type HarnessConfig } from '../../config.ts';
 import { isoSeconds, type Clock } from '../clock.ts';
 import { atomicWrite, serialized } from '../fsutil.ts';
 import type { Tier } from '../provider.ts';
@@ -235,7 +235,7 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
         totals.cacheWrite += t.cacheWrite;
         totals.output += t.output;
         const tier = (frame ? frames.get(frame)?.tier : undefined) ?? config.models.frame;
-        usd += usdOf(t, priceFor(config.prices, config.tiers.claude[tier]));
+        usd += usdOf(t, priceFor(config.prices, tierModels(config)[tier]));
         const ms = Date.parse(e.ts);
         window.push({ ms: Number.isNaN(ms) ? 0 : ms, churn: churnOf(t) });
         const tokens = num(e.contextTokens);

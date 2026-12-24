@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { z } from 'zod';
 
 const tier = z.enum(['small', 'medium', 'large']);
+type Tier = z.infer<typeof tier>;
 const posInt = z.number().int().positive();
 const usdPerMTok = z.number().nonnegative();
 const priceSchema = z
@@ -11,7 +12,7 @@ const priceSchema = z
 
 export const HarnessConfigSchema = z
   .object({
-    provider: z.enum(['claude', 'fake']),
+    provider: z.enum(['claude', 'fake', 'openai']),
     runsDir: z.string().min(1),
     logDir: z.string().min(1).nullable(),
     prices: z.record(z.string(), priceSchema),
@@ -19,6 +20,8 @@ export const HarnessConfigSchema = z
     tiers: z
       .object({
         claude: z.object({ small: z.string(), medium: z.string(), large: z.string() }).strict(),
+        /** OpenAI model names per tier; filled by applyProviderDefaults when provider is openai. */
+        openai: z.object({ small: z.string(), medium: z.string(), large: z.string() }).strict().optional(),
       })
       .strict(),
     budget: z
@@ -140,6 +143,16 @@ export const HarnessConfigSchema = z
       })
       .strict(),
     claude: z.object({ cliPath: z.string().nullable() }).strict(),
+    /** OpenAI adapter options (Codex app-server, HARNESS_SPEC §9a); filled by applyProviderDefaults
+     *  when provider is openai. */
+    openai: z
+      .object({
+        codexPath: z.string().nullable(),
+        networkAccess: z.boolean(),
+        reasoningEffort: z.string().min(1).nullable(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
   .superRefine((c, ctx) => {
@@ -242,6 +255,27 @@ export const DEFAULT_CONFIG: HarnessConfig = {
   claude: { cliPath: null },
 };
 
+/** Tier → model names of the OpenAI provider (Codex app-server). */
+export const OPENAI_DEFAULT_TIERS: Record<Tier, string> = {
+  small: 'gpt-6.1-terra',
+  medium: 'gpt-6.2-sol',
+  large: 'gpt-6.3-astra',
+};
+
+/** API-equivalent prices (USD per 1M tokens) of the OpenAI tier models; cacheWrite is the 30-minute write rate. */
+export const OPENAI_DEFAULT_PRICES: PriceTable = {
+  'gpt-6.3-astra': { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 },
+  'gpt-6.2-sol': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+  'gpt-6.1-terra': { input: 1, output: 5, cacheRead: 0.05, cacheWrite: 1.25 },
+};
+
+/** Default OpenAI adapter options. */
+export const OPENAI_DEFAULT_OPTIONS: NonNullable<HarnessConfig['openai']> = {
+  codexPath: null,
+  networkAccess: false,
+  reasoningEffort: null,
+};
+
 export class ConfigError extends Error {}
 
 type Json = Record<string, unknown>;
@@ -291,7 +325,34 @@ export function loadConfig(opts: LoadConfigOptions): HarnessConfig {
   if (existsSync(workdirFile)) merged = mergeConfig(merged, readJsonFile(workdirFile));
   if (opts.configFile) merged = mergeConfig(merged, readJsonFile(resolve(opts.configFile)));
   if (opts.flags) merged = mergeConfig(merged, opts.flags);
-  return parseConfig(merged);
+  return parseConfig(applyProviderDefaults(merged));
+}
+
+/**
+ * Fills the defaults of the selected provider that DEFAULT_CONFIG does not carry: for `openai`,
+ * `tiers.openai`, the `openai` options (key by key) and every missing OpenAI price row. Any other
+ * provider is returned untouched. User values always win.
+ */
+export function applyProviderDefaults(c: Json): Json {
+  if (c.provider !== 'openai') return c;
+  const tiers = isObject(c.tiers) ? c.tiers : {};
+  const prices = isObject(c.prices) ? c.prices : {};
+  const filledPrices: Json = { ...prices };
+  for (const [model, price] of Object.entries(OPENAI_DEFAULT_PRICES)) {
+    if (filledPrices[model] === undefined) filledPrices[model] = { ...price };
+  }
+  return {
+    ...c,
+    tiers: { ...tiers, openai: tiers.openai === undefined ? { ...OPENAI_DEFAULT_TIERS } : tiers.openai },
+    openai: isObject(c.openai) ? mergeConfig({ ...OPENAI_DEFAULT_OPTIONS }, c.openai) : c.openai === undefined ? { ...OPENAI_DEFAULT_OPTIONS } : c.openai,
+    prices: filledPrices,
+  };
+}
+
+/** Tier → model name of the config's provider. */
+export function tierModels(c: HarnessConfig): Record<Tier, string> {
+  if (c.provider === 'openai') return c.tiers.openai ?? OPENAI_DEFAULT_TIERS;
+  return c.tiers.claude;
 }
 
 /** Validate a full config object; throws ConfigError listing every issue. */
@@ -318,5 +379,5 @@ export function withDefaults(snapshot: unknown): HarnessConfig {
   if (!isObject(snap.lead) || snap.lead.mode === undefined) {
     snap = { ...snap, lead: { ...(isObject(snap.lead) ? snap.lead : {}), mode: 'plan', map: true } };
   }
-  return parseConfig(mergeConfig(base, snap));
+  return parseConfig(applyProviderDefaults(mergeConfig(base, snap)));
 }
