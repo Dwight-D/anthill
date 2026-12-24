@@ -134,6 +134,13 @@ ung3\patches`,
   Finished 2026-12-24 at $10.04, want-met: Holdfast mode playable from the main menu, on branch
   `bh-solo1`. Record `anthill-harness/analysis/2026-12-24-bh-solo1.md`. `bh-solo2` (warband)
   started 2026-12-24 11:00Z.
+  `bh-solo2` finished 2026-12-24 at $16.24, want-met: warband mode playable from the menu, tied to
+  Holdfast through a shared company. Both modes are on branch `bh-solo1`, not merged, waiting for
+  the user's playtest (start with `docs/PLAYTEST_SOLO.md` there). Record
+  `anthill-harness/analysis/2026-12-24-bh-solo2.md`.
+- **Inspector built (2026-12-24).** ANT-124 (harness: recording, `harness inspect|serve|mcp`, web
+  view) and ANT-126 (`anthill harness watch|summary`) are merged into `main`, not pushed, not
+  released. Rough edges in ANT-125. Waiting for the user's reaction to both views.
 - **After `bh-solo1` succeeds (user, 2026-12-24): let it try the warband mode too.** "It can add
   progression systems and equipment modifiers or whatever it wants to make it more interesting."
   A finished run cannot be continued, so this is a new run on the same checkout.

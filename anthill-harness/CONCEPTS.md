@@ -242,6 +242,10 @@ earlier versions of the concepts.
   got reasons, not stock answers. The rivals were paper designs; a trial of small built versions
   has not been seen (`2026-12-24-bh-solo1.md`).
 
+- A frame raised its own bar between passes (rough core first, then the layers that make it
+  interesting). The same run showed wasted depth: two levels in a row handed their whole job to
+  one child (`2026-12-24-bh-solo2.md`).
+
 ## 6. Open, in order of importance
 
 0. **The trial, built (ANT-121).** To watch: stock answers to the `compared` question; rivals that
