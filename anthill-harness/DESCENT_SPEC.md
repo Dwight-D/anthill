@@ -2,7 +2,7 @@
 
 Status: **revised 2026-12-23 to `CONCEPTS.md` (D16), built in ANT-114.** Earlier: agreed with the
 user 2026-12-21 and built in ANT-107/108 as a line of questions (history in §7). Split and join
-are still not built (ANT-109). Mapping: `HARNESS_SPEC.md` §6.1b. Replaces `LEAD_SPEC.md` §13 and
+of independent bets are still not built (ANT-109); the trial (rivals) is built in ANT-121. Mapping: `HARNESS_SPEC.md` §6.1b. Replaces `LEAD_SPEC.md` §13 and
 gives a first answer to §12.
 **The concepts themselves are stated in `CONCEPTS.md`**; this document is their specification and
 the record of how they were decided. The prompt text is `FRAME_PROMPT.md` part A.
@@ -63,6 +63,19 @@ the bet is settled or about that much is spent). Two choices remain:
 The child's first message carries the bet, what it is for, the parent's expectation, what the
 result would change, the worth and the bar. The child never receives the parent's other bets (on
 `from: "line"`).
+
+**Trial (ANT-121).** `descend` takes `rivals` (2 or 3 bets of the row, each with its own `expect`)
+in place of `bet` and `expect`. The children run one after another in the order given, each
+read-only, each forked from the same point of the parent's context (the parent's anchor, which does
+not move while it waits), so none sees another's work. Each rival's first message names its own
+way and says it is rival i of n; it carries no other rival's bet. The answers come back in one
+message under `### Rival <i>: <bet>`, and the parent must restate before it descends again. A
+rival that fails does not stop the others. A stopped run resumes with the next rival. The first
+descent of a frame that may change things, with no trial held and no `compared`, is refused once
+with a question (`compareAsked`); with `compared` (what it was set against, or "nothing, because
+...") it passes; later descents are never asked, nor read-only ones. Records: `trials` on the
+parent, `descent.trial` on a rival, `descent.compared`; `line.md` entries and the `behaviour:` line
+count them.
 
 **Answer.** A child returns `happened` (against what was expected; at most `lead.maxAnswerFacts`),
 `surprise` (optional: only when something turned out differently from what the parent expected; left out otherwise, and then no `Surprise:` line is shown), `left` (nothing, or the thing that now exists, with something the level
@@ -138,7 +151,8 @@ Structure, since prompt-only guidance has not held (D4, D11):
    `analysis/2026-12-21-perf1-questions-mode.md`). Picking a stronger model for a hard problem is
    right and must not take the tools away (§4).
 8. **Split and join is deferred** (2026-12-22). Serial building at one level is acceptable while a
-   piece answers one well-scoped question; the fork choice on descend stays available.
+   piece answers one well-scoped question; the fork choice on descend stays available. The trial (ANT-121) is the first built part of
+   "several at once": rivals run one after another and come back together.
 
 9. **No separate distillation step** (2026-12-22). A frame's context is not rebuilt or trimmed
    after it restates. The distillation is the answer a child returns and the restatement it

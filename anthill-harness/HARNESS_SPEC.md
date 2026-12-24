@@ -1193,6 +1193,24 @@ two groups of tools.
   (state with `facts`/`open`, descent with `question`) read without error; those without
   `from`/`readOnly` read as `line`, may change.
 
+#### The trial (ANT-121)
+
+- **descend** takes `rivals: [{bet, expect}]` (2 or 3; each a live bet of the row, none twice) in
+  place of `bet` and `expect`, and `compared`. Refusals: `give either bet or rivals, not both`;
+  `a trial takes 2 or 3 rivals, you gave <n>`; `rival <name> given twice`; `rivals are read-only ...`;
+  `rivals start from your context; leave from out`; `a trial is the comparison; leave compared out`.
+  Gates run in the usual order; the `compared` gate is last and applies to a single descent that
+  may change things when `compared` is blank, `compareAsked` is unset, `trials` is empty and no
+  child has a changing descent; it sets `compareAsked` and refuses once with the question.
+- **Records.** `FrameRecord.trials[]` (`id` `<parent>/T<n>`, rivals, `deliveredAt`, `children`),
+  `compareAsked`, `Descent.trial {id,index,of}`, `Descent.compared`, pending `{kind:'trial'}`,
+  intent `kind: 'trial'`.
+- **Events.** `trial`, `trial_end`; `descent` gains `trial`, `rival`, `of` and `compared`.
+- **line.md.** `holds trial` and `trial ... delivered` entries; rival tag `rival i of n`;
+  `Compared:` line.
+- **Metrics.** The `behaviour:` line appends `trials <t> (<r> rivals); compared <named> named,
+  <nothing> nothing`.
+
 ### 6.2 Frame toolset (background, root, step frames)
 
 One identical list for every frame (keeps the system+tools cache prefix

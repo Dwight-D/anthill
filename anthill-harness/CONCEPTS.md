@@ -81,7 +81,7 @@ works from the same understanding and the same reasons; or *the line* only, when
 background would not help or would bias (mechanical work, an unbiased review). And it chooses
 whether the child may change things or only look and run (read-only: it may build and run but leaves the project as it found it), and which model it runs on.
 
-**The trial.** (Agreed 2026-12-23; not built yet.) When a choice will shape much of what follows,
+**The trial.** (Agreed 2026-12-23; built in ANT-121.) When a choice will shape much of what follows,
 and which way is better can only be told by seeing it, the frame does not choose by reasoning. It
 takes two or three ways that differ in kind down at once, each as a small version with nothing
 kept, and the answers come back together. The frame puts them side by side and picks one, mixes
@@ -239,12 +239,8 @@ earlier versions of the concepts.
 
 ## 6. Open, in order of importance
 
-0. **The trial, to build after run `bh-polish2`.** `descend` takes two or three rival bets; the
-   children make their versions outside the project; the answers return in one message. Proposed
-   with it: the first time a frame sends a child to build with no trial before it, the tool
-   refuses once and asks what this was compared against; "not needed, because ..." passes. To
-   watch: stock answers to that question; rivals that are shades of one idea; trials used so
-   often that they cost more than they decide.
+0. **The trial, built (ANT-121).** To watch: stock answers to the `compared` question; rivals that
+   are shades of one idea; trials used so often that they cost more than they decide.
 1. **Comparing before committing.** Not seen in any run: each part is designed in a sentence
    and built. The trial (item 0) is the answer on trial. Ambition, the earlier first question, is
    answered for now: with eyes, taste and the higher standard a frame went the whole way
