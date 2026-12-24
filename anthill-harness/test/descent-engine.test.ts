@@ -955,3 +955,37 @@ test('a restatement after a trial of 3 records the three children in restatedAft
     assert.deepEqual(readVersion(e.runDir(), 'F-0001', 2).restatedAfter, ['F-0002', 'F-0003', 'F-0004']);
   });
 });
+
+test('metrics: row-of-one questions are counted, with those followed by a descent, on the behaviour line (ANT-127)', async () => {
+  const oneRow = [{ name: 'BET-A', why: 'WHY-A', standing: 'untried' }];
+  const followed: Queues = {
+    'F-0001': [
+      stateCall('W', ['f1'], oneRow),
+      { turns: [() => ({ calls: [call('descend', descendArgs())] }), () => ({ calls: [call('descend', descendArgs())] })] },
+      rootAnswer(),
+    ],
+    'F-0002': [childAnswer('seen')],
+  };
+  await withEnv(followed, BASE, async (e) => {
+    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
+    const m = await buildMetrics(e.runDir());
+    assert.equal(m.lead.behaviour.rowOneAsked, 1);
+    assert.equal(m.lead.behaviour.rowOneDescended, 1);
+    const line = formatMetrics(m).split('\n').find((l) => l.startsWith('behaviour:')) ?? '';
+    assert.match(line, /row-of-one questions 1 \(1 followed by a descent\)/);
+  });
+  const notFollowed: Queues = {
+    'F-0001': [
+      stateCall('W', ['f1'], oneRow),
+      { turns: [() => ({ calls: [call('descend', descendArgs())] }), () => ({ calls: [call('answer', answerArgs(['did it myself']))] })] },
+    ],
+  };
+  await withEnv(notFollowed, BASE, async (e) => {
+    assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
+    const m = await buildMetrics(e.runDir());
+    assert.equal(m.lead.behaviour.rowOneAsked, 1);
+    assert.equal(m.lead.behaviour.rowOneDescended, 0);
+    const line = formatMetrics(m).split('\n').find((l) => l.startsWith('behaviour:')) ?? '';
+    assert.match(line, /row-of-one questions 1 \(0 followed by a descent\)/);
+  });
+});

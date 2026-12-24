@@ -1405,3 +1405,109 @@ test('watchLine: the answer line shows happened=<n> and ground=<g>; the descent 
   assert.match(descent ?? '', /F-0001 descend F-0002/);
   assert.match(descent ?? '', /BET-W/);
 });
+
+// ---------------------------------------------------------------- the row of one (ANT-127)
+
+const ONE_ROW: Bet[] = [bet('A')];
+const flat = (s: string): string => s.replace(/\s+/g, ' ');
+
+test('row-of-one T1: a descend without rivals from one live bet is refused once with the whole-want text; the repeat succeeds', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id, { row: ONE_ROW });
+    const r = await e.call('descend', descendArgs(), f.id);
+    assert.ok(r.isError);
+    assert.match(r.content, /whole want/);
+    assert.match(r.content, /down/);
+    assert.equal(await e.deps.frames.intent(f.id), undefined);
+    assert.equal((await e.deps.frames.get(f.id)).rowOneAsked, true);
+    const again = await e.call('descend', descendArgs(), f.id);
+    assert.ok(!again.isError, again.content);
+    assert.equal((await e.deps.frames.intent(f.id))?.kind, 'descend');
+  });
+});
+
+test('row-of-one T2: two live bets, and a descend with rivals, get no whole-want refusal', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id);
+    const r = await e.call('descend', descendArgs(), f.id);
+    assert.ok(!r.isError, r.content);
+    assert.notEqual((await e.deps.frames.get(f.id)).rowOneAsked, true);
+    const g = await e.frame();
+    await stateIt(e, g.id, { row: ROW3 });
+    const t = await e.call('descend', trialArgs(), g.id);
+    assert.ok(!t.isError, t.content);
+    assert.notEqual((await e.deps.frames.get(g.id)).rowOneAsked, true);
+  });
+});
+
+test('row-of-one T3: one live bet plus dead bets is a row of one', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id, { row: [bet('A'), bet('X', 'dead'), bet('Y', 'dead')] });
+    const r = await e.call('descend', descendArgs(), f.id);
+    assert.ok(r.isError);
+    assert.match(r.content, /whole want/);
+    assert.ok(!(await e.call('descend', descendArgs(), f.id)).isError);
+  });
+});
+
+test('row-of-one T4: a read-only descent from a row of one is asked once too', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id, { row: ONE_ROW });
+    const r = await e.call('descend', descendArgs({ readOnly: true }), f.id);
+    assert.ok(r.isError);
+    assert.match(r.content, /whole want/);
+    assert.ok(!(await e.call('descend', descendArgs({ readOnly: true }), f.id)).isError);
+  });
+});
+
+test('row-of-one T5: the row-of-one question comes before the compared question; the compared question follows and asks about what is already there', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id, { row: ONE_ROW });
+    const first = await e.call('descend', noCompared(), f.id);
+    assert.ok(first.isError);
+    assert.match(first.content, /whole want/);
+    assert.notEqual((await e.deps.frames.get(f.id)).compareAsked, true);
+    const second = await e.call('descend', noCompared(), f.id);
+    assert.ok(second.isError);
+    assert.match(second.content, /what is already there/);
+    assert.equal((await e.deps.frames.get(f.id)).compareAsked, true);
+    assert.ok(!(await e.call('descend', noCompared(), f.id)).isError);
+  });
+});
+
+test('compared T3b: the first changing descent without compared is refused with a question containing "what is already there"', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id);
+    const r = await e.call('descend', noCompared(), f.id);
+    assert.ok(r.isError);
+    assert.match(r.content, /what is already there/);
+    assert.doesNotMatch(r.content, /whole want/);
+  });
+});
+
+test('questionsSystem T9: carries the look-for-what-is-already-there paragraph verbatim, in position, and the row-of-one ending', () => {
+  const s = flat(questionsSystem({ map: false }));
+  const para = flat(`**Before you make something new, look for what is already there.** Something that does the same
+or nearly may exist under another name, or made for another purpose. Search by what the thing
+does, not by what you would call it. What you find is one of your ways: extending or broadening it
+is usually better than a second thing beside it. When you do build new, say what you found and why
+it would not serve.`);
+  const at = s.indexOf(para);
+  assert.ok(at >= 0, 'paragraph missing or reworded');
+  assert.ok(s.indexOf('Look first') < at, 'after Look first');
+  assert.ok(at < s.indexOf('Lay out what the want could mean'), 'before Lay out what the want could mean');
+  const ending = flat(`A descent takes one bet among several, and you stay to judge what comes back against the rest. If
+your row holds one bet, sending it down sends your whole want down, and your level adds cost and
+no judgement: do the work yourself, or lay out what else you could do. The harness asks you once
+when you descend on a row of one.`);
+  const e = s.indexOf(ending);
+  assert.ok(e >= 0, 'row-of-one ending missing or reworded');
+  assert.ok(s.indexOf('Do it yourself or descend') < e);
+  assert.ok(e < s.indexOf('When you descend, say what you expect', e));
+});
