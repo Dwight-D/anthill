@@ -31,7 +31,7 @@ export function runSummaryText(c: Ctx, esc: EscalationRow[]): string {
   out.push(
     `${run.name}  run ${run.id}  ${state}  ${fmtDur(run.elapsedSeconds)}  ${usd(run.spentUsd)}${run.budgetUsd !== null ? ` of $${run.budgetUsd}` : ''}  ${run.frames} frames, depth ${run.depth} of ${run.maxDepth}`,
   );
-  out.push(`Goal: ${run.goalLine || '(none)'}`);
+  out.push(`Goal: ${cut((run.goal || '').split('\n').find((l) => l.trim()) ?? '', 160) || run.goalLine || '(none)'}`);
   out.push('');
   out.push(source === 'stack' ? 'Active path' : 'Path (no frame at work; the root is shown)');
   path.forEach((l, i) => {
@@ -107,6 +107,10 @@ export function runSummaryText(c: Ctx, esc: EscalationRow[]): string {
     out.push(`Cost by subtree (configured prices): ${parts.join(' | ')}`);
   }
   if (run.missing.length) out.push(`Missing: ${run.missing.join('; ')}`);
+  const rec = run.recording;
+  if (!rec.toolSummaries) out.push(`Tool inputs: ${NOT_RECORDED}`);
+  if (!rec.assistantTexts) out.push(`What frames said: ${NOT_RECORDED}`);
+  if (!rec.stateFiles) out.push(`State versions as data: ${NOT_RECORDED}`);
   const recent = buildTimeline(c).filter((e) => e.kind !== 'tool' && e.kind !== 'said').slice(-5);
   if (recent.length) {
     out.push('');

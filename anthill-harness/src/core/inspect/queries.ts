@@ -122,7 +122,8 @@ export function createInspector(opts: InspectorOpts) {
           // run.json unreadable: skipped
         }
       }
-      runs.sort((a, b) => (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0));
+      // run ids begin with the start time, so newest first is id descending
+      runs.sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : a.key < b.key ? 1 : -1));
       return { asOf, live: anyLive, runs };
     },
 
@@ -221,7 +222,7 @@ export function createInspector(opts: InspectorOpts) {
       if (kinds) es = es.filter((e) => kinds.has(e.kind as TimelineKind));
       if (a.since) es = es.filter((e) => e.ts >= a.since!);
       if (a.after !== undefined) es = es.filter((e) => e.seq > a.after!);
-      if (a.frame) es = es.filter((e) => e.frame === a.frame || e.ref?.child === a.frame);
+      if (a.frame) es = es.filter((e) => e.frame === a.frame);
       const limit = a.limit ?? 200;
       const entries: TimelineEntry[] = a.after !== undefined || a.since ? es.slice(0, limit) : es.slice(-limit);
       return { ...stamp(c), entries, next: entries.at(-1)?.seq ?? a.after ?? -1 };
@@ -241,7 +242,8 @@ export function createInspector(opts: InspectorOpts) {
     async cost(run?: string, under?: string) {
       const c = await open_(run);
       const { snap } = c;
-      const total = snap.metrics?.total.usd ?? 0;
+      const rootId = snap.run.rootFrame as string | undefined;
+      const total = rootId ? usdTotal(snap, rootId) : 0;
       const rows: CostRow[] = [];
       const walk = (id: string, depth: number) => {
         const f = snap.frames.get(id);
@@ -258,7 +260,7 @@ export function createInspector(opts: InspectorOpts) {
       if (under) needFrame(c, under);
       if (start) walk(start, 0);
       const r = runOf(c);
-      return { ...stamp(c), budgetUsd: r.budgetUsd, spentUsd: r.spentUsd, priceBasis: PRICE_BASIS, rows };
+      return { ...stamp(c), budgetUsd: r.budgetUsd, spentUsd: typeof snap.watch?.usd === 'number' || !rootId ? r.spentUsd : total, priceBasis: PRICE_BASIS, rows };
     },
 
     async escalations(run?: string, onlyOpen?: boolean) {

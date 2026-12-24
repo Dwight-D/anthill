@@ -48,7 +48,10 @@ export function toolSummary(builtin: Builtin | undefined, name: string, input: u
     default: {
       const base = name.replace(/^mcp__[^_]*__/, '').replace(/^.*__/, '');
       if (base === 'state') s = str(o.want);
-      else if (base === 'descend') s = str(o.bet);
+      else if (base === 'descend')
+        s = Array.isArray(o.rivals) && !str(o.bet)
+          ? o.rivals.map((r) => str((r as Record<string, unknown> | undefined)?.bet)).filter(Boolean).join(', ')
+          : str(o.bet);
       else if (base === 'trial' && Array.isArray(o.rivals))
         s = o.rivals.map((r) => str((r as Record<string, unknown> | undefined)?.bet)).filter(Boolean).join(', ');
       else if (base === 'answer') {

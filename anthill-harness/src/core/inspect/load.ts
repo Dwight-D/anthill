@@ -145,7 +145,7 @@ async function loadFresh(ref: RunRef): Promise<Snapshot> {
       if (files.length > 0) framesWithFiles++;
       const cur = byV.get(f.state.version);
       if (!cur) byV.set(f.state.version, { version: f.state.version, at: f.state.at, restatedAfter: [], source: 'frame.json', state: f.state });
-      else if (cur.source === 'line.md') byV.set(f.state.version, { ...cur, state: f.state });
+      else if (cur.source === 'line.md') byV.set(f.state.version, { ...cur, state: f.state, source: 'frame.json' });
     }
     const list = [...byV.values()].sort((a, b) => a.version - b.version);
     if (list.length > 0) versions.set(id, list);
