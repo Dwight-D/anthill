@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-12-24 (bh-polish2 finished; next: build the trial)
+Updated: 2026-12-24 (bh-polish2 merged; trial building; next: experiment bh-solo1)
 
 > The supervisor's survival file: user intent ONLY â€” goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -120,6 +120,17 @@ ung3\patches`,
   pushed; the user has not yet said what to do with it). Record
   `anthill-harness/analysis/2026-12-24-bh-polish2.md`. Next: build the trial, then a run that can
   show it.
+  The user had `bh-polish2` merged into battlehounds `main` (2026-12-24; not pushed).
+- **Experiment `bh-solo1` (user, 2026-12-24), "a real big one", budget $50.** Battlehounds, main
+  checkout. The goal, in the user's words, is in `~/code/harness-runs/bh-solo1/GOAL.md`: a more
+  interesting structure for single player beyond the naive practice mode; reuse the existing
+  combat and overall mechanics in a more compelling loop or chain, not a dumbed-down multiplayer
+  with bots; new mechanics and other genre influences are fine if they play well with the combat;
+  nothing has to reach multiplayer. The agent must not playtest to decide what is fun; it reasons
+  on paper and from what exists. Wanted: at least one proof of concept of the most compelling
+  idea, just enough to test, picked by a coherent theory of why it will be good and what to
+  include and leave out; more prototypes are allowed, not required. This is the run that should
+  show the trial (ANT-121): different concepts compared before one is built.
 - **How we work on the harness (user, 2026-12-22).** The harness is to be very focused on
   abstractions that can be conveyed to the agents; be deliberate and get them right. We mainly
   refine ideas and concepts rather than harness code and prose, and that holds for all work
