@@ -1181,7 +1181,7 @@ test('compared T3: a first changing descent without compared is refused once wit
     await stateIt(e, f.id);
     const r = await e.call('descend', noCompared(), f.id);
     assert.ok(r.isError);
-    assert.match(r.content, /what did you compare this way against\?/);
+    assert.match(r.content, /what did you compare this way against, counting what is already there/);
     assert.match(r.content, /nothing, because/);
     assert.equal(await e.deps.frames.intent(f.id), undefined);
     assert.equal((await e.deps.frames.get(f.id)).compareAsked, true);

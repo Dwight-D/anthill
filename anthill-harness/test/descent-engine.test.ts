@@ -845,7 +845,7 @@ test('compared E5: the question is put once through the engine, the answer is re
   };
   await withEnv(queues, BASE, async (e) => {
     assert.equal((await e.engine.start(START)).status, 'done');
-    assert.match(refusal, /what did you compare this way against\?/);
+    assert.match(refusal, /what did you compare this way against, counting what is already there/);
     const line = readFileSync(join(e.runDir(), 'line.md'), 'utf8');
     assert.match(line, /Compared: COMPARED-ENGINE-TEXT/);
     const frames = await createFrameStore(e.runDir(), clk).list();

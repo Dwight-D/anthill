@@ -632,7 +632,7 @@ export function formatMetrics(r: MetricsReport): string {
     );
   }
   const bh = l.behaviour;
-  if (bh.descents + bh.restatements > 0) {
+  if (bh.descents + bh.restatements + bh.rowOneAsked > 0) {
     const g = bh.grounds;
     out.push(
       `behaviour: descents ${bh.descents} (${bh.withExpectation} with an expectation); answers ${bh.answers} (${bh.surprised} with a surprise); restatements ${bh.restatements} (${bh.rowChanges} changed the row); readings stated in ${bh.withReadings} frames; ` +
