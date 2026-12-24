@@ -249,7 +249,8 @@ test("events.jsonl usage rows are the fake's numbers after the mapping; metrics 
     for (const x of e.emitted) expected += usdOf(mapped(x), OPENAI_DEFAULT_TIERS[tierOf(x.frame)]);
     assert.ok(expected > 0);
     const m = await buildMetrics(e.runDir());
-    assert.ok(Math.abs(m.total.usd - expected) < 1e-9, `${m.total.usd} vs ${expected}`);
+    // metrics round each frame's cost to six decimals, so allow a micro-dollar per usage row
+    assert.ok(Math.abs(m.total.usd - expected) < 1e-6 * rows.length, `${m.total.usd} vs ${expected}`);
     assert.deepEqual(m.unpriced, []);
     assert.equal(m.prices.large.model, OPENAI_DEFAULT_TIERS.large);
     assert.equal(m.prices.medium.model, OPENAI_DEFAULT_TIERS.medium);
