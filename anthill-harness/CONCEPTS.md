@@ -232,6 +232,11 @@ earlier versions of the concepts.
   told what the goal was worth, and the frame could not look at its own visual work
   (`2026-12-23-bh-polish1.md`).
 
+- Given a way to see its work, authority over taste and a higher standard for "met", a top frame
+  carried a broad goal to its end: every part built and checked by looking, and a last look at
+  the whole that found what each part had missed. The row was worked as a list in one pass, with
+  no variants compared (`2026-12-24-bh-polish2.md`).
+
 ## 6. Open, in order of importance
 
 0. **The trial, to build after run `bh-polish2`.** `descend` takes two or three rival bets; the
@@ -240,14 +245,10 @@ earlier versions of the concepts.
    refuses once and asks what this was compared against; "not needed, because ..." passes. To
    watch: stock answers to that question; rivals that are shades of one idea; trials used so
    often that they cost more than they decide.
-1. **Ambition: how far a frame goes before it hands back.** A frame with a high-value open goal
-   returned early with the hard, valuable bets untried (bh-polish1). Two causes to settle: the
-   top frame is given no worth for its goal, so it cannot tell early from done; and what a frame
-   cannot look at becomes an assumption, which the rule against building past assumptions then
-   removes from the row. To decide: tell the top frame its worth (the run's budget, and what is
-   spent); and for work the frame cannot judge, prefer making something a person can react to
-   (two or three small variants, a mock-up) over handing the question back empty.
-   Readings before a way is chosen: seen once (bh-polish1); keep watching.
+1. **Comparing before committing.** Not seen in any run: each part is designed in a sentence
+   and built. The trial (item 0) is the answer on trial. Ambition, the earlier first question, is
+   answered for now: with eyes, taste and the higher standard a frame went the whole way
+   (bh-polish2); telling a frame its worth in money was not needed.
 2. **Does the result pay?** A frame changing course on evidence has now been seen once (team1).
    Unknown: whether the result is better than a plain session's, and at what cost. team1's
    output was not reviewed.

@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-12-23 (experiment bh-polish2 on battlehounds, main checkout)
+Updated: 2026-12-24 (bh-polish2 finished; next: build the trial)
 
 > The supervisor's survival file: user intent ONLY â€” goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -113,7 +113,13 @@ ung3\patches`,
   skills with extra steps"; if this cannot be generalised, the harness does not generalise). The
   user finds it unfamiliar behaviour for the models and wants to push a bit more. Written up as
   "the trial" in `anthill-harness/CONCEPTS.md` §2 and §6; whether to include the one-time refusal
-  on a first build is not yet confirmed by the user. Do not build while the run is live.
+  on a first build: the user said to go with the supervisor's recommendation (2026-12-24), so it
+  is included.
+- **`bh-polish2` finished (2026-12-24).** $23.72 (the user raised the limit to $25), every screen of
+  the first run redone, on branch `bh-polish2` in `~/gamedev/battlehounds` (not merged, not
+  pushed; the user has not yet said what to do with it). Record
+  `anthill-harness/analysis/2026-12-24-bh-polish2.md`. Next: build the trial, then a run that can
+  show it.
 - **How we work on the harness (user, 2026-12-22).** The harness is to be very focused on
   abstractions that can be conveyed to the agents; be deliberate and get them right. We mainly
   refine ideas and concepts rather than harness code and prose, and that holds for all work
