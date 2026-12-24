@@ -1,0 +1,87 @@
+:root {
+  --bg: #111418; --panel: #1a1f26; --panel2: #212832; --line: #2c3440; --text: #d7dde5; --dim: #8b97a6;
+  --accent: #6ab0f3; --good: #5fc48a; --warn: #e5b04a; --bad: #e0675f; --dead: #5b6573;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
+header#strip { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); padding: 8px 14px; }
+.strip-row { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+.strip-row + .strip-row { margin-top: 4px; }
+.name { font-weight: 600; font-size: 16px; }
+.dim { color: var(--dim); }
+.mono { font-family: var(--mono); font-size: 12px; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--dead); margin-right: 5px; }
+.dot.live { background: var(--good); box-shadow: 0 0 6px var(--good); }
+.dot.done { background: var(--accent); }
+.dot.bad { background: var(--bad); }
+.goal { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+select, button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 3px 8px; font: inherit; }
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+.chip { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); background: var(--panel2); margin: 2px 4px 2px 0; }
+.chip.promising { border-color: var(--accent); color: var(--accent); }
+.chip.good-enough { border-color: var(--good); color: var(--good); }
+.chip.untried { color: var(--dim); }
+.chip.dead { color: var(--dead); text-decoration: line-through; }
+.chip.taking { background: #1d2f44; font-weight: 600; }
+.chip.alert { border-color: var(--bad); color: var(--bad); }
+.chip.guess { border-color: var(--warn); color: var(--warn); }
+#layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; padding: 14px; align-items: start; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; cursor: pointer; }
+.card.selected { border-color: var(--accent); }
+.card.atwork { border-left: 3px solid var(--good); }
+.card .head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+.card .id { font-family: var(--mono); font-size: 12px; color: var(--dim); }
+.card .bet { font-weight: 600; }
+.card .want { margin: 4px 0; }
+.card .bar { color: var(--dim); font-size: 13px; margin: 2px 0; }
+.card .bar::before { content: "bar: "; }
+.card .quiet { color: var(--dim); font-size: 12px; font-family: var(--mono); margin-top: 4px; }
+.mark { color: var(--good); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.doing { margin-top: 6px; padding: 6px 8px; background: var(--panel2); border-radius: 6px; font-size: 13px; }
+.doing .said { color: var(--dim); font-style: italic; }
+.ctxbar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 6px; }
+.ctxbar > div { height: 100%; background: var(--accent); border-radius: 2px; }
+.rivals { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; margin-top: 8px; }
+.rival { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 8px; font-size: 13px; cursor: pointer; }
+.rival.chosen { border-color: var(--good); }
+.rival .rb { font-weight: 600; }
+.rival .sur { color: var(--warn); font-size: 12px; margin-top: 3px; }
+.rival .st { font-size: 12px; color: var(--dim); margin-top: 3px; }
+#timestrip { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow-x: auto; }
+#timestrip h3, #side h3 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
+#timestrip svg { display: block; min-width: 640px; width: 100%; }
+#timestrip .bar { fill: #3b4a5e; cursor: pointer; }
+#timestrip .bar.onpath { fill: var(--accent); }
+#timestrip .bar.sel { stroke: #fff; stroke-width: 1.5; }
+#timestrip text { fill: var(--dim); font-size: 10px; }
+#timestrip .mk { font-size: 11px; cursor: pointer; }
+#timestrip .costline { fill: none; stroke: var(--warn); stroke-width: 1.5; }
+#timestrip .cursor { stroke: #fff; stroke-dasharray: 3 3; }
+#side .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+#side .item { font-size: 13px; padding: 4px 0; border-top: 1px solid var(--line); cursor: pointer; }
+#side .item:first-of-type { border-top: 0; }
+#side .item:hover { color: var(--accent); }
+.detail { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 10px; margin-top: 8px; cursor: default; font-size: 13px; }
+.detail h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); }
+.detail h4:first-child { margin-top: 0; }
+.detail .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 8px; }
+.detail .two > div { background: var(--panel); border-radius: 5px; padding: 6px 8px; }
+.detail .lab { color: var(--dim); font-size: 11px; text-transform: uppercase; }
+.detail img { max-width: 100%; max-height: 220px; border: 1px solid var(--line); border-radius: 4px; margin: 4px 4px 0 0; }
+.detail .ver { padding: 3px 0; border-top: 1px solid var(--line); }
+.detail .pre { white-space: pre-wrap; }
+.note { color: var(--warn); font-size: 12px; margin-top: 6px; }
+.err { padding: 20px; color: var(--bad); }
+.empty { padding: 20px; color: var(--dim); }
+@media (max-width: 900px) { #layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) {
+  #layout { padding: 8px; gap: 8px; }
+  .rivals { grid-template-columns: 1fr; }
+  .detail .two { grid-template-columns: 1fr; }
+  .goal { white-space: normal; }
+}
+#main, #side { min-width: 0; }
+.card, .detail, .rival, #side .item { overflow-wrap: anywhere; }
+.strip-row > * { min-width: 0; }
