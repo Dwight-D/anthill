@@ -1216,7 +1216,7 @@ two groups of tools.
   `Compared:` line.
 - **Metrics.** The `behaviour:` line appends `trials <t> (<r> rivals); compared <named> named,
   <nothing> nothing; row-of-one questions <a> (<d> followed by a descent)`.
-- **Row-of-one question.** `descend` without `rivals`, by a frame with `rowOneAsked` unset whose
+- **Row-of-one question.** `descend` without `rivals`, by a frame with `rowOneAsked` and `descended` unset (its first descent) whose
   row (`betCounts`: bets minus dead) holds exactly one live bet, sets `rowOneAsked` and is refused
   with the whole-want question; the repeat goes through. It runs before the `compared` gate. The
   `compared` question reads "what did you compare this way against, counting what is already

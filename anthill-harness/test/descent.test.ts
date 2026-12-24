@@ -1505,7 +1505,7 @@ it would not serve.`);
   const ending = flat(`A descent takes one bet among several, and you stay to judge what comes back against the rest. If
 your row holds one bet, sending it down sends your whole want down, and your level adds cost and
 no judgement: do the work yourself, or lay out what else you could do. The harness asks you once
-when you descend on a row of one.`);
+when your first descent is from a row of one.`);
   const e = s.indexOf(ending);
   assert.ok(e >= 0, 'row-of-one ending missing or reworded');
   assert.ok(s.indexOf('Do it yourself or descend') < e);

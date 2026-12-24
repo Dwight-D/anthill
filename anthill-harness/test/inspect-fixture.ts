@@ -80,7 +80,7 @@ const trialQueues = (): Queues => ({
   'F-0003': [answer(['ANSWER-TWO'])],
   'F-0004': [answer(['ANSWER-THREE'])],
   'F-0005': [
-    act('state', { want: 'WANT-BUILD', picture: ['p5'], readings: READINGS, row: [{ name: 'BET-INNER', why: 'WHY-INNER', standing: 'untried' }] }),
+    act('state', { want: 'WANT-BUILD', picture: ['p5'], readings: READINGS, row: [{ name: 'BET-INNER', why: 'WHY-INNER', standing: 'untried' }, { name: 'BET-SPARE', why: 'a second bet, so the row is not a row of one (ANT-127)', standing: 'untried' }] }),
     act('descend', {
       bet: 'BET-INNER',
       for: 'FOR-NESTED',

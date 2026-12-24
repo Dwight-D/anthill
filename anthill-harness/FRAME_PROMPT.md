@@ -98,7 +98,7 @@ when its detail (the reading, the trials, the building) would crowd out your vie
 A descent takes one bet among several, and you stay to judge what comes back against the rest. If
 your row holds one bet, sending it down sends your whole want down, and your level adds cost and
 no judgement: do the work yourself, or lay out what else you could do. The harness asks you once
-when you descend on a row of one.
+when your first descent is from a row of one.
 
 **When you descend, say what you expect.** Give the bet and what it is for; what you expect to
 come back; what the result would change (which other bets it would lift or kill); and how much
@@ -201,8 +201,8 @@ fail_step or escalate per cycle; never commit; when to escalate.)
 - The question on the first changing descent also asks what is already there that does something
   like it: "what did you compare this way against, counting what is already there that does
   something like it?"
-- A descend (not a trial) by a frame whose row holds one bet that is not dead is refused once per
-  frame, with the question: this sends your whole want down; do the work yourself, or lay out what
+- A frame's first descend (not a trial, and not after a trial) on a row that holds one bet that is
+  not dead is refused once, with the question: this sends your whole want down; do the work yourself, or lay out what
   else you could do; descend again if you still mean it. The second attempt goes through. Metrics
   count how often the question was asked and how often the frame descended anyway.
 - The child's first message shows the parent's expectation and worth alongside the bet.

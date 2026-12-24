@@ -78,7 +78,7 @@ parent, `descent.trial` on a rival, `descent.compared`; `line.md` entries and th
 count them.
 
 A descent (not a trial) by a frame whose row holds exactly one bet that is not dead (dead bets do
-not count) is refused once per frame (`rowOneAsked`) with the row-of-one question: this sends the
+not count) is refused once (`rowOneAsked`), and only when it is the frame's first descent (`descended` unset: no descent or trial sent yet), with the row-of-one question: this sends the
 whole want down; do the work yourself, or lay out what else you could do; descend again if you
 still mean it. The second attempt goes through. This check runs before the `compared` question,
 which comes on the next call. The `compared` question also asks what is already there that does

@@ -828,18 +828,12 @@ test('run under the default questions mode: state, descend, answer reach done th
         want: 'Improve the widget',
         picture: ['nothing measured yet'],
         readings: ['the widget should be faster', 'the widget should be easier to measure'],
-        row: [{ name: 'measure', why: 'timing may be cheap to measure', standing: 'untried' }],
+        row: [
+          { name: 'measure', why: 'timing may be cheap to measure', standing: 'untried' },
+          { name: 'rewrite', why: 'a second bet, so the row is not a row of one (ANT-127)', standing: 'untried' },
+        ],
         assumptions: [{ what: 'timing is cheap', check: 'run the timer once' }],
       }),
-      once('descend', {
-        bet: 'measure',
-        for: 'a baseline timing',
-        expect: 'timing is cheap to get',
-        changes: 'nothing',
-        worth: 'a cheap baseline is worth a few minutes',
-        compared: 'nothing, because this is a test',
-      }),
-      // the row of one is asked once (ANT-127); the same descent repeated goes through
       once('descend', {
         bet: 'measure',
         for: 'a baseline timing',

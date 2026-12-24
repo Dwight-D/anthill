@@ -308,7 +308,7 @@ export function descendTool(deps: ToolDeps): ToolDef {
       if (from === 'context' && caller.anchor && caller.anchor.contextTokens >= limitsOf(deps).soft) {
         return fail(trial ? 'your context is too large to fork; answer, or descend with one bet from line' : 'your context is too large to fork; descend with from: "line", or answer');
       }
-      if (!trial && !caller.rowOneAsked && betCounts(row).bets - betCounts(row).dead === 1) {
+      if (!trial && !caller.rowOneAsked && !caller.descended && betCounts(row).bets - betCounts(row).dead === 1) {
         await deps.frames.update(caller.id, { rowOneAsked: true });
         return fail(
           'This sends your whole want down: your row holds one bet that is not dead. Do the work yourself, or lay out what else you could do (restate your row); descend again if you still mean it.',
@@ -340,6 +340,7 @@ export function descendTool(deps: ToolDeps): ToolDef {
           line,
           rivals: rivalRows,
         });
+        await deps.frames.update(caller.id, { descended: true });
         return ok('recorded');
       }
       await deps.frames.setIntent(caller.id, {
@@ -359,6 +360,7 @@ export function descendTool(deps: ToolDeps): ToolDef {
         refs: resolved as string[],
         line,
       });
+      await deps.frames.update(caller.id, { descended: true });
       return ok('recorded');
     }),
   });

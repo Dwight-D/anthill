@@ -2,12 +2,19 @@
 title: 'Harness: question on a descent from a row of one; compared question counts what already exists'
 summary: Two small forcing steps in descend plus the prompt text for them, following FRAME_PROMPT.md
 value: Stops levels that only pass their job down (cost with no judgement) and makes a frame look for what exists before building beside it
-status: new
+status: in-progress
+stage: implement
 dispatch: proposed
 priority: normal
 reporter: supervisor
+research: none
+spec: brief
+test: [unit]
 hint: framework
 created-at: "2026-12-24T14:29:26Z"
+claimed-at: "2026-12-24T14:29:34Z"
+claimed-by: task-loop:ANT-127
+session: 46e4689d-1418-4d4c-bbd8-5383b0d3717a
 ---
 
 ## Description
@@ -26,6 +33,14 @@ What to change in `anthill-harness/`:
 - Existing tests that descend from a row of one are adjusted (a second bet on the row, or the second attempt), not deleted.
 
 ## Acceptance
+- `questionsSystem` contains the paragraph starting "**Before you make something new, look for what is already there.**" word for word as in FRAME_PROMPT.md part A, placed after "Look first" and before "Lay out what the want could mean", and the "Do it yourself or descend" paragraph ends with the row-of-one sentences of FRAME_PROMPT.md.
+- A frame that stated a row of one live bet and calls descend without rivals gets a refusal whose text says the whole want is being sent down; the same call repeated succeeds.
+- A frame whose row holds two live bets, and a descend with rivals, get no such refusal.
+- A row of one live bet plus dead bets counts as a row of one.
+- The first changing descent without `compared` is refused with a question containing "what is already there".
+- `harness metrics` prints, on the `behaviour:` line, the number of row-of-one questions asked and the number followed by a descent.
+- `npm run typecheck` and `npm test` pass in `anthill-harness/`.
+- DESCENT_SPEC.md and HARNESS_SPEC.md each describe the row-of-one question.
 
 ## Triage
 
@@ -36,3 +51,11 @@ What to change in `anthill-harness/`:
 ## Log
 - 2026-12-24T14:29:26Z new by worker:46e4689d
 - 2026-12-24T14:29:26Z reporter: worker → supervisor
+- 2026-12-24T14:29:34Z plan research=none spec=brief test=unit acceptance by worker:46e4689d
+- 2026-12-24T14:29:34Z claim (from new) by task-loop:ANT-127 (session 46e4689d…)
+- 2026-12-24T14:29:44Z stage explore by task-loop:ANT-127
+- 2026-12-24T14:30:05Z stage spec by task-loop:ANT-127
+- 2026-12-24T14:30:20Z stage implement by task-loop:ANT-127
+- 2026-12-24T14:31:43Z stage write-tests by task-loop:ANT-127
+- 2026-12-24T14:34:36Z stage run-tests by task-loop:ANT-127
+- 2026-12-24T14:35:52Z stage implement by task-loop:ANT-127

@@ -1,6 +1,6 @@
 # Agenda
 
-Updated: 2026-12-24 (bh-polish2 merged; trial building; next: experiment bh-solo1)
+Updated: 2026-12-24 (solo runs done; ANT-127 building; next: experiment bh-world1)
 
 > The supervisor's survival file: user intent ONLY â€” goals, directives,
 > priorities, constraints as stated by the user. No findings, no progress, no
@@ -151,6 +151,17 @@ ung3\patches`,
   battlehounds run stops on its limit with work unfinished and it is making progress, raise the
   limit in $25 steps up to $150 per run and resume. Result: leave both modes on branch `bh-solo1`
   in the main checkout; no merge into `main` until the user has played them.
+- **After the solo runs (user, 2026-12-24): improve the harness from what they showed, then a new
+  experiment.** The user's reading: the harness is "at least doing more or less what I wanted and
+  it seems to somewhat come from the structure which is encouraging". Two changes (ANT-127): look
+  for what already exists before building new (the warband run reinvented the game's command
+  system; the user asked for this), and a question when a frame descends on a row of one (levels
+  that only pass the job down). Then experiment `bh-world1`, $50: "increase the scale past just
+  fighting in the practice arena… more immersive… make better use of the world". The user has no
+  hypothesis ("just kinda wanna see what comes out of it") and wants the goal kept vague about
+  how. Branch `bh-world1` off `bh-solo1` in the main battlehounds checkout; goal in
+  `~/code/harness-runs/bh-world1/GOAL.md`. To watch in it: the first run with the inspector's
+  full recording.
 - **Run inspector (user, 2026-12-24), in parallel.** A system to inspect the frames/goals at each
   level of the tree and look in at what a run is doing, without reading individual logs. Order:
   a data model first, then a few UX sketches for the user to pick one design, and the data

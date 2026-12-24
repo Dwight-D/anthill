@@ -83,7 +83,8 @@ section of a document, a message in a campaign.
 A descent takes one bet among several. A frame whose row holds a single bet has nothing to judge
 between: sending that bet down sends its whole want down, and the level adds cost and no
 judgement. Such a frame does the work itself, or lays out what else it could do. The harness asks
-once when a frame descends on a row of one.
+once when a frame's first descent is from a row of one; a frame that has judged an answer and
+has one bet left is not passing its want down.
 
 The expectation is the frame's own guess. It does not bind the child and is not a test the child
 passes or fails. It exists so that the frame can be surprised.

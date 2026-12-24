@@ -181,6 +181,8 @@ export interface FrameRecord {
   compareAsked?: boolean;
   /** Questions mode: the row-of-one question was put once. */
   rowOneAsked?: boolean;
+  /** Questions mode: this frame has sent a descent or a trial down. The row-of-one question is for a first descent only: a frame that has judged an answer and has one bet left is not passing its want down. */
+  descended?: boolean;
   createdAt: string;
   endedAt?: string;
 }
