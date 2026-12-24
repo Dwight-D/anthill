@@ -13,7 +13,7 @@ func twoCols(leftLabel string, left []string, rightLabel string, right []string,
 	if width < 60 {
 		out := []string{wDim.Render(leftLabel + ":")}
 		out = append(out, indentLines(left, "  ")...)
-		out = append(out, wDim.Render(rightLabel+":"))
+		out = append(out, wDim.Render(stackedLabel(rightLabel)))
 		return append(out, indentLines(right, "  ")...)
 	}
 	cw := (width - 3) / 2
@@ -35,6 +35,15 @@ func twoCols(leftLabel string, left []string, rightLabel string, right []string,
 		out[i] = strings.TrimRight(padCells(a, cw)+" │ "+padCells(b, cw), " ")
 	}
 	return out
+}
+
+// stackedLabel turns "came back · ground" into "came back: ground" and
+// "came back" into "came back:".
+func stackedLabel(l string) string {
+	if head, rest, ok := strings.Cut(l, " · "); ok {
+		return head + ": " + rest
+	}
+	return l + ":"
 }
 
 func cameBackLines(a *inspector.Answer, happenedCut, surpriseCut, w int) []string {

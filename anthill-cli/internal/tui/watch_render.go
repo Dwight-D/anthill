@@ -206,7 +206,7 @@ func renderWatchBody(v *inspector.View, sel string, width int) ([]string, map[st
 		left, anchors := renderStack(v, sel, main)
 		left = append(left, "")
 		left = append(left, renderTimeStrip(v.TimeStrip, selFrame(sel), main)...)
-		right, ranch := renderSide(v, sel, side)
+		right, ranch := renderSide(v, sel, side, len(left))
 		for k, n := range ranch {
 			anchors[k] = n
 		}
@@ -232,7 +232,7 @@ func renderWatchBody(v *inspector.View, sel string, width int) ([]string, map[st
 	lines = append(lines, renderTimeStrip(v.TimeStrip, selFrame(sel), width)...)
 	lines = append(lines, "")
 	base := len(lines)
-	side, ranch := renderSide(v, sel, width)
+	side, ranch := renderSide(v, sel, width, 0)
 	for k, n := range ranch {
 		anchors[k] = base + n
 	}
@@ -476,7 +476,27 @@ func sideHeading(s string) string { return wBold.Render(s) }
 
 // renderSide is the three side sections. Anchors are keyed "r:<frame>" for
 // the returns.
-func renderSide(v *inspector.View, sel string, width int) ([]string, map[string]int) {
+//
+// With budget > 0 (the wide layout) the sections are fitted to that many
+// lines so every heading sits beside the stack: first items drop their
+// continuation lines, then older returns are folded into a "more" line.
+func renderSide(v *inspector.View, sel string, width, budget int) ([]string, map[string]int) {
+	out, anchors := renderSideMode(v, sel, width, false, 0)
+	if budget <= 0 || len(out) <= budget {
+		return out, anchors
+	}
+	out, anchors = renderSideMode(v, sel, width, true, 0)
+	for keep := len(v.Returns); len(out) > budget && keep > 1; {
+		keep--
+		out, anchors = renderSideMode(v, sel, width, true, keep)
+	}
+	return out, anchors
+}
+
+// renderSideMode renders the side sections; compact drops continuation
+// lines, keep > 0 shows only that many returns (the newest, and the selected
+// one when older).
+func renderSideMode(v *inspector.View, sel string, width int, compact bool, keep int) ([]string, map[string]int) {
 	anchors := map[string]int{}
 	var out []string
 	item := func(selected bool, first string, rest ...string) {
@@ -488,12 +508,19 @@ func renderSide(v *inspector.View, sel string, width int) ([]string, map[string]
 		if ws < 8 {
 			ws = 8
 		}
-		for i, l := range wrapLines(first, ws, 3) {
+		maxFirst := 3
+		if compact {
+			maxFirst = 1
+		}
+		for i, l := range wrapLines(first, ws, maxFirst) {
 			if i == 0 {
 				out = append(out, fit(g+l, width))
 			} else {
 				out = append(out, fit("  "+l, width))
 			}
+		}
+		if compact {
+			rest = nil
 		}
 		for _, r := range rest {
 			for _, l := range wrapLines(r, ws-2, 2) {
@@ -505,9 +532,15 @@ func renderSide(v *inspector.View, sel string, width int) ([]string, map[string]
 	if len(v.Returns) == 0 {
 		out = append(out, wDim.Render("  nothing yet"))
 	}
+	shown, hidden := 0, 0
 	for i := len(v.Returns) - 1; i >= 0; i-- {
 		r := v.Returns[i]
 		key := "r:" + r.Frame
+		if keep > 0 && shown >= keep && sel != key {
+			hidden++
+			continue
+		}
+		shown++
 		anchors[key] = len(out)
 		line := fmt.Sprintf("%s  %s · %s · %s · %s", r.Bet, r.Frame, fmtUSD(r.UsdTotal), fmtDur(r.WallSeconds), r.Ground)
 		if r.Early {
@@ -522,6 +555,9 @@ func renderSide(v *inspector.View, sel string, width int) ([]string, map[string]
 			rest = append(rest, "surprise: "+s)
 		}
 		item(sel == key, line, rest...)
+	}
+	if hidden > 0 {
+		out = append(out, wDim.Render(fmt.Sprintf("  … %d more", hidden)))
 	}
 	out = append(out, "", sideHeading("Needs a person"))
 	if len(v.NeedsPerson) == 0 {

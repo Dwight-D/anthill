@@ -279,7 +279,7 @@ func maxInt(a, b int) int {
 func unreachableMsg(err error) string {
 	var ue *inspector.UnreachableError
 	if errors.As(err, &ue) {
-		return err.Error() + " · retrying"
+		return fmt.Sprintf("harness server not reachable at %s · retrying · %s", ue.URL, inspector.StartHint())
 	}
 	return err.Error()
 }

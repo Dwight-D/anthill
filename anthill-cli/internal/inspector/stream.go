@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 )
@@ -46,7 +47,7 @@ func (c *Client) Stream(ctx context.Context, run string) (<-chan StreamMsg, erro
 		for {
 			line, err := r.ReadString('\n')
 			if err != nil {
-				if ctx.Err() == nil {
+				if ctx.Err() == nil && err != io.EOF {
 					send(StreamMsg{Err: err})
 				}
 				return
