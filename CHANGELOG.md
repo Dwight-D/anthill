@@ -7,6 +7,8 @@ Earlier history: `anthill-cli/CHANGELOG.md` (CLI through 0.8.0),
 
 ## Unreleased
 
+## 0.17.0 — 2026-12-24
+
 - `anthill harness watch [run] [--url U]` opens a full-screen live view of a harness run read from the inspector server: run strip, open frames with rows and rivals, time strip, what came back, who is needed, alerts; the frame detail shows state versions and what was expected beside what came back (ANT-126).
 - `anthill harness summary [run] [--url U]` prints the inspector server's text summary of a run (`--json`: the server's JSON); both commands fail with one line and a start hint when the server is unreachable (ANT-126).
 - `anthill backlog search <keywords...>` lists the live items containing every keyword, ranked title, value, description, then by id; `--json` prints the same results.
