@@ -31,6 +31,10 @@ Commands:
                                                         answer an escalated run and resume it
   watch [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>]
                                                         follow a run: alerts, push, pop, judge; exits with the run's exit code
+  inspect [<run>] [--runs <root>] [--workdir <dir>] [--config <file>] [--log-dir <dir>]
+                                                        plain-text summary of a run: path, what came back, cost (read-only)
+  serve --runs <root> [--port <n>]                      local inspector: JSON API, live stream, web view and MCP at /mcp (read-only)
+  mcp --runs <root>                                     the inspector's MCP tools over stdio (read-only)
 
 Exit codes: 0 done, 1 failed, 2 usage/config error, 3 escalated, 4 interrupted, 5 provider integrity error.
 `;
@@ -63,7 +67,7 @@ interface Parsed {
   flags: Map<string, string | true>;
 }
 
-const VALUE_FLAGS = new Set(['workdir', 'config', 'cap', 'frame-tier', 'answer', 'events', 'log-dir', 'goal-file']);
+const VALUE_FLAGS = new Set(['workdir', 'config', 'cap', 'frame-tier', 'answer', 'events', 'log-dir', 'goal-file', 'runs', 'port']);
 const BOOL_FLAGS = new Set(['json']);
 const COMMAND_FLAGS: Record<string, string[]> = {
   run: ['workdir', 'config', 'cap', 'frame-tier', 'log-dir', 'goal-file'],
@@ -72,6 +76,9 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   resume: ['workdir', 'config', 'answer', 'log-dir'],
   answer: ['workdir', 'config', 'log-dir'],
   watch: ['workdir', 'config', 'log-dir'],
+  inspect: ['runs', 'workdir', 'config', 'log-dir'],
+  serve: ['runs', 'port'],
+  mcp: ['runs'],
 };
 
 export function parseArgs(command: string, argv: string[]): Parsed {
@@ -103,11 +110,11 @@ const str = (p: Parsed, name: string): string | undefined => {
   return typeof v === 'string' ? v : undefined;
 };
 
-function intFlag(p: Parsed, name: string): number | undefined {
+function intFlag(p: Parsed, name: string, min = 1): number | undefined {
   const v = str(p, name);
   if (v === undefined) return undefined;
   const n = Number(v);
-  if (!Number.isInteger(n) || n <= 0) throw new UsageError(`option --${name} needs a positive integer, got "${v}"`);
+  if (!Number.isInteger(n) || n < min) throw new UsageError(`option --${name} needs ${min === 0 ? 'a non-negative' : 'a positive'} integer, got "${v}"`);
   return n;
 }
 
@@ -157,6 +164,9 @@ export async function main(argv: string[], deps: CliDeps = {}): Promise<number> 
     if (command === 'status') return await statusCommand(rest, deps, out, cwd);
     if (command === 'metrics') return await metricsCommand(rest, deps, out, cwd);
     if (command === 'watch') return await watchCommand(rest, deps, out, cwd);
+    if (command === 'inspect') return await inspectCommand(rest, deps, out, err, cwd);
+    if (command === 'serve') return await serveCommand(rest, deps, out, err, cwd);
+    if (command === 'mcp') return await mcpCommand(rest, cwd);
     if (command === 'resume') return await resumeCommand(rest, deps, out, err, cwd);
     if (command === 'answer') return await answerCommand(rest, deps, out, err, cwd);
     if (command === undefined || command === '--help' || command === '-h' || command === 'help') {
@@ -341,6 +351,71 @@ async function statusCommand(argv: string[], _deps: CliDeps, out: (t: string) =>
   const events = intFlag(p, 'events');
   const report = await buildStatus(runDir, events !== undefined ? { events } : {});
   out(p.flags.has('json') ? JSON.stringify(report, null, 2) + '\n' : formatStatus(report));
+  return EXIT.done;
+}
+
+/** The runs root of the inspector commands: `--runs`, else the run directory of the config (like `status`). */
+function inspectRoot(p: Parsed, cwd: string): string {
+  const runs = str(p, 'runs');
+  if (runs) return resolve(cwd, runs);
+  const workdir = resolve(cwd, str(p, 'workdir') ?? '.');
+  return runsDirFor(loadConfig({ workdir, ...configFileOpt(p), flags: logDirFlag(p, cwd) }), workdir);
+}
+
+async function inspectCommand(argv: string[], deps: CliDeps, out: (t: string) => void, err: (t: string) => void, cwd: string): Promise<number> {
+  const p = parseArgs('inspect', argv);
+  if (p.positionals.length > 1) throw new UsageError('inspect takes at most one run');
+  const { createInspector } = await import('./core/inspect/queries.ts');
+  const { InspectError } = await import('./core/inspect/types.ts');
+  const ins = createInspector({ root: inspectRoot(p, cwd), allowPath: true, ...(deps.clock ? { clock: deps.clock } : {}) });
+  try {
+    out(await ins.runSummaryText(p.positionals[0]));
+    return EXIT.done;
+  } catch (e) {
+    if (e instanceof InspectError) {
+      err(`${e.message}\n`);
+      return EXIT.usage;
+    }
+    throw e;
+  }
+}
+
+async function serveCommand(argv: string[], deps: CliDeps, out: (t: string) => void, err: (t: string) => void, cwd: string): Promise<number> {
+  const p = parseArgs('serve', argv);
+  const runs = str(p, 'runs');
+  if (!runs) throw new UsageError('serve needs --runs <root>');
+  if (p.positionals.length > 0) throw new UsageError('serve takes no arguments');
+  const port = intFlag(p, 'port', 0) ?? 4711;
+  const root = resolve(cwd, runs);
+  const { createInspector } = await import('./core/inspect/queries.ts');
+  const { startServer } = await import('./core/inspect/server.ts');
+  let srv;
+  try {
+    srv = await startServer({ inspector: createInspector({ root, ...(deps.clock ? { clock: deps.clock } : {}) }), port });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+      err(`port ${port} is in use; pick another with --port\n`);
+      return EXIT.usage;
+    }
+    throw e;
+  }
+  out(`inspector ${srv.url}  runs ${root}\n`);
+  await new Promise<void>((done) => {
+    const stop = () => done();
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
+  });
+  await srv.close();
+  return EXIT.done;
+}
+
+async function mcpCommand(argv: string[], cwd: string): Promise<number> {
+  const p = parseArgs('mcp', argv);
+  const runs = str(p, 'runs');
+  if (!runs) throw new UsageError('mcp needs --runs <root>');
+  const { createInspector } = await import('./core/inspect/queries.ts');
+  const { serveStdio } = await import('./core/inspect/mcp.ts');
+  await serveStdio(createInspector({ root: resolve(cwd, runs) }));
   return EXIT.done;
 }
 
