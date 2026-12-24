@@ -135,6 +135,13 @@ ung3\patches`,
 - **After `bh-solo1` succeeds (user, 2026-12-24): let it try the warband mode too.** "It can add
   progression systems and equipment modifiers or whatever it wants to make it more interesting."
   A finished run cannot be continued, so this is a new run on the same checkout.
+  Also (user): build off what the Holdfast mode adds, for synergy between the two where possible
+  (not required). Once both are in, the user wants them playable to test later. Run name
+  `bh-solo2`, same branch `bh-solo1`.
+- **Standing grants while the user is away (2026-12-24, by answer to a question).** Budget: when a
+  battlehounds run stops on its limit with work unfinished and it is making progress, raise the
+  limit in $25 steps up to $150 per run and resume. Result: leave both modes on branch `bh-solo1`
+  in the main checkout; no merge into `main` until the user has played them.
 - **Run inspector (user, 2026-12-24), in parallel.** A system to inspect the frames/goals at each
   level of the tree and look in at what a run is doing, without reading individual logs. Order:
   a data model first, then a few UX sketches for the user to pick one design, and the data
