@@ -18,6 +18,11 @@ export function newestPicture(prev: string[], picture: string[]): string[] {
 }
 
 const NO_SURPRISE = new Set(['none', 'nothing', 'no', 'no surprise', 'n/a']);
+/** `nothing` when a compared text starts with "nothing" (quotes and brackets stripped), else `named`. */
+export function comparedKind(text: string): 'nothing' | 'named' {
+  return text.trim().replace(/^["'`(\[{\s]+/, '').toLowerCase().startsWith('nothing') ? 'nothing' : 'named';
+}
+
 /** False when the text says there was no surprise (`none`, `nothing`, `no`, `no surprise`, `n/a`). */
 export function isSurprise(text: string): boolean {
   return !NO_SURPRISE.has(text.trim().replace(/\.+$/, '').trim().toLowerCase());
@@ -177,9 +182,11 @@ export function stateTool(deps: ToolDeps): ToolDef {
 }
 
 interface DescendArgs {
-  bet: string;
+  bet?: string;
+  rivals?: { bet?: unknown; expect?: unknown }[];
+  compared?: string;
   for: string;
-  expect: string;
+  expect?: string;
   changes: string;
   worth: string;
   from?: DescentFrom;
@@ -202,11 +209,15 @@ export function descendTool(deps: ToolDeps): ToolDef {
       'readOnly: true opens a child that may build and run but leaves the project as it found it, and reports in its answer (default false: the child may build, run and change; the harness commits the work tree when it answers). ' +
       'tier: small, medium or large; it picks the model only, by how hard the bet is and by cost. The child runs on the medium model unless you pass a tier. scope: where to read. refs: files the child needs. ' +
       'A read-only child has the shell but no edit or write tool and must write anything it needs outside the project (a temporary directory); its answer is refused while the work tree differs from how it found it, and it never commits. ' +
+      'rivals: instead of bet and expect, 2 or 3 bets of your row, each with its own expect, sent down as one trial: the children run one after another, each from your context as it stood, each read-only (a small version in its scratch directory, nothing kept in the project); their answers come back together in one message, and you restate before your next descent. ' +
+      'compared: on your first descent that may change things, what this way was compared against, or "nothing, because ..."; without it, and with no trial held, that descent is refused once with the question. ' +
       'It ends your cycle; the answer opens your next one. Restate your frame after each answer before you descend again.',
     schema: {
-      bet: z.string().min(1),
+      bet: z.string().min(1).optional(),
+      expect: z.string().min(1).optional(),
+      rivals: z.array(z.object({ bet: z.string().min(1), expect: z.string().min(1) })).optional(),
+      compared: z.string().min(1).optional(),
       for: z.string().min(1),
-      expect: z.string().min(1),
       changes: z.string().min(1),
       worth: z.string().min(1),
       from: z.enum(['context', 'line']).optional(),
@@ -217,8 +228,11 @@ export function descendTool(deps: ToolDeps): ToolDef {
     },
     endsFrame: true,
     handler: wrap(deps, 'descend', async (a: DescendArgs, ctx): Promise<ToolResult> => {
-      for (const k of ['bet', 'for', 'expect', 'changes', 'worth'] as const) {
-        if (typeof a[k] !== 'string' || !a[k].trim()) return fail(`${k} is empty; descend needs bet, for, expect, changes and worth`);
+      const trial = Array.isArray(a.rivals);
+      for (const k of (trial ? ['for', 'changes', 'worth'] : ['bet', 'for', 'expect', 'changes', 'worth']) as ('bet' | 'for' | 'expect' | 'changes' | 'worth')[]) {
+        if (typeof a[k] !== 'string' || !(a[k] as string).trim()) {
+          return fail(trial ? `${k} is empty; descend needs for, changes and worth` : `${k} is empty; descend needs bet, for, expect, changes and worth`);
+        }
       }
       const caller = await deps.frames.get(ctx.frameId);
       if (caller.kind === 'delegate') return fail('fresh children cannot descend');
@@ -229,16 +243,39 @@ export function descendTool(deps: ToolDeps): ToolDef {
         );
       }
       const row = betsOf(caller.state);
-      const name = a.bet.trim();
-      const found = row.find((b) => b.name === name);
-      if (!found) return fail(`no bet named ${name} on your row: ${row.map((b) => b.name).join(', ') || 'the row is empty'}`);
-      if (found.standing === 'dead') return fail(`bet ${name} is dead on your row; restate it to descend for it`);
+      let name = '';
+      let found: Bet | undefined;
+      const rivalRows: { bet: string; why: string; expect: string }[] = [];
+      if (trial) {
+        const rivals = a.rivals as { bet?: unknown; expect?: unknown }[];
+        if (a.bet !== undefined) return fail('give either bet or rivals, not both');
+        if (a.expect !== undefined) return fail('each rival carries its own expect; leave the top-level expect out');
+        if (rivals.length < 2 || rivals.length > 3) return fail(`a trial takes 2 or 3 rivals, you gave ${rivals.length}`);
+        for (const r of rivals) {
+          const rn = typeof r?.bet === 'string' ? r.bet.trim() : '';
+          const rb = row.find((b) => b.name === rn);
+          if (!rb) return fail(`no bet named ${rn} on your row: ${row.map((b) => b.name).join(', ') || 'the row is empty'}`);
+          if (rb.standing === 'dead') return fail(`bet ${rn} is dead on your row; restate it to descend for it`);
+          if (rivalRows.some((x) => x.bet === rn)) return fail(`rival ${rn} given twice`);
+          const re = typeof r.expect === 'string' ? r.expect.trim() : '';
+          if (!re) return fail(`rival ${rn} needs its own expect`);
+          const rp = overCap('expect', re, BREADCRUMB_MAX_TOKENS);
+          if (rp) return fail(rp);
+          rivalRows.push({ bet: rn, why: rb.why, expect: re });
+        }
+      } else {
+        name = (a.bet as string).trim();
+        found = row.find((b) => b.name === name);
+        if (!found) return fail(`no bet named ${name} on your row: ${row.map((b) => b.name).join(', ') || 'the row is empty'}`);
+        if (found.standing === 'dead') return fail(`bet ${name} is dead on your row; restate it to descend for it`);
+      }
       const d = deps.config.distill;
       const problem =
         overCap('for', a.for, BREADCRUMB_MAX_TOKENS) ??
-        overCap('expect', a.expect, BREADCRUMB_MAX_TOKENS) ??
+        (trial ? undefined : overCap('expect', a.expect as string, BREADCRUMB_MAX_TOKENS)) ??
         overCap('changes', a.changes, BREADCRUMB_MAX_TOKENS) ??
         overCap('worth', a.worth, BREADCRUMB_MAX_TOKENS) ??
+        (a.compared ? overCap('compared', a.compared, BREADCRUMB_MAX_TOKENS) : undefined) ??
         (a.scope ? overCap('scope', a.scope, d.briefMaxTokens) : undefined);
       if (problem) return fail(problem);
       const refs = a.refs ?? [];
@@ -253,21 +290,53 @@ export function descendTool(deps: ToolDeps): ToolDef {
       if (callerReadOnly && a.readOnly === false) {
         return fail('this frame is read-only; its children are read-only too');
       }
-      const readOnly = callerReadOnly || a.readOnly === true;
+      if (trial) {
+        if (a.readOnly === false) return fail('rivals are read-only: each makes its version in its scratch directory and keeps nothing in the project');
+        if (a.from === 'line') return fail('rivals start from your context; leave from out');
+        if (a.compared !== undefined) return fail('a trial is the comparison; leave compared out');
+      }
+      const readOnly = trial || callerReadOnly || a.readOnly === true;
       const from: DescentFrom = a.from ?? 'context';
       if (from === 'context' && caller.anchor && caller.anchor.contextTokens >= limitsOf(deps).soft) {
-        return fail('your context is too large to fork; descend with from: "line", or answer');
+        return fail(trial ? 'your context is too large to fork; answer, or descend with one bet from line' : 'your context is too large to fork; descend with from: "line", or answer');
+      }
+      const compared = typeof a.compared === 'string' && a.compared.trim() ? a.compared.trim() : undefined;
+      if (!trial && !readOnly && !compared && !caller.compareAsked && !(caller.trials && caller.trials.length > 0)) {
+        const kids = await deps.frames.list();
+        const changing = kids.some((k) => k.parent === caller.id && k.descent && !descentReadOnly(k.descent));
+        if (!changing) {
+          await deps.frames.update(caller.id, { compareAsked: true });
+          return fail(
+            'Before you send a child to build: what did you compare this way against? Give compared: the ways you set it against, or "nothing, because ..." when the choice carries little, can be judged without seeing it, or a small version would cost as much as the thing.',
+          );
+        }
       }
       const goal = (await deps.run.readText('goal.md')) ?? '';
       const line = await renderLine(deps.frames, caller.id, goal);
+      if (trial) {
+        await deps.frames.setIntent(caller.id, {
+          kind: 'trial',
+          for: a.for,
+          changes: a.changes,
+          worth: a.worth,
+          ...(caller.state.bar ? { bar: caller.state.bar } : {}),
+          ...(a.tier ? { tier: a.tier } : {}),
+          ...(a.scope ? { scope: a.scope } : {}),
+          refs: resolved as string[],
+          line,
+          rivals: rivalRows,
+        });
+        return ok('recorded');
+      }
       await deps.frames.setIntent(caller.id, {
         kind: 'descend',
         bet: name,
-        why: found.why,
+        why: (found as Bet).why,
         for: a.for,
-        expect: a.expect,
+        expect: a.expect as string,
         changes: a.changes,
         worth: a.worth,
+        ...(compared ? { compared } : {}),
         ...(caller.state.bar ? { bar: caller.state.bar } : {}),
         from,
         readOnly,

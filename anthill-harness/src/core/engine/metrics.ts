@@ -7,7 +7,7 @@ import { createFrameStore, betsOf, descentBet, descentFrom, descentReadOnly, pic
 import { mapSize } from '../store/map-store.ts';
 import { createRunStore, type RunStatus } from '../store/run-store.ts';
 import { createTaskStore, type TaskStatus } from '../store/task-store.ts';
-import { isSurprise } from '../tools/question-tools.ts';
+import { comparedKind, isSurprise } from '../tools/question-tools.ts';
 import { fmt } from './status.ts';
 
 const TIERS: Tier[] = ['small', 'medium', 'large'];
@@ -76,6 +76,12 @@ export interface FrameMetrics {
   expect?: string;
   surprise?: string;
   ground?: Ground;
+  /** Trials held (on the parent). */
+  trials?: number;
+  /** Rival children: the trial id and the rival's index. */
+  trial?: string;
+  rival?: number;
+  compared?: string;
   model: string;
   task?: string;
   parent?: string;
@@ -114,6 +120,10 @@ export interface LeadMetrics {
     rowChanges: number;
     grounds: Record<Ground, number>;
     early: number;
+    trials: number;
+    rivals: number;
+    comparedNamed: number;
+    comparedNothing: number;
   };
   map: { concepts: number; relations: number; kinds: number };
   decisions: number;
@@ -366,6 +376,9 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
             ...(typeof f.descent.expect === 'string' ? { expect: f.descent.expect } : {}),
           }
         : {}),
+      ...(Array.isArray(f.trials) && f.trials.length > 0 ? { trials: f.trials.length } : {}),
+      ...(f.descent?.trial ? { trial: f.descent.trial.id, rival: f.descent.trial.index } : {}),
+      ...(typeof f.descent?.compared === 'string' && f.descent.compared !== '' ? { compared: f.descent.compared } : {}),
       ...(f.answer && typeof f.answer.surprise === 'string' ? { surprise: f.answer.surprise } : {}),
       ...(f.answer && typeof f.answer.ground === 'string' ? { ground: f.answer.ground } : {}),
       model: models[f.tier],
@@ -427,6 +440,10 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
     rowChanges: 0,
     grounds: { 'want-met': 0, 'worth-spent': 0, 'want-no-longer-holds': 0, 'nothing-worth-its-cost': 0 },
     early: 0,
+    trials: 0,
+    rivals: 0,
+    comparedNamed: 0,
+    comparedNothing: 0,
   };
   const visit = (fm: FrameMetrics): void => {
     restatements += fm.restatements ?? 0;
@@ -437,6 +454,12 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
       if (fm.expect) behaviour.withExpectation += 1;
     }
     if ((fm.readings ?? 0) > 0) behaviour.withReadings += 1;
+    behaviour.trials += fm.trials ?? 0;
+    if (fm.trial !== undefined) behaviour.rivals += 1;
+    if (fm.compared) {
+      if (comparedKind(fm.compared) === 'nothing') behaviour.comparedNothing += 1;
+      else behaviour.comparedNamed += 1;
+    }
     if (fm.ground !== undefined) behaviour.answers += 1;
     if (fm.surprise !== undefined && isSurprise(fm.surprise)) behaviour.surprised += 1;
     if (fm.ground && fm.ground in behaviour.grounds) {
@@ -558,7 +581,7 @@ export function formatMetrics(r: MetricsReport): string {
     if (f.own.pushSteers > 0) parts.push(`push steers ${f.own.pushSteers}`);
     if (f.own.producedChars > 0 || f.own.ingestedChars > 0) parts.push(`produced ${fmt(f.own.producedChars)} chars, ingested ${fmt(f.own.ingestedChars)} chars`);
     if (f.own.delegationSteers > 0) parts.push(`delegation steers ${f.own.delegationSteers}`);
-    if (f.bet !== undefined) parts.unshift(`bet ${f.bet}${f.ground ? `; ground ${f.ground}` : ''}${f.surprise !== undefined ? `; surprise ${isSurprise(f.surprise) ? 'yes' : 'no'}` : ''}`);
+    if (f.bet !== undefined) parts.unshift(`bet ${f.bet}${f.ground ? `; ground ${f.ground}` : ''}${f.surprise !== undefined ? `; surprise ${isSurprise(f.surprise) ? 'yes' : 'no'}` : ''}${f.trial !== undefined ? `; rival ${f.rival} of trial ${f.trial}` : ''}${f.compared ? `; compared ${comparedKind(f.compared)}` : ''}`);
     if (f.picture !== undefined) parts.unshift(`picture ${f.picture}, bets ${f.bets ?? 0}, assumptions ${f.assumptions ?? 0}, restatements ${f.restatements ?? 0}, row changes ${f.rowChanges ?? 0}`);
     if (f.from) parts.unshift(`descent from ${f.from}${f.readOnly ? ', read-only' : ''}`);
     if (f.role === 'lead') parts.unshift('role lead');
@@ -601,7 +624,7 @@ export function formatMetrics(r: MetricsReport): string {
     const g = bh.grounds;
     out.push(
       `behaviour: descents ${bh.descents} (${bh.withExpectation} with an expectation); answers ${bh.answers} (${bh.surprised} with a surprise); restatements ${bh.restatements} (${bh.rowChanges} changed the row); readings stated in ${bh.withReadings} frames; ` +
-        `returns want-met ${g['want-met']}, worth-spent ${g['worth-spent']}, want-no-longer-holds ${g['want-no-longer-holds']}, nothing-worth-its-cost ${g['nothing-worth-its-cost']} (early ${bh.early})`,
+        `returns want-met ${g['want-met']}, worth-spent ${g['worth-spent']}, want-no-longer-holds ${g['want-no-longer-holds']}, nothing-worth-its-cost ${g['nothing-worth-its-cost']} (early ${bh.early}); trials ${bh.trials} (${bh.rivals} rivals); compared ${bh.comparedNamed} named, ${bh.comparedNothing} nothing`,
     );
   }
   const j = r.judging;

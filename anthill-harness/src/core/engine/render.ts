@@ -194,6 +194,7 @@ export interface DescentHeadArgs {
   scope?: string;
   refs: string[];
   scratch?: string;
+  trial?: { index: number; of: number };
 }
 
 /** The depth section: where the frame stands and how many levels remain below it. */
@@ -214,9 +215,12 @@ export function renderDescentHead(a: DescentHeadArgs): string {
     ? `Read-only: you may build and run (read, glob, grep, shell), but must leave the project as you found it: the harness refuses your answer while the work tree differs from how it was when you opened. Write anything you need outside the project, in a temporary directory (${a.scratch ?? 'a scratch directory'}). Children you open are read-only too. Return what you found in your answer.`
     : `You may build, run and change. Say in answer (left) what you left in the world. The harness commits the work tree when you answer. Put throwaway files under ${a.scratch ?? 'a scratch directory'}.`;
   let out =
-    `# Frame ${a.frameId} (depth ${a.depth}), opened by ${a.parent} to take one bet\n` +
+    `# Frame ${a.frameId} (depth ${a.depth}), opened by ${a.parent} ${a.trial ? `as rival ${a.trial.index} of ${a.trial.of} in a trial` : 'to take one bet'}\n` +
     `## Start\n${start}\n\n` +
     `## Line\n${a.line}\n\n` +
+    (a.trial
+      ? `## The trial\nYou are rival ${a.trial.index} of ${a.trial.of} in a trial: ${a.parent} sends ${a.trial.of} ways to the same want to ${a.trial.of} children, one after another, each from the same point of its context, and puts the answers side by side. Your way is the bet below; take that way only. Make a small version of it quickly, with something ${a.parent} can look at (a file in your scratch directory, a capture, a sample), and keep nothing in the project.\n\n`
+      : '') +
     `## Your bet\n${a.bet}: ${a.why}\n\n` +
     `## What it is for\n${a.for}\n\n` +
     `## What ${a.parent} expects back\n${a.expect}\nThis is ${a.parent}'s guess, not a test: say in your answer what happened against it, and, if something turned out differently, say so as a surprise.\n\n` +
@@ -384,6 +388,8 @@ async function lastStepResult(d: RenderDeps, f: FrameRecord): Promise<string> {
         (c.task ? '' : '\nUntasked handoff: no judge_step needed.')
       );
     }
+    case 'trial':
+      return 'A trial returned (questions mode only).';
     case 'nudge':
       return p.reason === 'tool_error'
         ? 'Your last frame-ending tool call was rejected. End this cycle with handoff (context inherit), complete_step, fail_step or escalate.'
@@ -435,28 +441,44 @@ export function descentTag(d: Partial<Descent> | undefined, tier: string): strin
   return `from ${descentFrom(d)}, ${descentReadOnly(d) ? 'read-only' : 'may change'}, ${tier}`;
 }
 
+async function childResult(d: RenderDeps, c: FrameRecord, withFor: boolean): Promise<string> {
+  const desc = c.descent;
+  if (c.answer) {
+    const a = c.answer;
+    const lines = [`${c.id} (${descentTag(desc, c.tier)}) answered for bet ${descentBet(desc)}`];
+    if (withFor && desc?.for) lines.push(`For: ${desc.for}`);
+    if (desc?.expect) lines.push(`You expected: ${desc.expect}`);
+    lines.push('What happened:', ...a.happened.map((x) => `- ${x}`));
+    if (a.surprise) lines.push(`Surprise: ${a.surprise}`);
+    lines.push(`Left in the world: ${a.left}`);
+    if (a.above) lines.push(`Matters above you: ${a.above}`);
+    lines.push(`Ground: ${groundLabel(a.ground)}`);
+    if (a.pointers.length > 0) lines.push('Pointers:', ...a.pointers.map((x) => `- ${x}`));
+    return lines.join('\n');
+  }
+  const summary = (await d.frames.summary(c.id)) ?? '';
+  return `${c.id} (${desc ? descentTag(desc, c.tier) : 'child'}) returned without an answer: outcome ${c.outcome ?? 'failed'}.\n${summary}`;
+}
+
 async function lastQuestionsResult(d: RenderDeps, f: FrameRecord): Promise<string> {
   const p = f.pending;
   if (!p || p.kind === 'first') return 'None (first cycle).';
   switch (p.kind) {
     case 'pop': {
       const c = await d.frames.get(p.child);
-      const desc = c.descent;
-      if (c.answer) {
-        const a = c.answer;
-        const lines = [`${c.id} (${descentTag(desc, c.tier)}) answered for bet ${descentBet(desc)}`];
-        if (desc?.for) lines.push(`For: ${desc.for}`);
-        if (desc?.expect) lines.push(`You expected: ${desc.expect}`);
-        lines.push('What happened:', ...a.happened.map((x) => `- ${x}`));
-        if (a.surprise) lines.push(`Surprise: ${a.surprise}`);
-        lines.push(`Left in the world: ${a.left}`);
-        if (a.above) lines.push(`Matters above you: ${a.above}`);
-        lines.push(`Ground: ${groundLabel(a.ground)}`);
-        if (a.pointers.length > 0) lines.push('Pointers:', ...a.pointers.map((x) => `- ${x}`));
-        return lines.join('\n');
+      return childResult(d, c, true);
+    }
+    case 'trial': {
+      const t = f.trials?.find((x) => x.id === p.trial);
+      if (!t) return `Trial ${p.trial}: record not found.`;
+      const out = [`Trial ${t.id}: ${t.rivals.length} rivals for ${t.for}; their answers side by side.`];
+      for (let i = 0; i < t.rivals.length; i++) {
+        const id = t.children?.[i];
+        out.push('', `### Rival ${i + 1}: ${t.rivals[i]?.bet}`);
+        out.push(id ? await childResult(d, await d.frames.get(id), false) : 'no frame recorded');
       }
-      const summary = (await d.frames.summary(c.id)) ?? '';
-      return `${c.id} (${desc ? descentTag(desc, c.tier) : 'child'}) returned without an answer: outcome ${c.outcome ?? 'failed'}.\n${summary}`;
+      out.push('', 'Look at what each made, put them side by side, and pick one, mix them, or drop them all.');
+      return out.join('\n');
     }
     case 'nudge':
       return 'Your last cycle ended without descend, answer, fail_step or escalate. End this cycle with one of them.';

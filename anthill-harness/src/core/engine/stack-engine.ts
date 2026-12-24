@@ -30,6 +30,8 @@ import {
   type FrameStore,
   type Outcome,
   type PendingInput,
+  type Trial,
+  type TrialRival,
 } from '../store/frame-store.ts';
 import { createNoteStore } from '../store/note-store.ts';
 import { createRunStore, type RunRecord, type RunStore } from '../store/run-store.ts';
@@ -606,6 +608,8 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
           return;
         case 'descend':
           return pushChild(s, cur, intent);
+        case 'trial':
+          return startTrial(s, cur, intent);
         case 'answer': {
           const answer: Answer = {
             happened: intent.happened,
@@ -686,7 +690,127 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     return attachChild(s, f, intent);
   }
 
+  // ---- trial: rivals one after another, answers together ---------------------------------------
+
+  const activeTrial = (f: FrameRecord): Trial | undefined => {
+    const t = f.trials?.at(-1);
+    return t && !t.deliveredAt ? t : undefined;
+  };
+
+  async function startTrial(s: Session, f: FrameRecord, intent: Extract<FrameIntent, { kind: 'trial' }>): Promise<void> {
+    if ((await s.frames.list()).length >= config.limits.maxFrames) throw new RunFailure('frame limit');
+    const trials = f.trials ?? [];
+    const trial: Trial = {
+      id: `${f.id}/T${trials.length + 1}`,
+      for: intent.for,
+      changes: intent.changes,
+      worth: intent.worth,
+      ...(intent.bar ? { bar: intent.bar } : {}),
+      ...(intent.tier ? { tier: intent.tier } : {}),
+      ...(intent.scope ? { scope: intent.scope } : {}),
+      refs: intent.refs,
+      line: intent.line,
+      rivals: intent.rivals,
+      startedAt: stamp(),
+    };
+    const upd = await s.frames.update(f.id, { status: 'waiting', trials: [...trials, trial] });
+    const tier = trial.tier ?? config.models.child;
+    await createLineLog(s.runDir, stamp).trial(f.id, trial, tier);
+    await s.events.append({ type: 'trial', frame: f.id, trial: trial.id, rivals: trial.rivals.length, bets: trial.rivals.map((r) => r.bet), tier });
+    return attachRival(s, upd);
+  }
+
+  async function attachRival(s: Session, f0: FrameRecord): Promise<void> {
+    const f = await s.frames.get(f0.id);
+    const trial = activeTrial(f);
+    if (!trial) return;
+    const run = await s.run.load();
+    const kids = (await s.frames.list()).filter((c) => c.parent === f.id && c.descent?.trial?.id === trial.id);
+    let child = kids.find((c) => !c.endedAt && !run.stack.includes(c.id));
+    const tier = trial.tier ?? config.models.child;
+    const refs = trial.refs.map((r) => resolveRef(s.runDir, run.workdir, r) ?? r);
+    if (!child) {
+      const index = trial.rivals.findIndex((_, i) => !kids.some((c) => c.descent?.trial?.index === i + 1));
+      if (index < 0) return deliverTrial(s, f.id, trial.id);
+      if ((await s.frames.list()).length >= config.limits.maxFrames) throw new RunFailure('frame limit');
+      const rival = trial.rivals[index] as TrialRival;
+      const of = trial.rivals.length;
+      const descent: Descent = {
+        bet: rival.bet,
+        why: rival.why,
+        for: trial.for,
+        expect: rival.expect,
+        changes: trial.changes,
+        worth: trial.worth,
+        ...(trial.bar ? { bar: trial.bar } : {}),
+        from: 'context',
+        readOnly: true,
+        trial: { id: trial.id, index: index + 1, of },
+      };
+      child = await s.frames.create(
+        { ...blankFrame('step', f.depth + 1, tier), parent: f.id, descent },
+        (id) =>
+          renderDescentHead({
+            frameId: id,
+            depth: f.depth + 1,
+            parent: f.id,
+            line: trial.line,
+            bet: rival.bet,
+            why: rival.why,
+            for: trial.for,
+            expect: rival.expect,
+            changes: trial.changes,
+            worth: trial.worth,
+            ...(trial.bar ? { bar: trial.bar } : {}),
+            from: 'context',
+            readOnly: true,
+            maxDepth: config.limits.maxDepth,
+            ...(trial.scope ? { scope: trial.scope } : {}),
+            refs,
+            scratch: join(s.runDir, 'scratch', id),
+            trial: { index: index + 1, of },
+          }),
+      );
+      const took = await parentTook(s, f);
+      await createLineLog(s.runDir, stamp).descent(f.id, child.id, descent, tier, took.text);
+      await s.events.append({
+        type: 'descent',
+        frame: f.id,
+        child: child.id,
+        bet: rival.bet,
+        from: 'context',
+        readOnly: true,
+        tier,
+        trial: trial.id,
+        rival: index + 1,
+        of,
+      });
+    }
+    await startChild(s, f, child, run, refs);
+  }
+
+  async function deliverTrial(s: Session, parentId: string, trialId: string): Promise<void> {
+    const parent = await s.frames.get(parentId);
+    const trial = parent.trials?.find((t) => t.id === trialId);
+    if (!trial) return;
+    const all = await s.frames.list();
+    const kids = trial.rivals.map((_, i) => all.find((c) => c.parent === parentId && c.descent?.trial?.id === trialId && c.descent.trial.index === i + 1) as FrameRecord);
+    const children = kids.map((k) => k.id);
+    const done: Trial = { ...trial, deliveredAt: stamp(), children };
+    await s.frames.update(parentId, {
+      status: 'running',
+      pending: { kind: 'trial', trial: trialId },
+      restateDue: children.join(', '),
+      trials: (parent.trials ?? []).map((t) => (t.id === trialId ? done : t)),
+    });
+    await createLineLog(s.runDir, stamp).trialDelivered(parentId, done, kids);
+    await s.events.append({ type: 'trial_end', frame: parentId, trial: trialId, children, answered: kids.filter((k) => k.answer).length });
+    const run = await s.run.load();
+    await s.run.update({ stack: run.stack.filter((id) => !children.includes(id)) });
+  }
+
   async function resumePush(s: Session, f: FrameRecord): Promise<void> {
+    if (activeTrial(f)) return attachRival(s, f);
     const intent = await s.frames.intent(f.id);
     if (intent?.kind === 'push' || intent?.kind === 'descend') return attachChild(s, f, intent);
     await s.frames.update(f.id, { status: 'running', pending: { kind: 'resumed' } });
@@ -726,6 +850,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
         ...(intent.bar ? { bar: intent.bar } : {}),
         from: intent.from,
         readOnly: intent.readOnly,
+        ...(intent.compared ? { compared: intent.compared } : {}),
       };
       const tier = intent.tier ?? (intent.readOnly ? config.lead.inquiryTiers.survey : config.models.child);
       child = await s.frames.create(
@@ -753,7 +878,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       );
       const took = await parentTook(s, f);
       await createLineLog(s.runDir, stamp).descent(f.id, child.id, descent, tier, took.text);
-      await s.events.append({ type: 'descent', frame: f.id, child: child.id, bet: intent.bet, from: intent.from, readOnly: intent.readOnly, tier });
+      await s.events.append({ type: 'descent', frame: f.id, child: child.id, bet: intent.bet, from: intent.from, readOnly: intent.readOnly, tier, ...(intent.compared ? { compared: intent.compared } : {}) });
     } else if (!child && intent.kind === 'push') {
       let task: { id: string; title: string; path: string; summary: string; acceptance: string } | undefined;
       if (intent.task) {
@@ -792,7 +917,18 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       );
     }
     if (!child) throw new Error('attachChild: no child');
-    const taskId = intent.kind === 'push' ? intent.task : undefined;
+    await startChild(s, f, child, run, refs, intent.kind === 'push' ? intent.task : undefined);
+  }
+
+  async function startChild(
+    s: Session,
+    f: FrameRecord,
+    child0: FrameRecord,
+    run: RunRecord,
+    refs: string[],
+    taskId?: string,
+  ): Promise<void> {
+    let child = child0;
     if (taskId) {
       const t = await s.tasks.update(taskId, { status: 'in-progress', frame: child.id }, f.id);
       await s.events.append({ type: 'task', frame: f.id, id: t.id, status: t.status, by: f.id });
@@ -891,6 +1027,22 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
     const run = await s.run.load();
     const stack = run.stack.filter((id) => id !== f.id);
     const parent = f.parent;
+    if (parent && stack.includes(parent) && f.descent?.trial) {
+      const pf = await s.frames.get(parent);
+      const trial = pf.trials?.find((t) => t.id === f.descent?.trial?.id);
+      if (trial && !trial.deliveredAt) {
+        const kids = (await s.frames.list()).filter((c) => c.parent === parent && c.descent?.trial?.id === trial.id);
+        const complete = trial.rivals.every((_, i) => kids.some((c) => c.descent?.trial?.index === i + 1 && c.endedAt));
+        if (!complete) {
+          await s.run.update({ stack });
+          return;
+        }
+        await s.run.update({ stack });
+        return deliverTrial(s, parent, trial.id);
+      }
+      await s.run.update({ stack });
+      return;
+    }
     if (parent && stack.includes(parent)) {
       const tasked = f.kind === 'step' && f.task !== undefined;
       if (tasked) f = await gatherEvidence(s, f, parent);
@@ -1110,7 +1262,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       const f = await s.frames.get(bottom);
       if (f.status === 'running' || f.status === 'pending') {
         const p = f.pending;
-        const pending: PendingInput = p && (p.kind === 'pop' || p.kind === 'answer') ? p : { kind: 'resumed' };
+        const pending: PendingInput = p && (p.kind === 'pop' || p.kind === 'answer' || p.kind === 'trial') ? p : { kind: 'resumed' };
         await s.frames.update(bottom, { status: 'pending', pending });
       }
     }
@@ -1316,7 +1468,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
         for (const f of await s.frames.list()) {
           if (f.status !== 'running') continue;
           const p = f.pending;
-          const pending: PendingInput = p && (p.kind === 'pop' || p.kind === 'answer') ? p : { kind: 'resumed' };
+          const pending: PendingInput = p && (p.kind === 'pop' || p.kind === 'answer' || p.kind === 'trial') ? p : { kind: 'resumed' };
           await s.frames.update(f.id, { status: 'pending', pending });
         }
         if (run.status === 'escalated') {

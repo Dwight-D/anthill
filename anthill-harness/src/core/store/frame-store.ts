@@ -53,6 +53,31 @@ export interface Descent {
   bar?: string;
   from: DescentFrom;
   readOnly: boolean;
+  /** What the way was compared against (single descents). */
+  compared?: string;
+  /** Set on a rival of a trial. */
+  trial?: { id: string; index: number; of: number };
+}
+export interface TrialRival {
+  bet: string;
+  why: string;
+  expect: string;
+}
+/** Two or three bets sent down together as read-only children, one after another. */
+export interface Trial {
+  id: string;
+  for: string;
+  changes: string;
+  worth: string;
+  bar?: string;
+  tier?: Tier;
+  scope?: string;
+  refs: string[];
+  line: string;
+  rivals: TrialRival[];
+  startedAt: string;
+  deliveredAt?: string;
+  children?: string[];
 }
 /** What a descent child starts from: the line and its bet, or a fork of the parent's context. */
 export type DescentFrom = 'line' | 'context';
@@ -135,6 +160,10 @@ export interface FrameRecord {
   answer?: Answer;
   /** Questions mode: set on a parent when a child returned; descend is refused until state clears it. Holds the child id. */
   restateDue?: string;
+  /** Questions mode: trials this frame held. */
+  trials?: Trial[];
+  /** Questions mode: the `compared` question was put once. */
+  compareAsked?: boolean;
   createdAt: string;
   endedAt?: string;
 }
@@ -142,6 +171,7 @@ export interface FrameRecord {
 /** What the next cycle message reports. Exactly one is set per cycle. */
 export type PendingInput =
   | { kind: 'first' }
+  | { kind: 'trial'; trial: string }
   | { kind: 'pop'; child: string } // read child's record + summary.md
   | { kind: 'nudge'; reason: 'no_frame_tool' | 'tool_error' }
   | { kind: 'answer'; escalation: string }
@@ -212,6 +242,19 @@ export type FrameIntent =
       scope?: string;
       refs: string[];
       line: string;
+      compared?: string;
+    }
+  | {
+      kind: 'trial';
+      for: string;
+      changes: string;
+      worth: string;
+      bar?: string;
+      tier?: Tier;
+      scope?: string;
+      refs: string[];
+      line: string;
+      rivals: TrialRival[];
     }
   | ({ kind: 'answer' } & Answer)
   /** Fresh handoff children: the result recorded by the `report` tool. */

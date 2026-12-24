@@ -1,7 +1,7 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { readTextIfExists, serialized } from '../fsutil.ts';
-import { betsOf, descentBet, descentFrom, descentReadOnly, pictureOf, type Bet, type Descent, type FrameRecord, type FrameState, type Outcome } from './frame-store.ts';
+import { betsOf, descentBet, descentFrom, descentReadOnly, pictureOf, type Bet, type Descent, type FrameRecord, type FrameState, type Outcome, type Trial } from './frame-store.ts';
 import { rowsEqual } from '../tools/question-tools.ts';
 import type { Tier } from '../provider.ts';
 
@@ -11,6 +11,8 @@ export interface LineLog {
   /** `parentTook`: what the parent had taken in with its own tools since its last stated frame. */
   descent(parentId: string, childId: string, d: Descent, tier: Tier, parentTook?: string): Promise<void>;
   returned(child: FrameRecord, outcome: Outcome | string, summary: string): Promise<void>;
+  trial(parentId: string, t: Trial, tier: Tier): Promise<void>;
+  trialDelivered(parentId: string, t: Trial, kids: FrameRecord[]): Promise<void>;
 }
 
 function rowLines(row: Bet[], prev: Bet[] | undefined): string[] {
@@ -52,13 +54,30 @@ export function createLineLog(runDir: string, stamp: () => string): LineLog {
     },
     descent(parentId, childId, d, tier, parentTook) {
       return write([
-        `## ${stamp()} ${parentId} descends to ${childId} (from ${descentFrom(d)}, ${descentReadOnly(d) ? 'read-only' : 'may change'}, ${tier})`,
+        `## ${stamp()} ${parentId} descends to ${childId} (${d.trial ? `rival ${d.trial.index} of ${d.trial.of}, ` : ''}from ${descentFrom(d)}, ${descentReadOnly(d) ? 'read-only' : 'may change'}, ${tier})`,
         `Bet: ${descentBet(d)}${str(d.why) ? `: ${d.why}` : ''}`,
         ...field('For', d.for),
         ...field('Expects', d.expect),
         ...field('Changes', d.changes),
         ...field('Worth', d.worth),
+        ...field('Compared', d.compared),
         ...(parentTook ? [`Parent since its last state: ${parentTook}`] : []),
+      ]);
+    },
+    trial(parentId, t, tier) {
+      return write([
+        `## ${stamp()} ${parentId} holds trial ${t.id} (${t.rivals.length} rivals, from context, read-only, ${tier})`,
+        ...field('For', t.for),
+        ...field('Changes', t.changes),
+        ...field('Worth', t.worth),
+        'Rivals:',
+        ...t.rivals.map((r) => `- ${r.bet} (expects: ${r.expect})`),
+      ]);
+    },
+    trialDelivered(parentId, t, kids) {
+      return write([
+        `## ${stamp()} trial ${t.id} delivered to ${parentId}`,
+        ...kids.map((k) => `- ${k.id} ${descentBet(k.descent)}: ${k.answer ? 'answered' : (k.outcome ?? 'failed')}`),
       ]);
     },
     returned(child, outcome, summary) {
