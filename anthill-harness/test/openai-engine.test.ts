@@ -35,7 +35,8 @@ const CONFIG: HarnessConfig = parseConfig(
     ...DEFAULT_CONFIG,
     provider: 'openai',
     lead: { ...DEFAULT_CONFIG.lead, mode: 'questions' },
-    budget: { ...DEFAULT_CONFIG.budget, cap: 50000 },
+    // The default budget satisfies the headroom rule (cap - hard >= maxToolResultTokens + 8000);
+    // the fake's per-request usage (about 1-3k tokens) stays far below the soft limit.
   } as unknown as Record<string, unknown>),
 );
 
