@@ -2,8 +2,7 @@
 title: 'Harness: an adapter that runs frames on OpenAI''s agent runtime'
 summary: A second model adapter beside the Claude Agent SDK one, selected by config
 value: The same harness can be tried with other models, so the method can be told apart from the model
-status: validation
-stage: deliver
+status: done
 dispatch: proposed
 priority: normal
 reporter: supervisor
@@ -16,6 +15,7 @@ claimed-at: "2026-12-24T14:49:07Z"
 claimed-by: task-loop:ANT-128
 session: 46e4689d-1418-4d4c-bbd8-5383b0d3717a
 delivered-at: "2026-12-24T15:29:42Z"
+closed-at: "2026-12-24T19:43:56Z"
 ---
 
 ## Description
@@ -230,3 +230,4 @@ tests.md:
 - 2026-12-24T15:28:41Z stage run-tests by task-loop:ANT-128
 - 2026-12-24T15:29:42Z stage deliver by task-loop:ANT-128
 - 2026-12-24T15:29:42Z deliver by task-loop:ANT-128
+- 2026-12-24T19:43:56Z close --done by worker:46e4689d: OpenAI provider (Codex app-server) merged; 1099 tests pass; live run waits on the user's codex login, reported

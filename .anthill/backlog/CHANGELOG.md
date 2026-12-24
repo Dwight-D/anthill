@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-24 ANT-128 — done: OpenAI provider (Codex app-server) merged; 1099 tests pass; live run waits on the user's codex login, reported
 - 2026-12-24 ANT-127 — done: Row-of-one question on a first descent, compared question counts what exists, prompt paragraph; 1020 tests pass
 - 2026-12-24 ANT-126 — done: 648 Go tests pass; controller ran harness watch in a 150-column pseudo-terminal against bh-solo1 and read the frame: strip, stack with rivals, time strip, side column
 - 2026-12-24 ANT-124 — done: Controller checks done: web view seen at 1400 and 520 px against bh-solo1 (strip, stack with rivals, time strip, side column, detail); MCP run_summary answered for live bh-solo2. Merge held until bh-solo2 ends
