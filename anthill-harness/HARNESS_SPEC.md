@@ -187,7 +187,7 @@ anthill-harness/
   tsconfig.json
   .gitignore                    node_modules/, .harness/
   src/
-    cli.ts                      argv parsing, commands run/status/metrics/resume/answer/watch, exit codes
+    cli.ts                      argv parsing, commands run/status/metrics/resume/answer/watch/inspect/serve/mcp, exit codes
     app.ts                      buildHarness(config, opts?): wires provider, stores, engine
     config.ts                   HarnessConfig zod schema, defaults, loadConfig()
     core/
@@ -219,6 +219,11 @@ anthill-harness/
         watchdog.ts             createWatchdog(): rules, latch, raise(), watch.json, replay, tick (§8.1)
         notify.ts               createNotifier(), watchNotice(), resumeCommand(), runHook(): supervisor channel (§8.2)
         watch-follow.ts         followRun(), watchLine(): the read-only follower behind `watch` (§11)
+        tool-summary.ts         cut(), toolSummary(): the one-line input summary logged on `tool_call` (§7.7)
+      inspect/                  the read-only run inspector (§7.11): types, runs (root scan, run refs),
+                                load (snapshot + cache), line-parse (state versions from line.md),
+                                model (derivations), queries (createInspector), text, follow (event
+                                stream), server (HTTP, SSE, static, /mcp), mcp (tools, stdio)
       tools/
         frame-tools.ts          complete_step, fail_step, escalate, judge_step
         task-tools.ts           task_create, task_update, task_list, task_show
@@ -243,6 +248,7 @@ anthill-harness/
         continuation.ts         anchor capture (getSessionMessages), fork options, refusal detection
         hooks.ts                PostToolUse: output guard + endFrame guard
         integrity.ts            system/init check, subscription assertion, env scrub
+  web/inspector/                index.html, app.js, style.css: the web view served by `serve` (no build step)
   test/
     (per wave, §14)
     live/smoke.live.test.ts     opt-in live test on haiku
@@ -1358,6 +1364,7 @@ containing `*` so the directory never shows up in the workdir's git status.
   watch.json                live watchdog snapshot, rewritten on every check (§8.1)
   events.jsonl
   frames/F-0001/{frame.json, head.md, approach.md, summary.md}
+  frames/F-0001/states/v1.json  every state version as data, written at each `state` call (§7.7, §7.11)
   evidence/F-0002/{evidence.md, evidence.json, check-<n>.log}   step evidence (§5.10)
   tasks/T-0001-<slug>.md
   notes/<slug>.md
@@ -1439,8 +1446,9 @@ One JSON object per line, `{ts, type, frame?, ...}`. Types and fields:
 | `cycle_start` | `cycle`, `pending` |
 | `usage` | `requestId`, `input`, `cacheRead`, `cacheWrite`, `output`, `contextTokens` (the request's final counts, one event per request) |
 | `provider_report` | `resumed`, `input?`, `cacheRead?`, `cacheWrite?`, `output?`, `costUsd?`, `models?` (one per provider run that ended with a provider result; `costUsd` is the provider's cumulative session estimate, never summed; a forked session starts from its origin's total) |
-| `tool_call` | `name`, `builtin?`, `path?` (`read`, `grep` and `glob` only: the absolute target with `/` separators; the frame's working directory when the call names none), `inputChars` |
-| `tool_result` | `name`, `chars`, `isError` |
+| `tool_call` | `id?` (the provider's call id), `name`, `builtin?`, `path?` (`read`, `grep` and `glob` only: the absolute target with `/` separators; the frame's working directory when the call names none), `inputChars`, `summary?` (what the call asked, cut to 200 characters: the shell command, the path, the search pattern, the harness tool's main argument; never written content) |
+| `tool_result` | `id?`, `name`, `chars`, `isError` |
+| `assistant_text` | `text` (what the frame said, cut to 300 characters), `chars` (the full length) |
 | `spill` | `tool`, `chars`, `path` |
 | `harness_tool` | `tool`, `ok` (one per harness-tool handler call) |
 | `budget_soft` / `budget_hard` | `contextTokens`, `threshold` |
@@ -1653,6 +1661,27 @@ notes ≤ 30 lines, evidence block ≤ `diffStatMaxLines` lines + `maxChecks` x 
 characters (≈ 13k tokens worst case plus the evidence block).
 
 ---
+
+### 7.11 Inspector (`core/inspect/`)
+
+A read-only reader of run directories (INSPECTOR_SPEC.md; the exact HTTP contract is the ANT-124
+`api.md`). It never calls `atomicWrite`, `mkdir`, `appendFile`, `rm` or `RunLock.acquire`, takes no
+lock and makes no model call. `createInspector({root, clock?, git?})` has one method per query
+(`listRuns`, `runSummary`, `frameTree`, `activePath`, `frameDetail`, `timeline`, `activity`, `cost`,
+`escalations`, `readFile`, `view`), each result stamped `{asOf, live}`. A run ref is a key
+`<name>/<id>`, a name (its latest run) or a run id; the runs root is a directory of runs or a parent
+of `<name>/logs/<id>` directories. Costs are those of `buildMetrics`, labelled "configured prices".
+
+What the inspector needs from the recording (§7.7): `tool_call.summary` and `id`,
+`assistant_text`, and `frames/<id>/states/v<N>.json` = `{version, at, restatedAfter[], restated,
+rowChanged, state}`. A run made without them is still inspected: state versions are parsed from
+`line.md`, and each result says what is missing (`missing[]`, "(not recorded in this run)").
+
+`serve` offers: `GET /api/<query>` (the queries by name, plus `view`), `GET /api/stream?run=&from=`
+(server-sent events over `events.jsonl`, polled once a second from a byte offset), `GET
+/api/raw?run=&path=` (a file under the run directory), `POST /mcp` (MCP over Streamable HTTP,
+stateless), and the web view as static files (`/`, `/app.js`, `/style.css`). A path whose real path
+is outside the run directory is refused (403). `mcp` offers the same tools over stdio.
 
 ## 8. Context budget
 
@@ -1986,7 +2015,17 @@ anthill-harness metrics [<run-id>] [--workdir <dir>] [--config <file>] [--log-di
 anthill-harness resume [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>] [--answer <text>]
 anthill-harness answer <run-id> <text> [--workdir <dir>] [--config <file>] [--log-dir <dir>]
 anthill-harness watch [<run-id>] [--workdir <dir>] [--config <file>] [--log-dir <dir>]
+anthill-harness inspect [<run>] [--runs <root>] [--workdir <dir>] [--config <file>] [--log-dir <dir>]
+anthill-harness serve --runs <root> [--port <n>]
+anthill-harness mcp --runs <root>
 ```
+
+- `inspect`, `serve`, `mcp` (§7.11): read-only; they write nothing under a run directory and take no
+  lock. `inspect` prints the plain-text run summary (exit 0; an unknown run exits 2); without `--runs`
+  the root is the run directory of the config, as for `status`. `serve` binds `127.0.0.1` only
+  (default port 4711, `--port 0` picks one), prints `inspector http://127.0.0.1:<port>/  runs <root>`
+  and runs until SIGINT or SIGTERM; a port in use exits 2. `mcp` speaks MCP over stdio and keeps
+  stdout for the protocol.
 
 - `run`: the argument is a plan/goal file when it names an existing file,
   else goal text. `--goal-file <file>` reads free-text goal from a file and

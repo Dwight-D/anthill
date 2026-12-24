@@ -16,6 +16,7 @@ import type { FrameRecord } from '../store/frame-store.ts';
 import { BudgetGuard, type BudgetLimits } from './budget.ts';
 import { delegationSteer, pushSteer, wrapUp, wrapUpQuestions } from './prompts.ts';
 import { outputGuard } from './spill.ts';
+import { cut, toolSummary } from './tool-summary.ts';
 
 export interface RunResult {
   reason: DoneReason;
@@ -157,6 +158,7 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
           switch (ev.type) {
             case 'text':
               result.lastText = ev.text;
+              await log({ type: 'assistant_text', text: cut(ev.text, 300), chars: ev.text.length });
               if (result.firstText === undefined) {
                 result.firstText = ev.text;
                 awaitFirstUsage = true;
@@ -168,8 +170,10 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
                 const p = touchedPath(ev.input);
                 if (p && !result.filesTouched.includes(p)) result.filesTouched.push(p);
               }
+              const summary = toolSummary(ev.builtin, ev.name, ev.input);
               await log({
                 type: 'tool_call',
+                ...(ev.id ? { id: ev.id } : {}),
                 name: ev.name,
                 ...(ev.builtin ? { builtin: ev.builtin } : {}),
                 // absolute target; a search without a path covers the working directory
@@ -177,6 +181,7 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
                   ? { path: resolve(req.cwd, touchedPath(ev.input) ?? '').replaceAll('\\', '/') }
                   : {}),
                 inputChars,
+                ...(summary ? { summary } : {}),
               });
               if (ev.builtin === 'write' || ev.builtin === 'edit' || (ev.builtin === 'shell' && inputChars > SHELL_CODE_MIN_CHARS)) {
                 await delegationCheck('implement', inputChars);
@@ -184,7 +189,7 @@ export function createFrameRunner(deps: FrameRunnerDeps): FrameRunner {
               break;
             }
             case 'tool_result':
-              await log({ type: 'tool_result', name: ev.name, chars: ev.chars, isError: ev.isError });
+              await log({ type: 'tool_result', ...(ev.id ? { id: ev.id } : {}), name: ev.name, chars: ev.chars, isError: ev.isError });
               await delegationCheck('ingest', ev.chars);
               break;
             case 'usage': {

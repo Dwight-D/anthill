@@ -863,3 +863,45 @@ test('delegation steer: fires once per run, again in the next run (cycle)', asyn
     { delegation: DELEG },
   );
 });
+
+// ---------------------------------------------------------------- recording (ANT-124)
+
+test('tool_call carries the call id and a summary; tool_result carries the id', async () => {
+  await withRunner(
+    [run({ calls: [{ tool: 'ping', input: { x: 'hello' }, id: 'call-1' }, { builtin: 'shell', input: { command: 'echo hi' }, output: 'hi', id: 'call-2' }] })],
+    async ({ go, events }) => {
+      await go(req({ tools: [ping], builtins: ['shell'] }));
+      const calls = await events.read({ types: ['tool_call'] });
+      const results = await events.read({ types: ['tool_result'] });
+      assert.deepEqual(calls.map((c) => c.id), ['call-1', 'call-2']);
+      assert.equal(calls[0]!.summary, '{"x":"hello"}');
+      assert.equal(calls[1]!.summary, 'echo hi');
+      assert.ok(String(calls[1]!.summary).length <= 200);
+      assert.deepEqual(results.map((r) => r.id), ['call-1', 'call-2']);
+    },
+  );
+});
+
+test('a write call logs its path in the summary and never the written content', async () => {
+  await withRunner(
+    [run({ calls: [{ builtin: 'write', input: { file_path: '/x/w.ts', content: 'TOP-SECRET-CONTENT' }, output: 'ok' }] })],
+    async ({ go, events }) => {
+      await go(req({ builtins: ['write'] }));
+      const [c] = await events.read({ types: ['tool_call'] });
+      assert.match(String(c!.summary), /\/x\/w\.ts/);
+      assert.doesNotMatch(JSON.stringify(await events.read({})), /TOP-SECRET/);
+    },
+  );
+});
+
+test('assistant_text is logged cut to 300 characters with the full length', async () => {
+  await withRunner([run({ text: 'z'.repeat(500), calls: [{ tool: 'ping' }] }, text('short answer'))], async ({ go, events }) => {
+    await go(req({ tools: [ping] }));
+    const texts = await events.read({ types: ['assistant_text'] });
+    assert.equal(texts.length, 2);
+    assert.ok(String(texts[0]!.text).length <= 300);
+    assert.equal(texts[0]!.chars, 500);
+    assert.equal(texts[1]!.text, 'short answer');
+    assert.equal(texts[1]!.chars, 12);
+  });
+});

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { join } from 'node:path';
 import { renderAnswer, renderLine } from '../engine/render.ts';
 import type { ToolDef, ToolResult } from '../provider.ts';
-import { betsOf, descentReadOnly, GROUNDS, pictureOf, STANDINGS, type Answer, type Assumption, type Bet, type DescentFrom, type FrameState, type Ground } from '../store/frame-store.ts';
+import { betsOf, descentReadOnly, GROUNDS, pictureOf, STANDINGS, type Answer, type Assumption, type Bet, type DescentFrom, type FrameState, type Ground, writeStateVersion } from '../store/frame-store.ts';
 import { createLineLog } from '../store/line-log.ts';
 import { estimateTokens } from '../tokens.ts';
 import { defineTool, fail, isoStamp, limitsOf, ok, resolveRef, wrap, type ToolDeps } from './deps.ts';
@@ -163,6 +163,14 @@ export function stateTool(deps: ToolDeps): ToolDef {
       const prevRow = prev ? betsOf(prev) : undefined;
       const rowChanged = prevRow !== undefined && !rowsEqual(prevRow, v.row);
       await deps.frames.update(frame.id, { state, restateDue: undefined });
+      await writeStateVersion(runDirOf(deps, ctx), frame.id, {
+        version: state.version,
+        at: state.at,
+        restatedAfter: frame.restateDue ? frame.restateDue.split(', ') : [],
+        restated,
+        rowChanged,
+        state,
+      });
       await createLineLog(runDirOf(deps, ctx), () => isoStamp(deps)).state(frame.id, state, frame.restateDue, prevRow);
       await deps.events.append({
         type: 'state',

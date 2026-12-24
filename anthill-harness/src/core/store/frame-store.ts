@@ -116,6 +116,21 @@ export function descentBet(d: unknown): string {
   return typeof v === 'string' ? v : '';
 }
 
+/** One stated version of a frame's state, kept as data at each `state` call (`frames/<id>/states/vN.json`). */
+export interface StateVersionRecord {
+  version: number;
+  at: string;
+  /** The child ids whose returns this version followed (one, or a trial's children). */
+  restatedAfter: string[];
+  restated: boolean;
+  rowChanged: boolean;
+  state: FrameState;
+}
+export const stateVersionsDir = (runDir: string, frameId: string): string => `${runDir}/frames/${frameId}/states`;
+export function writeStateVersion(runDir: string, frameId: string, rec: StateVersionRecord): Promise<void> {
+  return atomicWrite(`${stateVersionsDir(runDir, frameId)}/v${rec.version}.json`, `${JSON.stringify(rec, null, 2)}\n`);
+}
+
 export interface FrameRecord {
   id: string;
   parent?: string;

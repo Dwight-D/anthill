@@ -27,6 +27,25 @@ Node 24 or later; Claude subscription login (no API key).
 Exit codes: 0 done, 1 failed, 2 usage/config error, 3 escalated, 4 interrupted, 5 provider
 integrity error. Configuration: `HARNESS_SPEC.md` §12.
 
+## Inspector
+
+Read-only views of a run (live or finished) over a runs root: a directory of runs, or a parent of
+`<name>/logs/<run id>` directories such as `~/code/harness-runs`. They never write into a run
+directory.
+
+    npm run harness -- inspect bh-solo1 --runs ~/code/harness-runs   # plain-text summary
+    npm run harness -- serve --runs ~/code/harness-runs              # http://127.0.0.1:4711/ (--port to change)
+    npm run harness -- mcp --runs ~/code/harness-runs                # MCP over stdio
+
+`serve` shows the web view at `/`, the JSON API under `/api/` (contract: ANT-124 `api.md`), a live
+event stream at `/api/stream`, and MCP over HTTP at `http://127.0.0.1:4711/mcp`. It listens on
+127.0.0.1 only. To use the tools from Claude Code over stdio:
+
+    {"command": "npx", "args": ["tsx", "<path>/src/cli.ts", "mcp", "--runs", "<root>"]}
+
+Runs made before the inspector recording (tool-call summaries, what frames said, state versions as
+files) are still shown; the missing parts are marked "(not recorded in this run)".
+
 ## Demo
 
     npm run demo                    # default cap 300 000

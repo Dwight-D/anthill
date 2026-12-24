@@ -857,3 +857,38 @@ test('run under the default questions mode: state, descend, answer reach done th
     { questions: true },
   );
 });
+
+// ---------------------------------------------------------------- the inspector commands (ANT-124)
+
+test('USAGE lists inspect, serve and mcp with --runs', () => {
+  for (const w of ['inspect', 'serve', 'mcp']) assert.match(USAGE, new RegExp(w));
+  assert.match(USAGE, /--runs/);
+});
+
+test('parseArgs accepts --runs and --port for the inspector commands and rejects them elsewhere', () => {
+  const p = parseArgs('serve', ['--runs', '/r', '--port', '0']);
+  assert.equal(p.flags.get('runs'), '/r');
+  assert.equal(p.flags.get('port'), '0');
+  assert.equal(parseArgs('inspect', ['run-x', '--runs', '/r']).positionals[0], 'run-x');
+  assert.throws(() => parseArgs('status', ['--port', '1']), /port/);
+});
+
+test('serve without --runs is a usage error', async () => {
+  await withCli({}, async (c) => {
+    assert.equal(await c.go(['serve']), EXIT.usage);
+    assert.match(c.stderr(), /runs/);
+  });
+});
+
+test('inspect of an unknown run exits 2 and names the run', async () => {
+  await withCli({}, async (c) => {
+    assert.equal(await c.go(['inspect', 'no-such-run', '--runs', c.runsDir]), EXIT.usage);
+    assert.match(c.stderr(), /no-such-run/);
+  });
+});
+
+test('serve with a bad --port is a usage error', async () => {
+  await withCli({}, async (c) => {
+    assert.equal(await c.go(['serve', '--runs', c.runsDir, '--port', 'abc']), EXIT.usage);
+  });
+});
