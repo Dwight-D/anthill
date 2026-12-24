@@ -283,7 +283,7 @@ func TestWatchStaleGenDropped(t *testing.T) {
 func TestWatchSelectOpenClose(t *testing.T) {
 	v := loadView(t, "view-bh-solo1-at.json")
 	src := &fakeSource{view: func(string) *inspector.View { return v }, detail: loadDetail(t, "frame-F-0001.json")}
-	m := sized(NewWatch(src, v), 140, 40)
+	m := sized(NewWatch(src, v), 140, 200) // tall: the detail lists versions newest first and v1 must be on screen without scrolling
 	if m.Init() != nil {
 		t.Errorf("a finished run must not open a stream")
 	}
