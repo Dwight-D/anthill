@@ -917,3 +917,41 @@ test('trial E6: line.md, frame records, events and the behaviour line show the t
     assert.match(bl, /trials 1 \(2 rivals\); compared 1 named, 1 nothing/);
   });
 });
+
+// ---------------------------------------------------------------- state versions as files (ANT-124)
+
+const readVersion = (runDir: string, frame: string, n: number): Record<string, any> =>
+  JSON.parse(readFileSync(join(runDir, 'frames', frame, 'states', `v${n}.json`), 'utf8'));
+
+test('every state call leaves frames/<id>/states/vN.json with the state and what it restated', async () => {
+  const queues: Queues = {
+    'F-0001': [stateCall('W1', ['p1']), descendCall(), stateCall('W2', ['p1', 'p2']), rootAnswer()],
+    'F-0002': [childAnswer('ANSWER-ONE')],
+  };
+  await withEnv(queues, BASE, async (e) => {
+    assert.equal((await e.engine.start(START)).status, 'done');
+    const v1 = readVersion(e.runDir(), 'F-0001', 1);
+    const v2 = readVersion(e.runDir(), 'F-0001', 2);
+    assert.equal(v1.version, 1);
+    assert.equal(v2.version, 2);
+    assert.equal(typeof v1.at, 'string');
+    assert.equal(v1.state.want, 'W1');
+    assert.equal(v2.state.want, 'W2');
+    assert.deepEqual(v1.restatedAfter, []);
+    assert.deepEqual(v2.restatedAfter, ['F-0002']);
+    assert.ok(!existsSync(join(e.runDir(), 'frames', 'F-0001', 'states', 'v3.json')));
+  });
+});
+
+test('a restatement after a trial of 3 records the three children in restatedAfter', async () => {
+  const queues: Queues = {
+    'F-0001': [tstate('f1'), trialCall('BET-ALPHA', 'BET-BRAVO', 'BET-CHARLIE'), tstate('f1', 'f2'), rootAnswer()],
+    'F-0002': [childAnswer('ONE')],
+    'F-0003': [childAnswer('TWO')],
+    'F-0004': [childAnswer('THREE')],
+  };
+  await withEnv(queues, BASE, async (e) => {
+    assert.equal((await e.engine.start(START)).status, 'done');
+    assert.deepEqual(readVersion(e.runDir(), 'F-0001', 2).restatedAfter, ['F-0002', 'F-0003', 'F-0004']);
+  });
+});
