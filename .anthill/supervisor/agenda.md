@@ -148,6 +148,13 @@ ung3\patches`,
   level of the tree and look in at what a run is doing, without reading individual logs. Order:
   a data model first, then a few UX sketches for the user to pick one design, and the data
   available over MCP so a remote session can query the harness and give a text summary. ANT-122.
+  Decided 2026-12-24: the user chose sketch A (the stack, each level front and centre) with the
+  data and metrics of C (timeline); B rejected as too hierarchical. Wanted: a terminal version and
+  a web version, built "like the anthill CLI" or with the harness as server and the CLI as front
+  end; the supervisor decides what fits. Chosen: the harness serves (HTTP, live stream, web view,
+  MCP); the terminal view is a command of the `anthill` CLI against that server. Design and
+  architecture: `anthill-harness/INSPECTOR_SPEC.md` section F. Build: ANT-124 (harness side), then
+  the terminal view as its own item.
 - **How we work on the harness (user, 2026-12-22).** The harness is to be very focused on
   abstractions that can be conveyed to the agents; be deliberate and get them right. We mainly
   refine ideas and concepts rather than harness code and prose, and that holds for all work

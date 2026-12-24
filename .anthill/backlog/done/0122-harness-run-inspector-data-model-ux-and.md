@@ -1,7 +1,7 @@
 ---
 title: 'Harness: run inspector — data model, UX and MCP access for watching the frame tree'
 value: The user and a remote session can see what every level of a run wants and is doing without reading logs
-status: in-progress
+status: done
 dispatch: proposed
 priority: high
 reporter: supervisor
@@ -10,6 +10,7 @@ created-at: "2026-12-24T10:50:34Z"
 claimed-at: "2026-12-24T10:50:52Z"
 claimed-by: inspector-model
 session: 46e4689d-1418-4d4c-bbd8-5383b0d3717a
+closed-at: "2026-12-24T11:02:40Z"
 ---
 
 ## Description
@@ -31,3 +32,4 @@ This item is the specification only (data model, then the chosen UX, then the MC
 - 2026-12-24T10:50:34Z new by worker:46e4689d
 - 2026-12-24T10:50:35Z reporter: worker → supervisor
 - 2026-12-24T10:50:52Z claim (from new) by inspector-model (session 46e4689d…)
+- 2026-12-24T11:02:40Z close --done (from in-progress) by worker:46e4689d: Data model in INSPECTOR_SPEC.md A-E; user chose the design (section F); build is ANT-124 and the TUI item

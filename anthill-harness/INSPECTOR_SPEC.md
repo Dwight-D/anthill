@@ -346,3 +346,42 @@ clause, or the bet name), and "need a person" (B.5 `needsPerson`, a guess from `
    provider's reports summed to 11.65 (B.11). Recommendation: show the first (it is what the
    watchdog's budget stop uses, `watch.json.usd`), label it "at configured prices", and file the
    difference as a separate item to explain before the figure is trusted in comparisons.
+
+## F. Decided (user, 2026-12-24)
+
+The user saw three sketches (https://claude.ai/artifact/KbwPSzpUUUz53pUrjScG7L) and chose: the
+simplicity of A (the stack: the frame at each level front and centre) with the data and metrics of
+C (the timeline). B (tree and detail) is rejected: "too hierarchical, it looks like a file system
+and the semantic meaning at each layer gets lost". Both a terminal version and a web version are
+wanted, and MCP access. Section E's five recommendations are adopted (the user left the choices to
+the supervisor).
+
+**Architecture.** The harness owns the data and serves it; everything else is a thin front.
+
+- `src/core/inspect/`: the read-only model and the queries of section D, over a runs root.
+- `harness serve --runs <root> [--port]`: one local server with (1) the queries as JSON over HTTP,
+  (2) a live event stream per run, (3) the web view as static files with no build step, (4) the
+  same queries as MCP tools at `/mcp`. `harness mcp --runs <root>` offers the MCP tools over stdio.
+- `harness inspect <run>`: the plain-text summary (D) on stdout, for scripts and chat replies.
+- The terminal view is a command of the `anthill` CLI (Go, bubbletea and lipgloss, as its other
+  views), a client of the server's JSON. It is a separate backlog item.
+
+**The view (web and terminal show the same things in the same order).**
+
+1. Run strip: name, status, elapsed, cost of limit, frames and depth, the goal in one line, alerts.
+2. The stack, the main area: one card per level of the active path, the top of the stack first,
+   each indented one step. A card shows the bet it was sent for, its want, its bar when it has one,
+   its row as chips by standing with the bet now below it marked, and on one quiet line its own
+   metrics: state version, time open, cost of its subtree, descents sent and answered. The frame
+   at work is marked and shows what it is doing now (E.1). A level that held a trial shows the
+   rivals side by side inside its card, with the chosen one marked when the next state shows it.
+3. Under the stack, a time strip (from C): one thin lane per level over the run's time, a bar per
+   frame, with marks for a trial, a surprise, an alert and a restatement, and the cumulative cost
+   under it. Selecting a bar or a mark selects that frame.
+4. A side column (below the stack when narrow): what came back so far (each answered descent: its
+   bet, cost, time, ground and surprise in one line), what needs a person (assumptions whose check
+   is a person, and escalations), and alerts.
+5. Selecting a level or a returned frame opens its detail in place: the state versions with what
+   changed between them, and each descent as "expected" beside "came back".
+A frame that is not on the active path is reached through "what came back" or the time strip, never
+through an outline of the tree.
