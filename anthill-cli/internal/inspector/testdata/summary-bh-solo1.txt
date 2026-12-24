@@ -1,0 +1,39 @@
+bh-solo1  run 20261224-085739-goal-md  done  2h00m  $10.04 of $50  11 frames, depth 4 of 4
+Goal: Come up with a more interesting structure for single player that goes beyond the naive practice mode. We're going to re-use the existing combat and overall gam…
+
+Path (no frame at work; the root is shown)
+  F-0001  want: A single-player structure for Battlehounds, with a stated design theory, that is compelling on its own terms rather tha…   state v3
+          bar: POC bar met. What remains is a written theory that a reader can judge the POC against: why this loop, what is in and what is out, how it ch…
+          row: build-poc (good-enough)  design-doc (promising)  hide-scoreboard-strip (untried)  concept-expedition-extraction (dead)  concept-warband-run (dead)
+
+Done so far
+  Trial F-0001/T1, 3 rivals, $2.41: concept-warband-run, concept-holdfast-defense, concept-expedition-extraction.
+    1. F-0002 concept-warband-run: want-met, surprise: Several parts of your expectation do not hold; next state: dead
+    2. F-0003 concept-holdfast-defense: want-met, surprise: You expected the practice host to carry this; next state: left
+    3. F-0004 concept-expedition-extraction: want-met, surprise: Three things differ from your guess; next state: untried
+  F-0002 concept-warband-run  $0.73  2m  want-met, surprise: Several parts of your expectation do not hold
+  F-0003 concept-holdfast-defense  $0.84  3m  want-met, surprise: You expected the practice host to carry this
+  F-0004 concept-expedition-extraction  $0.84  3m  want-met, surprise: Three things differ from your guess
+    F-0006 spike-skeleton  $3.19  33m  want-met, surprise: Five things differ from the brief
+      F-0008 core-loop  $0.81  24m  want-met, surprise: There is no torchbearer profile
+      F-0009 hud-menu-doc  $0.90  41m  want-met, surprise: The staging camp had no Outpost, so "Outpost and Storehouse" was really just the Storehouse
+        F-0011 do-fixups  $0.36  4m  want-met, surprise: Scoreboard hiding was unnecessary, since it only draws while Tab is held
+      F-0010 fixups  $0.42  4m  want-met, surprise: The scoreboard only draws while Tab is held, so hiding it was unnecessary
+    F-0007 full-loop  $2.66  1h12m  want-met, surprise: The siege_flat camp had no Outpost, so the director now raises one at start (EnsureOutpost)
+  F-0005 build-poc  $6.58  1h47m  want-met, surprise: The siege_flat staging camp has no Outpost, so the director now raises one at start (EnsureOutpost)
+  Commits in /Users/max/gamedev/battlehounds: c978ffb, f83d9ad, 4a9e9c6, b1c6c4c, 54bd63f
+
+Open assumptions (need a person): Fun and balance are judged by the user at playtest. (F-0001, guess); Instant placement from a purse is acceptable. (F-0001, guess)
+Alerts: none now. Earlier "stall" on F-0006, F-0008, F-0009; cleared
+Cost by subtree (configured prices): trial T1 2.41 | F-0005 build-poc 6.58 | root own 1.05
+Missing: tool inputs not recorded in this run; what frames said is not recorded in this run; state versions rebuilt from line.md (not recorded as data in this run)
+Tool inputs: (not recorded in this run)
+What frames said: (not recorded in this run)
+State versions as data: (not recorded in this run)
+
+Recent
+  10:56:54  F-0005 answers: want-met, surprise: The siege_flat staging camp has no Outpost, so the director now raises one at start (EnsureOutpost)
+  10:57:05  F-0001 stated v3, after a return, row changed
+  10:58:11  F-0001 committed 54bd63f
+  10:58:11  F-0001 answers: want-met
+  10:58:11  run done
