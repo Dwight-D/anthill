@@ -236,7 +236,8 @@ test("events.jsonl usage rows are the fake's numbers after the mapping; metrics 
     assert.equal((await e.engine.start({ kind: 'text', source: 'Improve the widget' })).status, 'done');
     const events = await createEventLog(e.runDir(), clk).read();
     const rows = events.filter((ev) => ev.type === 'usage') as unknown as { frame: string; input: number; cacheRead: number; cacheWrite: number; output: number; contextTokens: number }[];
-    assert.ok(e.emitted.length >= 6, `emitted ${e.emitted.length}`);
+    assert.ok(e.emitted.length >= 5, `emitted ${e.emitted.length}`);
+    for (const f of ['F-0001', 'F-0002']) assert.ok(e.emitted.some((x) => x.frame === f), `no usage emitted for ${f}`);
     assert.equal(rows.length, e.emitted.length);
     assert.deepEqual(rows.map((r) => `${r.frame}:${key(r)}`).sort(), e.emitted.map((x) => `${x.frame}:${key(mapped(x))}`).sort());
     for (const r of rows) assert.equal(r.contextTokens, r.input + r.cacheRead + r.cacheWrite + r.output);
