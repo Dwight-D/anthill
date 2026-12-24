@@ -1,7 +1,8 @@
 ---
 title: 'Harness: the trial — descend with rivals, answers compared side by side, and a one-time question on a first build'
 value: Frames compare small versions of different ways before committing, in any domain, which no run has shown so far
-status: new
+status: blocked
+stage: run-tests
 dispatch: proposed
 priority: high
 reporter: supervisor
@@ -10,6 +11,9 @@ spec: full
 test: [unit]
 hint: framework
 created-at: "2026-12-24T08:41:47Z"
+claimed-at: "2026-12-24T08:41:55Z"
+claimed-by: task-loop:ANT-121
+session: 46e4689d-1418-4d4c-bbd8-5383b0d3717a
 ---
 
 ## Description
@@ -47,3 +51,9 @@ Where: `src/core/tools/question-tools.ts`, `src/core/store/frame-store.ts`, `src
 - 2026-12-24T08:41:47Z reporter: worker → supervisor
 - 2026-12-24T08:41:55Z plan research=none spec=full test=unit acceptance by worker:46e4689d
 - 2026-12-24T08:41:55Z attach context anthill-harness/CONCEPTS.md by worker:46e4689d
+- 2026-12-24T08:41:55Z claim (from new) by task-loop:ANT-121 (session 46e4689d…)
+- 2026-12-24T08:42:06Z stage spec by task-loop:ANT-121
+- 2026-12-24T08:49:25Z stage implement by task-loop:ANT-121
+- 2026-12-24T08:51:17Z stage write-tests by task-loop:ANT-121
+- 2026-12-24T08:54:32Z stage run-tests by task-loop:ANT-121
+- 2026-12-24T08:55:45Z block by worker:46e4689d: run-tests environment: only failure is the diffTrees test in test/git.test.ts (ANT-119), unrelated to the change

@@ -223,7 +223,9 @@ test('diffTrees: a workdir below the repo root reports workdir-relative paths', 
     sh(dir, 'commit', '-q', '-m', 'init');
     const git = createGit(join(dir, 'sub'));
     const t1 = await git.snapshot!([]);
-    writeFileSync(join(dir, 'sub', 'x.txt'), 'y\n');
+    // A different length on purpose: a same-size rewrite within git's timestamp granularity can
+    // look unchanged to the index (racy git), which made this test fail now and then (ANT-119).
+    writeFileSync(join(dir, 'sub', 'x.txt'), 'changed\n');
     writeFileSync(join(dir, 'outside.txt'), 'o\n');
     const t2 = await git.snapshot!([]);
     const d = await git.diffTrees!(t1, t2);
