@@ -162,6 +162,14 @@ ung3\patches`,
   how. Branch `bh-world1` off `bh-solo1` in the main battlehounds checkout; goal in
   `~/code/harness-runs/bh-world1/GOAL.md`. To watch in it: the first run with the inspector's
   full recording.
+  `bh-world1` finished 2026-12-24 at $25.96, want-met: both modes on the `three_apples` world map,
+  on branch `bh-world1` (not merged; `bh-solo1` untouched). Record
+  `anthill-harness/analysis/2026-12-24-bh-world1.md`. Waiting on the user: playtest; what to do
+  with the ungated shared-AI change (`RebindStaleApproach`).
+- **OpenAI adapter (user, 2026-12-24).** "Write a new adapter for running whatever the chatGPT
+  equivalent is, I want to try the same harness with other models." ANT-128: Codex app-server,
+  ChatGPT login, `provider: "openai"`. A live try needs the user's `codex login`.
+- **v0.17.0 released 2026-12-24** on the user's word (CLI with `harness watch`/`summary`).
 - **Run inspector (user, 2026-12-24), in parallel.** A system to inspect the frames/goals at each
   level of the tree and look in at what a run is doing, without reading individual logs. Order:
   a data model first, then a few UX sketches for the user to pick one design, and the data

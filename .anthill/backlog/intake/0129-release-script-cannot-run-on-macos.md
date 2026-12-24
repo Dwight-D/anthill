@@ -4,7 +4,7 @@ value: A release from the Mac follows the script instead of being redone by hand
 status: new
 dispatch: proposed
 priority: normal
-reporter: worker
+reporter: supervisor
 hint: dev
 created-at: "2026-12-24T14:52:07Z"
 ---
@@ -22,3 +22,4 @@ Releasing v0.17.0 on 2026-12-24 from the Mac: 'pwsh' is not installed, so tools/
 
 ## Log
 - 2026-12-24T14:52:07Z new by worker:46e4689d
+- 2026-12-24T14:52:07Z reporter: worker → supervisor

@@ -265,12 +265,20 @@ earlier versions of the concepts.
   row sent it down within seconds and with no work of its own (bh-solo2, lines 29-56 and 144-213).
   Both now have a line in the prompt, and the second a question from the harness.
 
+- On a goal left vague on purpose, a top frame raised its bar three times, each bar chosen from the
+  last pass, and changed course on a worth-spent return and on a hole its own handover pass found.
+  Frames looked for what exists and built on it. The question on a row of one never fired; one
+  pass-through got round it with a token second bet. The trial was again paper. The final answer
+  understated what it had changed in shared code (`2026-12-24-bh-world1.md`).
+
 ## 6. Open, in order of importance
 
 0. **The trial, built (ANT-121).** To watch: stock answers to the `compared` question; rivals that
    are shades of one idea; trials used so often that they cost more than they decide.
    Also to watch: whether frames now find what exists before building beside it, and whether the
    question on a row of one stops pass-through levels without stopping descents that are right.
+   Seen in bh-world1: an answer that understates what was changed outside the part the frame was
+   given. What an answer must say about changes to shared material is open.
 1. **Comparing before committing.** Not seen in any run: each part is designed in a sentence
    and built. The trial (item 0) is the answer on trial. Ambition, the earlier first question, is
    answered for now: with eyes, taste and the higher standard a frame went the whole way
