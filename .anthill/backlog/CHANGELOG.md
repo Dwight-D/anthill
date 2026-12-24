@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-24 ANT-124 — done: Controller checks done: web view seen at 1400 and 520 px against bh-solo1 (strip, stack with rivals, time strip, side column, detail); MCP run_summary answered for live bh-solo2. Merge held until bh-solo2 ends
 - 2026-12-24 ANT-122 — done: Data model in INSPECTOR_SPEC.md A-E; user chose the design (section F); build is ANT-124 and the TUI item
 - 2026-12-24 ANT-119 — done: Test rewrote a file with same-size content (racy git); now writes a different length
 - 2026-12-24 ANT-121 — done: Trial built: descend with rivals, compared question; 939 tests pass; docs describe it as built
