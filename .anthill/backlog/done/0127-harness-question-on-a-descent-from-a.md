@@ -2,8 +2,7 @@
 title: 'Harness: question on a descent from a row of one; compared question counts what already exists'
 summary: Two small forcing steps in descend plus the prompt text for them, following FRAME_PROMPT.md
 value: Stops levels that only pass their job down (cost with no judgement) and makes a frame look for what exists before building beside it
-status: in-progress
-stage: implement
+status: done
 dispatch: proposed
 priority: normal
 reporter: supervisor
@@ -15,6 +14,8 @@ created-at: "2026-12-24T14:29:26Z"
 claimed-at: "2026-12-24T14:29:34Z"
 claimed-by: task-loop:ANT-127
 session: 46e4689d-1418-4d4c-bbd8-5383b0d3717a
+delivered-at: "2026-12-24T14:42:50Z"
+closed-at: "2026-12-24T14:42:50Z"
 ---
 
 ## Description
@@ -47,6 +48,64 @@ What to change in `anthill-harness/`:
 ## Plan
 
 ## Evidence
+**2026-12-24T14:42:50Z** — task-loop:ANT-127
+.anthill/backlog/work/ANT-127/evidence.md: tests pass, acceptance 8 passed
+# Evidence — ANT-127
+
+Path: tested
+
+## Build gate (implementer, api.md)
+`npm run typecheck` in anthill-harness: exit 0 (tsc --noEmit).
+## Compile gate (test-writer, tests.md)
+`npm run typecheck` in anthill-harness: exit 0 (tsc --noEmit, no output after the script banner).
+## Tests (test-writer, tests.md)
+### Cases
+1. row-of-one T1: one live bet, descend without rivals refused once with the whole-want text, repeat succeeds -> acceptance line 2.
+2. row-of-one T2: two live bets, and a descend with rivals, get no refusal -> acceptance line 3.
+3. row-of-one T3: one live bet plus dead bets is a row of one -> acceptance line 4.
+4. row-of-one T4: read-only descent from a row of one asked once (api edge case).
+5. row-of-one T5: row-of-one question comes before the compared question; compared follows with "what is already there" -> spec Design order, acceptance line 5.
+6. compared T3b: first changing descent without compared refused with "what is already there" -> acceptance line 5.
+7. questionsSystem T9: new paragraph verbatim after "Look first" and before "Lay out what the want could mean"; row-of-one ending verbatim -> acceptance line 1.
+8. metrics (descent-engine): behaviour line shows row-of-one questions asked and followed-by-descent counts, both followed and not followed -> acceptance line 6.
+
+### Files
+- anthill-harness/test/descent.test.ts
+- anthill-harness/test/descent-engine.test.ts
+
+### Recipe
+unit: `PATH="$HOME/.local/node/current/bin:$PATH" npm test` in anthill-harness, no arguments (runs in full).
+
+## Test results (test-runner)
+Result: pass
+
+### Runs
+- unit | `PATH="$HOME/.local/node/current/bin:$PATH" npm test` in anthill-harness (no arguments) | exit 0 | passed 1020 | failed 0 | skipped 2 (1022 tests, 0 todo)
+
+## Acceptance checks (test-runner, test-report.md)
+1. passed — questionsSystem paragraph and row-of-one ending. command: `PATH="$HOME/.local/node/current/bin:$PATH" npm test` (recipe run) | exit 0 | cases 7 | tail:
+ℹ skipped 2
+ℹ todo 0
+ℹ duration_ms 16873.362541
+2. passed — row-of-one refusal, repeat succeeds. command: recipe run | exit 0 | cases 1 | tail: as above
+3. passed — two live bets, descend with rivals, no refusal. command: recipe run | exit 0 | cases 2 | tail: as above
+4. passed — row of one plus dead bets counts as a row of one. command: recipe run | exit 0 | cases 3 | tail: as above
+5. passed — first changing descent without compared refused with "what is already there". command: recipe run | exit 0 | cases 5, 6 | tail: as above
+6. passed — harness metrics behaviour line counts row-of-one questions. command: recipe run | exit 0 | cases 8 | tail: as above
+7. passed — npm run typecheck (exit 0) and npm test (recipe run, exit 0). command: `npm run typecheck` in anthill-harness | exit 0 | cases none | tail:
+> anthill-harness@0.0.0 typecheck
+> tsc --noEmit
+8. passed — DESCENT_SPEC.md and HARNESS_SPEC.md describe the row-of-one question. command: `grep -n "row of one\|row-of-one" DESCENT_SPEC.md HARNESS_SPEC.md` | exit 0 | cases none | tail:
+DESCENT_SPEC.md:81:not count) is refused once (`rowOneAsked`), and only when it is the frame's first descent (`descended` unset: no descent or trial sent yet), with the row-of-one question: this sends the
+DESCENT_SPEC.md:85:something like it. The `behaviour:` line counts row-of-one questions asked and those followed by a
+HARNESS_SPEC.md:1218:  <nothing> nothing; row-of-one questions <a> (<d> followed by a descent)`.
+
+## Commits (from api.md and tests.md)
+### api.md
+8428211
+
+### tests.md
+See git log for "ANT-127: tests".
 
 ## Log
 - 2026-12-24T14:29:26Z new by worker:46e4689d
@@ -59,3 +118,8 @@ What to change in `anthill-harness/`:
 - 2026-12-24T14:31:43Z stage write-tests by task-loop:ANT-127
 - 2026-12-24T14:34:36Z stage run-tests by task-loop:ANT-127
 - 2026-12-24T14:35:52Z stage implement by task-loop:ANT-127
+- 2026-12-24T14:41:42Z work --clear test-report by worker:46e4689d
+- 2026-12-24T14:41:54Z stage run-tests by task-loop:ANT-127
+- 2026-12-24T14:42:50Z stage deliver by task-loop:ANT-127
+- 2026-12-24T14:42:50Z deliver by task-loop:ANT-127
+- 2026-12-24T14:42:50Z close --done by worker:46e4689d: Row-of-one question on a first descent, compared question counts what exists, prompt paragraph; 1020 tests pass
