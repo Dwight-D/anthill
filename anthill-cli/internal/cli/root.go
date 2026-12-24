@@ -77,6 +77,7 @@ func newRootCommand(a *App) *cobra.Command {
 		a.newLockCommand(),
 		a.newSuperviseCommand(),
 		a.newTUICommand(),
+		a.newHarnessCommand(),
 	)
 	return cmd
 }
