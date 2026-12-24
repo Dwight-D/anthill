@@ -3,7 +3,7 @@ title: 'Harness: an adapter that runs frames on OpenAI''s agent runtime'
 summary: A second model adapter beside the Claude Agent SDK one, selected by config
 value: The same harness can be tried with other models, so the method can be told apart from the model
 status: in-progress
-stage: explore
+stage: research
 dispatch: proposed
 priority: normal
 reporter: supervisor
@@ -58,3 +58,4 @@ Open questions: which OpenAI runtime (Codex SDK/CLI or Agents SDK); ChatGPT logi
 - 2026-12-24T14:49:07Z plan research=needed spec=full test=unit note acceptance by worker:46e4689d
 - 2026-12-24T14:49:07Z claim (from new) by task-loop:ANT-128 (session 46e4689d…)
 - 2026-12-24T14:49:18Z stage explore by task-loop:ANT-128
+- 2026-12-24T14:49:42Z stage research by task-loop:ANT-128
