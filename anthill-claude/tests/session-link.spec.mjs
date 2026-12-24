@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -13,7 +13,8 @@ const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'scr
 const SESSION = 'efcb0f1d-e40f-4e32-b676-4ea7a5bd2be0'
 
 function sandbox({ withShim, shimExit = 0 }) {
-  const dir = mkdtempSync(join(tmpdir(), 'anthill hook '))
+  // realpath: on macOS the temp directory is a symlink (/var -> /private/var) and process.cwd() reports the target
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'anthill hook ')))
   const bin = join(dir, 'bin')
   const home = join(dir, 'home')
   const out = join(dir, 'argv.json')
@@ -123,7 +124,7 @@ test('missing anthill exits 0 silently and logs', () => {
   assert.equal(r.status, 0)
   assert.equal(r.stdout, '')
   assert.equal(r.stderr, '')
-  assert.match(readFileSync(s.log, 'utf8'), /^\d{4}-\d\d-\d\dT[\d:.]+Z anthill session link .* → anthill not found on PATH\n$/)
+  assert.match(readFileSync(s.log, 'utf8'), /^\d{4}-\d\d-\d\dT[\d:.]+Z anthill session link .* → (anthill not found on PATH|ENOENT spawnSync anthill ENOENT)\n$/) // off Windows the OS resolves the name, so the spawn error is logged
 })
 
 test('a failing anthill (older CLI, unknown verb) exits 0 silently and logs', () => {
