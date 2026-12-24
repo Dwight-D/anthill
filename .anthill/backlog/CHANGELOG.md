@@ -6,6 +6,8 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-24 ANT-119 — done: Test rewrote a file with same-size content (racy git); now writes a different length
+- 2026-12-24 ANT-121 — done: Trial built: descend with rivals, compared question; 939 tests pass; docs describe it as built
 - 2026-12-23 ANT-118 — done: Delivered by the task loop (919 tests pass); controller checked both specs describe readings and the optional surprise
 - 2026-12-23 ANT-115 — done: Delivered by the task loop (908 tests pass, 6 of 6 acceptance); read-only now means may run, may not change the project
 - 2026-12-23 ANT-114 — done: Delivered by the task loop (904 tests pass); controller probe bets-probe1 passed: root laid out 5 bets, 3 of 3 descents carried an expectation, 2 restatements changed the row

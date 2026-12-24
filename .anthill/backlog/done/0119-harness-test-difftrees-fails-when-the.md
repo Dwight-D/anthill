@@ -1,12 +1,13 @@
 ---
 title: Harness test diffTrees fails when the anthill checkout has uncommitted changes
 value: The test suite can be trusted while work is in progress
-status: new
+status: done
 dispatch: proposed
 priority: normal
 reporter: worker
 hint: bugs
 created-at: "2026-12-23T21:10:53Z"
+closed-at: "2026-12-24T08:57:33Z"
 ---
 
 ## Description
@@ -26,3 +27,4 @@ Where: `anthill-harness/test/` (search for the test name). To trigger: edit any 
 
 ## Log
 - 2026-12-23T21:10:53Z new by worker:46e4689d
+- 2026-12-24T08:57:33Z close --done (from new) by worker:46e4689d: Test rewrote a file with same-size content (racy git); now writes a different length
