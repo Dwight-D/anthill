@@ -237,6 +237,11 @@ earlier versions of the concepts.
   the whole that found what each part had missed. The row was worked as a list in one pass, with
   no variants compared (`2026-12-24-bh-polish2.md`).
 
+- With the trial, a top frame compared three different concepts before building one, and chose on
+  facts the rivals brought back that were not in its first picture. The question on a first build
+  got reasons, not stock answers. The rivals were paper designs; a trial of small built versions
+  has not been seen (`2026-12-24-bh-solo1.md`).
+
 ## 6. Open, in order of importance
 
 0. **The trial, built (ANT-121).** To watch: stock answers to the `compared` question; rivals that

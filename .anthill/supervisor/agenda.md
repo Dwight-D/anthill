@@ -131,7 +131,9 @@ ung3\patches`,
   idea, just enough to test, picked by a coherent theory of why it will be good and what to
   include and leave out; more prototypes are allowed, not required. This is the run that should
   show the trial (ANT-121): different concepts compared before one is built.
-  Running since 2026-12-24 08:57Z; it held a trial of three concepts and chose Holdfast.
+  Finished 2026-12-24 at $10.04, want-met: Holdfast mode playable from the main menu, on branch
+  `bh-solo1`. Record `anthill-harness/analysis/2026-12-24-bh-solo1.md`. `bh-solo2` (warband)
+  started 2026-12-24 11:00Z.
 - **After `bh-solo1` succeeds (user, 2026-12-24): let it try the warband mode too.** "It can add
   progression systems and equipment modifiers or whatever it wants to make it more interesting."
   A finished run cannot be continued, so this is a new run on the same checkout.
