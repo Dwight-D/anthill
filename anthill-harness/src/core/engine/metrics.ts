@@ -82,6 +82,9 @@ export interface FrameMetrics {
   trial?: string;
   rival?: number;
   compared?: string;
+  /** The row-of-one question was put to this frame, and whether a descent followed. */
+  rowOneAsked?: boolean;
+  rowOneDescended?: boolean;
   model: string;
   task?: string;
   parent?: string;
@@ -124,6 +127,8 @@ export interface LeadMetrics {
     rivals: number;
     comparedNamed: number;
     comparedNothing: number;
+    rowOneAsked: number;
+    rowOneDescended: number;
   };
   map: { concepts: number; relations: number; kinds: number };
   decisions: number;
@@ -379,6 +384,7 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
       ...(Array.isArray(f.trials) && f.trials.length > 0 ? { trials: f.trials.length } : {}),
       ...(f.descent?.trial ? { trial: f.descent.trial.id, rival: f.descent.trial.index } : {}),
       ...(typeof f.descent?.compared === 'string' && f.descent.compared !== '' ? { compared: f.descent.compared } : {}),
+      ...(f.rowOneAsked ? { rowOneAsked: true, rowOneDescended: (kids.get(f.id) ?? []).some((k) => k.descent !== undefined) } : {}),
       ...(f.answer && typeof f.answer.surprise === 'string' ? { surprise: f.answer.surprise } : {}),
       ...(f.answer && typeof f.answer.ground === 'string' ? { ground: f.answer.ground } : {}),
       model: models[f.tier],
@@ -444,6 +450,8 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
     rivals: 0,
     comparedNamed: 0,
     comparedNothing: 0,
+    rowOneAsked: 0,
+    rowOneDescended: 0,
   };
   const visit = (fm: FrameMetrics): void => {
     restatements += fm.restatements ?? 0;
@@ -459,6 +467,10 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
     if (fm.compared) {
       if (comparedKind(fm.compared) === 'nothing') behaviour.comparedNothing += 1;
       else behaviour.comparedNamed += 1;
+    }
+    if (fm.rowOneAsked) {
+      behaviour.rowOneAsked += 1;
+      if (fm.rowOneDescended) behaviour.rowOneDescended += 1;
     }
     if (fm.ground !== undefined) behaviour.answers += 1;
     if (fm.surprise !== undefined && isSurprise(fm.surprise)) behaviour.surprised += 1;
@@ -624,7 +636,7 @@ export function formatMetrics(r: MetricsReport): string {
     const g = bh.grounds;
     out.push(
       `behaviour: descents ${bh.descents} (${bh.withExpectation} with an expectation); answers ${bh.answers} (${bh.surprised} with a surprise); restatements ${bh.restatements} (${bh.rowChanges} changed the row); readings stated in ${bh.withReadings} frames; ` +
-        `returns want-met ${g['want-met']}, worth-spent ${g['worth-spent']}, want-no-longer-holds ${g['want-no-longer-holds']}, nothing-worth-its-cost ${g['nothing-worth-its-cost']} (early ${bh.early}); trials ${bh.trials} (${bh.rivals} rivals); compared ${bh.comparedNamed} named, ${bh.comparedNothing} nothing`,
+        `returns want-met ${g['want-met']}, worth-spent ${g['worth-spent']}, want-no-longer-holds ${g['want-no-longer-holds']}, nothing-worth-its-cost ${g['nothing-worth-its-cost']} (early ${bh.early}); trials ${bh.trials} (${bh.rivals} rivals); compared ${bh.comparedNamed} named, ${bh.comparedNothing} nothing; row-of-one questions ${bh.rowOneAsked} (${bh.rowOneDescended} followed by a descent)`,
     );
   }
   const j = r.judging;

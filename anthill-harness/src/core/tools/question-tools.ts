@@ -218,7 +218,7 @@ export function descendTool(deps: ToolDeps): ToolDef {
       'tier: small, medium or large; it picks the model only, by how hard the bet is and by cost. The child runs on the medium model unless you pass a tier. scope: where to read. refs: files the child needs. ' +
       'A read-only child has the shell but no edit or write tool and must write anything it needs outside the project (a temporary directory); its answer is refused while the work tree differs from how it found it, and it never commits. ' +
       'rivals: instead of bet and expect, 2 or 3 bets of your row, each with its own expect, sent down as one trial: the children run one after another, each from your context as it stood, each read-only (a small version in its scratch directory, nothing kept in the project); their answers come back together in one message, and you restate before your next descent. ' +
-      'compared: on your first descent that may change things, what this way was compared against, or "nothing, because ..."; without it, and with no trial held, that descent is refused once with the question. ' +
+      'compared: on your first descent that may change things, what this way was compared against, counting what is already there that does something like it, or "nothing, because ..."; without it, and with no trial held, that descent is refused once with the question. ' +
       'It ends your cycle; the answer opens your next one. Restate your frame after each answer before you descend again.',
     schema: {
       bet: z.string().min(1).optional(),
@@ -308,6 +308,12 @@ export function descendTool(deps: ToolDeps): ToolDef {
       if (from === 'context' && caller.anchor && caller.anchor.contextTokens >= limitsOf(deps).soft) {
         return fail(trial ? 'your context is too large to fork; answer, or descend with one bet from line' : 'your context is too large to fork; descend with from: "line", or answer');
       }
+      if (!trial && !caller.rowOneAsked && betCounts(row).bets - betCounts(row).dead === 1) {
+        await deps.frames.update(caller.id, { rowOneAsked: true });
+        return fail(
+          'This sends your whole want down: your row holds one bet that is not dead. Do the work yourself, or lay out what else you could do (restate your row); descend again if you still mean it.',
+        );
+      }
       const compared = typeof a.compared === 'string' && a.compared.trim() ? a.compared.trim() : undefined;
       if (!trial && !readOnly && !compared && !caller.compareAsked && !(caller.trials && caller.trials.length > 0)) {
         const kids = await deps.frames.list();
@@ -315,7 +321,7 @@ export function descendTool(deps: ToolDeps): ToolDef {
         if (!changing) {
           await deps.frames.update(caller.id, { compareAsked: true });
           return fail(
-            'Before you send a child to build: what did you compare this way against? Give compared: the ways you set it against, or "nothing, because ..." when the choice carries little, can be judged without seeing it, or a small version would cost as much as the thing.',
+            'Before you send a child to build: what did you compare this way against, counting what is already there that does something like it? Give compared: the ways you set it against, including what already exists, or "nothing, because ..." when the choice carries little, can be judged without seeing it, or a small version would cost as much as the thing.',
           );
         }
       }

@@ -179,6 +179,8 @@ export interface FrameRecord {
   trials?: Trial[];
   /** Questions mode: the `compared` question was put once. */
   compareAsked?: boolean;
+  /** Questions mode: the row-of-one question was put once. */
+  rowOneAsked?: boolean;
   createdAt: string;
   endedAt?: string;
 }

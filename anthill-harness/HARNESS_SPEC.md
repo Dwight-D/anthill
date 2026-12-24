@@ -1215,7 +1215,12 @@ two groups of tools.
 - **line.md.** `holds trial` and `trial ... delivered` entries; rival tag `rival i of n`;
   `Compared:` line.
 - **Metrics.** The `behaviour:` line appends `trials <t> (<r> rivals); compared <named> named,
-  <nothing> nothing`.
+  <nothing> nothing; row-of-one questions <a> (<d> followed by a descent)`.
+- **Row-of-one question.** `descend` without `rivals`, by a frame with `rowOneAsked` unset whose
+  row (`betCounts`: bets minus dead) holds exactly one live bet, sets `rowOneAsked` and is refused
+  with the whole-want question; the repeat goes through. It runs before the `compared` gate. The
+  `compared` question reads "what did you compare this way against, counting what is already
+  there that does something like it?".
 
 ### 6.2 Frame toolset (background, root, step frames)
 
