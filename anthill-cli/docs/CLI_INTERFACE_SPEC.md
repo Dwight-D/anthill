@@ -449,6 +449,22 @@ index otherwise. Preconditions are the verbs' own (approve requires `idea`,
 done requires `in-progress`); violations surface in the status bar, exactly
 as the CLI would exit non-zero.
 
+### Harness watch — `anthill harness watch`
+
+A separate full-screen view (not a mode of `anthill tui`) over a harness run,
+read through the inspector server; a viewer only, it mutates nothing and needs
+no `.anthill/`. Layout, top to bottom: the run strip, the stack (one block per
+open frame, root first, with its want, bar, row, doing-now lines, trial and
+rivals side by side), the time strip, and the three side sections (came back,
+needs a person, alerts) as a right-hand column from 120 columns, below the
+time strip when narrower; a status line shows the update mode. Keys: up/down
+(j/k) select a frame, pgup/pgdown scroll, `enter` opens the frame's detail
+(state versions, expected beside came back), `esc` closes, `r` picks a run,
+`?` help, `q` quits. Updates: a live run is followed on the server's event
+stream (a refresh one second after an event); if the stream fails, the view
+polls every 2s. A finished run is shown once. `anthill harness summary`
+prints the plain-text summary instead.
+
 ---
 
 ## 6. Storage decision — sqlite index

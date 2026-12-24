@@ -172,6 +172,27 @@ edits. `--json`: `{ "root", "dry_run", "skills_mode", "skills_install",
 
 Prints `anthill <version>`; `--json`: `{ "version": "<version>" }`. Exit 0.
 
+### `anthill harness watch [run] [--url U]` | `summary [run] [--url U]`
+
+Viewers of a harness run, read through the inspector server (`anthill-harness
+serve`, default `http://127.0.0.1:4711`). Neither needs an `.anthill/` root and
+neither changes anything. `run` is a key, a name or a run id; omitted, the
+newest live run, else the newest. If the server is not running, both fail with
+one line naming the start hint (`start it in anthill-harness/: npm run harness
+-- serve --runs <root>`).
+
+- `watch`: full-screen live view (run strip, stack of open frames with rows and
+  rivals, time strip, came back / needs a person / alerts). It follows the
+  server's event stream and falls back to polling every 2s. Keys: up/down
+  (j/k) select or scroll, pgup/pgdown scroll, `enter` opens the frame's detail,
+  `esc` closes, `r` picks another run, `?` help, `q` quits. Needs an
+  interactive terminal.
+- `summary`: prints the server's plain-text run summary; `--json` prints the
+  server's JSON.
+
+Exit 0; 1 server unreachable; 2 usage (bad `--url`, or `watch` without a
+terminal); 4 unknown run.
+
 ### Retired commands
 
 `anthill scaffold` and `anthill sync` are hidden commands that exit 2:
@@ -235,6 +256,9 @@ conceptually separate:
    guarding and stamping every transition. The skills invoke its `backlog`
    verbs directly; `.anthill/backlog/bindings.md` summarizes them for the
    project.
+
+3. **Read-only viewer of harness runs** — `harness watch` and `harness summary`
+   read the harness's inspector server and write nothing.
 
 `doctor` is the one command spanning both roles, reported as two labeled
 sections.
