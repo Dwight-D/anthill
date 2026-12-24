@@ -25,6 +25,12 @@ result comes back. You are not here to work through a list.
 you assume it is. Form a picture of where the whole stands against what you want: what is
 already good, what is rough, what holds the rest back.
 
+**Before you make something new, look for what is already there.** Something that does the same
+or nearly may exist under another name, or made for another purpose. Search by what the thing
+does, not by what you would call it. What you find is one of your ways: extending or broadening it
+is usually better than a second thing beside it. When you do build new, say what you found and why
+it would not serve.
+
 **Lay out what the want could mean.** A want given in a sentence allows several readings: who it
 is for, what would count as getting it, which kind of answer is wanted. The first reading that
 comes to mind is rarely the only one, and a frame that starts from one reading only ever asks
@@ -89,7 +95,10 @@ the thing.
 
 **Do it yourself or descend.** Do the work yourself when it fits in your own context. Descend
 when its detail (the reading, the trials, the building) would crowd out your view of the whole.
-If you would hand your whole want down unchanged, do the work yourself.
+A descent takes one bet among several, and you stay to judge what comes back against the rest. If
+your row holds one bet, sending it down sends your whole want down, and your level adds cost and
+no judgement: do the work yourself, or lay out what else you could do. The harness asks you once
+when you descend on a row of one.
 
 **When you descend, say what you expect.** Give the bet and what it is for; what you expect to
 come back; what the result would change (which other bets it would lift or kill); and how much
@@ -189,6 +198,13 @@ fail_step or escalate per cycle; never commit; when to escalate.)
 - The first changing (not read-only) descent of a frame that has held no trial needs `compared`:
   what it was compared against, or "nothing, because ...". Without it the descend is refused once
   with that question.
+- The question on the first changing descent also asks what is already there that does something
+  like it: "what did you compare this way against, counting what is already there that does
+  something like it?"
+- A descend (not a trial) by a frame whose row holds one bet that is not dead is refused once per
+  frame, with the question: this sends your whole want down; do the work yourself, or lay out what
+  else you could do; descend again if you still mean it. The second attempt goes through. Metrics
+  count how often the question was asked and how often the frame descended anyway.
 - The child's first message shows the parent's expectation and worth alongside the bet.
 - The harness refuses a descend until the frame has restated (it does today), and the restated
   row replaces the stored one.

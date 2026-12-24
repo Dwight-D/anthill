@@ -65,6 +65,13 @@ what is missing is another; a row of repairs only is too narrow. The bets a fram
 *row*. A row has no order and is not a queue. It comes from a look at the material, not from
 assumption, and it is written again at every restatement.
 
+What is already there is always one of the ways. Before a bet to make something new, the frame
+looks for what exists that does the same or nearly, under another name or made for another
+purpose, and searches by what the thing does, not by the name it would give it. Extending or
+broadening what is there is weighed against building new; a second thing beside the first is the
+costlier choice more often than it looks. This holds for any material: a mechanic in a game, a
+section of a document, a message in a campaign.
+
 **Descend.** Taking one bet down to a level below. The frame says four things:
 
 - the bet, and what it is for;
@@ -72,6 +79,11 @@ assumption, and it is written again at every restatement.
 - what the result would change: which other bets it would lift or kill;
 - how much it is worth: come back when it is settled or when that much effort is spent,
   whichever is first.
+
+A descent takes one bet among several. A frame whose row holds a single bet has nothing to judge
+between: sending that bet down sends its whole want down, and the level adds cost and no
+judgement. Such a frame does the work itself, or lays out what else it could do. The harness asks
+once when a frame descends on a row of one.
 
 The expectation is the frame's own guess. It does not bind the child and is not a test the child
 passes or fails. It exists so that the frame can be surprised.
@@ -246,10 +258,18 @@ earlier versions of the concepts.
   interesting). The same run showed wasted depth: two levels in a row handed their whole job to
   one child (`2026-12-24-bh-solo2.md`).
 
+- The scout looked for what its bet needed under the name it had given it ("companion orders")
+  and reported that nothing existed; a later level then built orders beside a command system the
+  game already had (told by the user, 2026-12-24). In three places a frame with one bet on its
+  row sent it down within seconds and with no work of its own (bh-solo2, lines 29-56 and 144-213).
+  Both now have a line in the prompt, and the second a question from the harness.
+
 ## 6. Open, in order of importance
 
 0. **The trial, built (ANT-121).** To watch: stock answers to the `compared` question; rivals that
    are shades of one idea; trials used so often that they cost more than they decide.
+   Also to watch: whether frames now find what exists before building beside it, and whether the
+   question on a row of one stops pass-through levels without stopping descents that are right.
 1. **Comparing before committing.** Not seen in any run: each part is designed in a sentence
    and built. The trial (item 0) is the answer on trial. Ambition, the earlier first question, is
    answered for now: with eyes, taste and the higher standard a frame went the whole way
