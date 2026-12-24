@@ -97,6 +97,22 @@ export class FakeAppServer implements AppServerTransport {
     for (const h of this.closeHandlers) h(reason);
   }
 
+  /** Sends a server request to the client (as the app-server would) and returns its answer. */
+  serverCall(method: string, params: unknown): Promise<unknown> {
+    if (!this.serverRequest) return Promise.reject(new Error('no server-request handler registered'));
+    return this.serverRequest(method, params);
+  }
+
+  /** Emits a notification to the client (as the app-server would). */
+  notifyClient(method: string, params: unknown): void {
+    this.emit(method, params);
+  }
+
+  /** Requests sent with `method`, in order. */
+  requestsOf(method: string): Record<string, unknown>[] {
+    return this.requests.filter((r) => r.method === method).map((r) => (r.params ?? {}) as Record<string, unknown>);
+  }
+
   /** Waits until every started turn has finished playing. */
   async settle(): Promise<void> {
     while (this.running.size) await Promise.all([...this.running.values()]);
