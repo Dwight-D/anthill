@@ -207,7 +207,11 @@ func renderWatchBody(v *inspector.View, sel string, width int) ([]string, map[st
 		left = append(left, "")
 		left = append(left, renderTimeStrip(v.TimeStrip, selFrame(sel), main)...)
 		right, ranch := renderSide(v, sel, side, len(left))
+		right, remap := alignSideHeadings(right, left)
 		for k, n := range ranch {
+			if m, ok := remap[n]; ok {
+				n = m
+			}
 			anchors[k] = n
 		}
 		n := len(left)
@@ -237,6 +241,33 @@ func renderWatchBody(v *inspector.View, sel string, width int) ([]string, map[st
 		anchors[k] = base + n
 	}
 	return append(lines, side...), anchors
+}
+
+// alignSideHeadings moves the side headings so each shares a line with
+// non-blank main-column text: it drops the blank line above a heading that
+// lands on a blank or missing main line, else pads until one does. It returns
+// the new lines and a map from old to new line index.
+func alignSideHeadings(right, left []string) ([]string, map[int]int) {
+	remap := map[int]int{}
+	var out []string
+	filled := func(i int) bool { return i < len(left) && strings.TrimSpace(left[i]) != "" }
+	for i, l := range right {
+		switch strings.TrimSpace(xansi.Strip(l)) {
+		case "Came back", "Needs a person", "Alerts":
+			if !filled(len(out)) {
+				if n := len(out); n > 0 && strings.TrimSpace(out[n-1]) == "" && filled(n-1) {
+					out = out[:n-1]
+				} else {
+					for len(out) < len(left) && !filled(len(out)) {
+						out = append(out, "")
+					}
+				}
+			}
+		}
+		remap[i] = len(out)
+		out = append(out, l)
+	}
+	return out, remap
 }
 
 // renderStack is one block per path level, root first.
