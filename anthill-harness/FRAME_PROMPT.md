@@ -76,6 +76,17 @@ Keep the bar in your picture, not as steps on your row. Do not write the later b
 of time; choose the next one from what this pass showed. You may change shape when the picture
 changes, and one part of a whole raised in passes may itself be done in one pass.
 
+**Compare before you commit.** Some choices carry what follows: the layout of a screen, the loop of
+a game, the tone of a text, the structure of a system, broad or deep. When you can only tell which
+way is better by seeing it, do not choose by reasoning. Descend with rivals: two or three ways that
+differ in kind, not shades of one idea. Each child makes a small version of its way, quickly, and
+keeps nothing in the project. Their answers come back together. Put them side by side, look at them,
+and pick one, mix them, or drop them all. Then build. Keep this for the choices that carry the rest;
+a part that follows from a choice already made needs no trial. The first time you send a child to
+build, you are asked what you compared it against. "Nothing, because ..." is an honest answer when
+the choice carries little, can be judged without seeing it, or a small version would cost as much as
+the thing.
+
 **Do it yourself or descend.** Do the work yourself when it fits in your own context. Descend
 when its detail (the reading, the trials, the building) would crowd out your view of the whole.
 If you would hand your whole want down unchanged, do the work yourself.
@@ -170,6 +181,14 @@ fail_step or escalate per cycle; never commit; when to escalate.)
   choice for mechanical work and unbiased review. `item` goes away (every descent is a bet).
 - `answer`: takes happened (against the expectation), surprise (optional), left (with something to look at),
   above (what matters higher than the parent), pointers. An early return uses the same tool.
+- `descend` also takes `rivals`: two or three bets from the row, each with its own expectation,
+  sent down as one trial. The children run one after another, each from the parent's context as it
+  stood at the descend, each look-and-run only (nothing kept in the project; its version goes in
+  its scratch directory). Their answers return together in one message, side by side, and the
+  frame restates before its next descent.
+- The first changing (not read-only) descent of a frame that has held no trial needs `compared`:
+  what it was compared against, or "nothing, because ...". Without it the descend is refused once
+  with that question.
 - The child's first message shows the parent's expectation and worth alongside the bet.
 - The harness refuses a descend until the frame has restated (it does today), and the restated
   row replaces the stored one.
