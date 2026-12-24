@@ -1,4 +1,4 @@
-import { DEFAULT_CONFIG, mergeConfig, type HarnessConfig, type Price, type PriceTable } from '../../config.ts';
+import { DEFAULT_CONFIG, mergeConfig, tierModels, type HarnessConfig, type Price, type PriceTable } from '../../config.ts';
 import { systemClock } from '../clock.ts';
 import type { Tier, TokenCounts } from '../provider.ts';
 import { readTextIfExists } from '../fsutil.ts';
@@ -291,7 +291,7 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
   const tasks = await createTaskStore(runDir, systemClock).list();
   // the snapshot is read leniently: reporting must work on any stored run
   const config = mergeConfig(DEFAULT_CONFIG as unknown as Record<string, unknown>, run.config as unknown as Record<string, unknown>) as unknown as HarnessConfig;
-  const models = config.tiers.claude;
+  const models = tierModels(config);
   const table: PriceTable = config.prices;
   const unpriced = new Set<string>();
   const priceOfTier = (tier: Tier): Price | undefined => {

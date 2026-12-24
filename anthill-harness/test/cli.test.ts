@@ -895,3 +895,24 @@ test('serve with a bad --port is a usage error', async () => {
     assert.equal(await c.go(['serve', '--runs', c.runsDir, '--port', 'abc']), EXIT.usage);
   });
 });
+
+// ---------------------------------------------------------------- provider gate (ANT-128)
+
+test('run with config provider fake and no injected provider is refused, naming claude and openai', async () => {
+  await withCli(happy(), async (c) => {
+    const cfg = join(c.dir, 'fake-provider.json');
+    writeFileSync(cfg, JSON.stringify({ provider: 'fake' }));
+    const code = await main(['run', 'Build the widget now', '--config', cfg], {
+      git: okGit,
+      clock: fixedClock('2026-12-20T22:40:00.000Z', 1000),
+      cwd: c.workdir,
+      stdout: (t) => void c.out.push(t),
+      stderr: (t) => void c.err.push(t),
+      retryDelayMs: 0,
+      signals: false,
+    });
+    assert.equal(code, EXIT.usage);
+    assert.match(c.stderr(), /provider "fake" is not available on the command line; only "claude" and "openai" are/);
+    assert.equal(c.runDirs().length, 0, 'no run was started');
+  });
+});

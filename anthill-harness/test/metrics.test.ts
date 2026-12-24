@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DEFAULT_CONFIG, type HarnessConfig } from '../src/config.ts';
+import { DEFAULT_CONFIG, OPENAI_DEFAULT_PRICES, OPENAI_DEFAULT_TIERS, withDefaults, type HarnessConfig } from '../src/config.ts';
 import type { Clock } from '../src/core/clock.ts';
 import type { Tier } from '../src/core/provider.ts';
 import { buildMetrics, formatMetrics, priceFor, summaryLine, usdOf, type MetricsReport } from '../src/core/engine/metrics.ts';
@@ -557,4 +557,30 @@ test('delegation counters show in the text report, summaryLine and JSON', async 
     {},
     addDelegationEvents,
   );
+});
+
+// ------------------------------------------------------------------ openai provider (ANT-128)
+
+test('an openai-provider run is priced with the openai tiers and prices', async () => {
+  const config = withDefaults({ ...DEFAULT_CONFIG, provider: 'openai' });
+  await withMetrics(
+    (r) => {
+      for (const t of ['small', 'medium', 'large'] as const) {
+        assert.equal(r.prices[t].model, OPENAI_DEFAULT_TIERS[t], t);
+        assert.deepEqual(r.prices[t].price, OPENAI_DEFAULT_PRICES[OPENAI_DEFAULT_TIERS[t]], t);
+        near(r.byTier[t].usd, usdOf(r.byTier[t].tokens, OPENAI_DEFAULT_PRICES[OPENAI_DEFAULT_TIERS[t]]), t);
+      }
+      assert.deepEqual(r.unpriced, []);
+      assert.ok(r.total.usd > 0);
+      // large F-0001 + F-0002: (50+130) input, 6000 cacheRead, 100 cacheWrite, (5+260) output
+      near(r.byTier.large.usd, (180 * 8 + 6000 * 0.4 + 100 * 10 + 265 * 40) / 1_000_000, 'large by hand');
+    },
+    { config },
+  );
+});
+
+test('a claude run is still priced with the claude tiers', async () => {
+  await withMetrics((r) => {
+    assert.equal(r.prices.large.model, DEFAULT_CONFIG.tiers.claude.large);
+  });
 });

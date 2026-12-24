@@ -435,7 +435,8 @@ export function timeStrip(c: Ctx, onPath: Set<string>): TimeStrip {
   }
   // cumulative cost from usage events at the configured prices
   const table = snap.run.config?.prices ?? {};
-  const models = snap.run.config?.tiers?.claude ?? {};
+  const cfg = snap.run.config;
+  const models = (cfg?.provider === 'openai' ? cfg?.tiers?.openai : cfg?.tiers?.claude) ?? {};
   const pts: { ts: string; usd: number }[] = [];
   let sum = 0;
   for (const e of snap.events) {

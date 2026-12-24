@@ -11,7 +11,6 @@ import type { Git } from './core/git.ts';
 import type { AgentProvider } from './core/provider.ts';
 import type { HarnessEvent } from './core/store/event-log.ts';
 import { createFreshRunner } from './core/tools/fresh-runner.ts';
-import type { ClaudeProvider } from './providers/claude/claude-provider.ts';
 import { createProvider } from './providers/index.ts';
 
 /** The harness source's git commit (HEAD), or null when it is not a checkout. */
@@ -68,6 +67,6 @@ export async function buildHarness(config: HarnessConfig, opts: HarnessOptions):
       await appendFile(join(dir, 'runs.jsonl'), JSON.stringify(summaryLine(report, { commit: await harnessCommit() })) + '\n', 'utf8');
     },
   });
-  if (provider.id === 'claude') (provider as ClaudeProvider).bindRunDir(() => engine.runDir);
+  provider.bindRunDir?.(() => engine.runDir);
   return { engine, provider, close: () => provider.close() };
 }

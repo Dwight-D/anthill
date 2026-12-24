@@ -219,8 +219,10 @@ function configFor(p: Parsed, workdir: string, deps: CliDeps, cwd: string): Harn
   if (tier !== undefined) flags.models = { frame: tier };
   if (deps.provider) flags.provider = deps.provider.id;
   const config = loadConfig({ workdir, ...configFileOpt(p), flags });
-  if (!deps.provider && config.provider !== 'claude') {
-    throw new ConfigError(`provider "${config.provider}" is not available on the command line; only "claude" is`);
+  if (!deps.provider && config.provider !== 'claude' && config.provider !== 'openai') {
+    throw new ConfigError(
+      `provider "${config.provider}" is not available on the command line; only "claude" and "openai" are`,
+    );
   }
   return config;
 }
@@ -500,8 +502,10 @@ async function resumeRun(
   const record = await createRunStore(runDir, deps.clock ?? systemClock).load();
   // the snapshot is the config of the run; parse again so a corrupt snapshot is a config error
   const config = withDefaults(record.config);
-  if (!deps.provider && config.provider !== 'claude') {
-    throw new ConfigError(`provider "${config.provider}" is not available on the command line; only "claude" is`);
+  if (!deps.provider && config.provider !== 'claude' && config.provider !== 'openai') {
+    throw new ConfigError(
+      `provider "${config.provider}" is not available on the command line; only "claude" and "openai" are`,
+    );
   }
   if (answerOnly && record.status !== 'escalated') {
     throw new UsageError(`run ${record.id} is ${record.status}; answer needs an escalated run (use resume)`);

@@ -159,6 +159,7 @@ targets and never walk into it).
             cli.ts (composition root) ── app.ts ── config.ts
                     │                       │
                     │                       ├── providers/index.ts ── providers/claude/*  (only SDK importer)
+                    │                       │                     ├── providers/openai/*  (Codex app-server)
                     │                       │                     └── providers/fake/*
                     ▼                       ▼
    core/engine/stack-engine.ts ── core/engine/frame-runner.ts ── AgentProvider (core/provider.ts)
@@ -172,6 +173,10 @@ Dependency rules (enforced by `test/isolation.test.ts`):
 - Nothing under `src/core/` imports `@anthropic-ai/*` or anything under
   `src/providers/`.
 - Only files under `src/providers/claude/` import `@anthropic-ai/claude-agent-sdk`.
+- Only files under `src/providers/openai/` name `@openai/*` (the `@openai/codex` package is named
+  in `transport.ts` alone).
+- Providers do not import each other's directories (`providers/openai/` never imports
+  `providers/claude/`, and the reverse).
 - Providers import core types (`core/provider.ts`, `core/tokens.ts`) and
   nothing else from core.
 - `src/app.ts` and `src/cli.ts` are the composition root: they may import
@@ -248,6 +253,13 @@ anthill-harness/
         continuation.ts         anchor capture (getSessionMessages), fork options, refusal detection
         hooks.ts                PostToolUse: output guard + endFrame guard
         integrity.ts            system/init check, subscription assertion, env scrub
+      openai/                   the OpenAI provider on the Codex app-server (§9a)
+        openai-provider.ts      OpenAIProvider, OpenAIRun (one run = one Codex turn)
+        transport.ts            AppServerTransport, JsonRpcError, spawnAppServer() (JSON-RPC over stdio)
+        protocol.ts             hand-written wire types (checked against `codex app-server generate-ts`)
+        mapping.ts              foldPrompt, mapUsage, continuation, sandbox, isolation config, env, turn errors
+        tools.ts                dynamicToolSpecs(), runDynamicTool()
+        integrity.ts            ChatGPT account, no MCP servers, model assertions
   web/inspector/                index.html, app.js, style.css: the web view served by `serve` (no build step)
   test/
     (per wave, §14)
@@ -384,6 +396,8 @@ export interface AgentProvider {
   readonly id: string;
   readonly capabilities: ProviderCapabilities;
   runFrame(req: FrameRequest): FrameRun;
+  /** Supplies `ToolContext.runDir` to tool handlers (optional). */
+  bindRunDir?(get: () => string | undefined): void;
   /** Release processes/sessions held by the provider. */
   close(): Promise<void>;
 }
@@ -1969,6 +1983,111 @@ anchors of a resumable run live in them).
 
 ---
 
+## 9a. Adapter boundary and the OpenAI provider (`src/providers/openai/`)
+
+### 9a.1 The boundary
+Everything model-specific lives in one directory under `src/providers/`; the core sees only
+`AgentProvider` (§4.1). Every adapter owns:
+- the seam rules 4.1.1-6 (continuation without mutation, prompt folding, one `usage` per request
+  at its end, frame-ending tools, the output guard, `done` last and once);
+- sign-in: the user's subscription login, never an API key; a wrong sign-in is a
+  `ProviderIntegrityError` (exit 5);
+- isolation: the user's own agent config (instructions files, MCP servers, plugins, sub-agents,
+  web search, auto-compaction) stays out of harness frames;
+- the tool encoding: how a `ToolDef` reaches the runtime and how a refusal comes back as a tool error.
+
+`app.ts` calls `provider.bindRunDir?.(() => engine.runDir)` for any provider. `createProvider`
+loads an adapter module on demand, so a runtime package is imported only when it is used.
+
+### 9a.2 Runtime and sign-in
+The `openai` provider runs on the Codex app-server (`codex app-server`, JSON-RPC over stdio,
+newline-delimited JSON without a `jsonrpc` field) from `@openai/codex` pinned at `0.180.0`. One
+process per provider instance, started lazily on the first `runFrame`, carries every run; messages
+are routed to runs by thread id. The binary is the package's `bin.codex` run with
+`process.execPath`, or `openai.codexPath`. Arguments: `app-server --forced-login-method chatgpt`.
+The child's environment drops `CODEX_API_KEY`, `CODEX_ACCESS_TOKEN` and `OPENAI_API_KEY`.
+
+Session start (once): `initialize` with `capabilities.experimentalApi: true` (dynamic tools are
+experimental), the `initialized` notification, then `account/read`. An account other than
+`type: "chatgpt"` (an API key, or no sign-in) throws `ProviderIntegrityError` naming
+`npx codex login` (one browser sign-in, from `anthill-harness/`).
+
+### 9a.3 Tools, run and continuation
+Harness tools are dynamic tools: `thread/start.dynamicTools = [{type:'function', name,
+description, inputSchema: z.toJSONSchema(z.object(schema))}]`. A call arrives as the server
+request `item/tool/call`; the adapter runs it like the Claude adapter's `runToolDef` (invalid
+arguments, a handler throw, a domain `isError`, "frame already ending") and answers
+`{contentItems:[{type:'inputText', text}], success: !isError}`, so a refusal reaches the model as a
+failed tool call with its text. The client reads each incoming line without waiting on an earlier
+tool handler: a handler may run a whole nested run over the same connection.
+
+One run is one Codex turn:
+- without a continuation: `thread/start` (`baseInstructions: system`, `dynamicTools`, `model`,
+  `cwd`, `sandbox`, `approvalPolicy: 'never'`, `config`: §9a.5), then `turn/start` with
+  `foldPrompt(req)`;
+- with a continuation `{provider:'openai', opaque:{threadId, turnId, tools}}`: `thread/fork
+  {threadId, lastTurnId: turnId}` (the source thread is not changed), then `turn/start` with
+  `append`. A foreign or malformed token, or a JSON-RPC error from `thread/fork`, is
+  `ContinuationRejected` before any event (§5.6);
+- `turn/start` also sets `model`, `cwd`, `sandboxPolicy`, `approvalPolicy` and `effort`
+  (`openai.reasoningEffort`) per turn, since a fork can run another tier and other rights.
+
+`done.continuation` is set only on `end_turn` with `anchorAt !== 'first_assistant'`.
+
+### 9a.4 Events and usage
+- `item/started` `commandExecution` → `tool_call{builtin:'shell', input:{command}}`; `fileChange`
+  → `builtin:'edit'` (`'write'` when every change is an add), `input:{file_path, changes}`.
+- `item/completed` of those → `tool_result` (chars = `aggregatedOutput.length`, 0 for file
+  changes; `isError` = status not `completed`); a completed non-empty `agentMessage` → `text`.
+- `item/tool/call` → `tool_call`, the tool, `tool_result`, the reply.
+- `thread/tokenUsage/updated` → one `usage` per notification from `tokenUsage.last` (rule 4.1.3).
+  Codex counts cached and cache-write tokens inside `input`, so `inputTokens = max(0, input −
+  cached − cacheWrite)`, `cacheReadTokens = cached`, `cacheWriteTokens = cacheWrite`,
+  `outputTokens = output` (reasoning included), `contextTokens` = the sum; `requestId =
+  <turnId>#<n>`.
+- `turn/completed`: `completed` → `end_frame` when a frame-ending tool succeeded, else `end_turn`;
+  `interrupted` → the stop reason; `failed` → `error` with the turn error's text (a usage limit is
+  prefixed `usage limit: ` so throttling applies, §10). An `error` notification with
+  `willRetry: true` is not terminal. A dead process → `error` (`codex app-server exited: …`).
+- `done.report = {totals, models: {[model]: totals}}` without `costUsd`; cost comes from the
+  configured prices of `tiers.openai` (§12).
+- Steer: `turn/steer {threadId, input, expectedTurnId}` while the turn is active; otherwise, or on
+  error, the steer is dropped (logged through `debug`).
+
+### 9a.5 Integrity and isolation
+- `thread/start.config`: `project_doc_max_bytes: 0` (no AGENTS.md), `web_search: 'disabled'`,
+  `features: {multi_agent, apps, memories, plugins: false}`, `tool_output_token_limit =
+  budget.maxToolResultTokens`, `model_auto_compact_token_limit = budget.cap × 4`.
+- Sandbox: `read-only` unless `builtins` holds `write` or `edit` (`workspace-write`, writable root
+  = `cwd`); `approvalPolicy: 'never'`; shell network per `openai.networkAccess`.
+- After the process's first `thread/start`, `mcpServerStatus/list {threadId}` must be empty.
+- The thread must run the requested model (the `thread/start` / `thread/fork` response).
+- A `contextCompaction` item, a `thread/compacted`, `mcpToolCall` or `webSearch` item, or a
+  `model/rerouted` notification for the run's thread interrupts the turn and throws
+  `ProviderIntegrityError`.
+
+### 9a.6 Gaps: what Codex cannot carry, and what the adapter does instead
+
+| Harness feature | Codex app-server | Adapter behaviour |
+|---|---|---|
+| End the run after a frame-ending tool, no further request (rule 4.1.4) | no tool-result "end turn" flag | reply to the call, then `turn/interrupt` at once; `done.reason = end_frame`; no continuation for that run (its history ends in a `<turn_aborted>` marker the engine never forks from) |
+| `anchorAt: 'first_assistant'` (mid-turn anchor of a step without a head turn) | forks cut only at turn boundaries | no continuation; the engine continues from the rendered prefix (§5.6) |
+| `outputGuard` on built-in output, spill to file (rule 4.1.5) | no output-rewrite hook | Codex truncation via `tool_output_token_limit = budget.maxToolResultTokens`; the guard applies to harness-tool output only |
+| `maxTurns` | no per-turn request cap | requests counted by `thread/tokenUsage/updated`; once the count reaches `maxTurns`, a later tool-call start interrupts the turn (`max_turns`) and a later `item/tool/call` is answered `max turns reached` |
+| Separate read / write / edit / glob / grep tools | shell plus `apply_patch` only | mapped to `shell` and `edit`/`write` events; read-only frames get the `read-only` sandbox |
+| Auto-compact off (§9.6) | a threshold only | threshold far above the cap; any compaction → `ProviderIntegrityError` |
+| `ProviderReport.costUsd` | not reported | omitted; cost from the configured prices |
+| `ClaudeExtensions` (`contextProbe`, `accountInfo`, sessions) | partly (`account/read`, `modelContextWindow`) | not exposed through the core |
+| Per-frame toolset change across a fork | dynamic tools fixed at the fork-tree root | a fork is allowed when `req.tools` ⊆ the source's tools (the continuation carries them); a call to a source tool the frame lacks returns `tool <x> is not available to this frame`; a tool the source lacks → `ContinuationRejected`, so the engine re-renders |
+| Exact system prompt | Codex adds its environment and permission context | documented; stable per thread |
+| Network in shell | off under the sandbox | `openai.networkAccess` (default false) |
+
+### 9a.7 Threads
+Every run creates a thread under `CODEX_HOME/sessions` (default `~/.codex/sessions`). Threads are
+kept after the run: the anchors of a resumable run live in them.
+
+---
+
 ## 10. Error handling and resume
 
 | Condition | Behaviour | Exit |
@@ -2207,13 +2326,28 @@ an argv array (command appended as the last argument) or null for the platform s
 `runsDir`; a relative value resolves against the workdir. `prices` maps a model key to USD per
 million tokens (`input`, `output`, `cacheRead`, `cacheWrite`, each non-negative, no other keys).
 Configs merge key by key, so `{"prices": {"opus": {"input": 5}}}` overrides one field and keeps
-the rest. A frame's model is `tiers.claude[tier]`; its price is the entry with that exact key,
+the rest. A frame's model is `tierModels(config)[tier]` (below); its price is the entry with that exact key,
 else the longest key contained in the model name (case-insensitive: `claude-opus-4-5` → `opus`);
 a model with no match is unpriced (USD 0, listed in `metrics`). A stored `run.json` snapshot
 written before these keys existed is completed with the defaults when read.
 
-`provider: "fake"` is accepted only through `buildHarness(config, {provider})`
-in tests; the CLI accepts `claude` only.
+`provider` is `"claude"` (default), `"openai"` (§9a) or `"fake"`. `"fake"` is accepted only
+through `buildHarness(config, {provider})` in tests; the CLI accepts `claude` and `openai`.
+
+A frame's model is `tierModels(config)[tier]`: `tiers.claude` for `claude`, `tiers.openai` for
+`openai`. `DEFAULT_CONFIG` carries no OpenAI keys; `applyProviderDefaults` (run by `loadConfig` and
+by `withDefaults` on a snapshot) fills them when `provider` is `"openai"`, keeping user values:
+- `tiers.openai` (optional; default `{"small": "gpt-6.1-terra", "medium": "gpt-6.2-sol",
+  "large": "gpt-6.3-astra"}`);
+- `openai` (optional, strict; merged key by key): `codexPath` (string or null, default null: the
+  pinned `@openai/codex` binary), `networkAccess` (boolean, default false: shell network inside the
+  sandbox), `reasoningEffort` (non-empty string or null, default null: the model default);
+- every missing price row of the OpenAI tier models (USD per million tokens, API-equivalent; under
+  a ChatGPT login nothing is billed per token): `gpt-6.3-astra` 8 / 0.40 / 10 / 40, `gpt-6.2-sol`
+  2 / 0.10 / 2.5 / 10, `gpt-6.1-terra` 1 / 0.05 / 1.25 / 5 (input / cacheRead / cacheWrite /
+  output).
+
+The run snapshot of an `openai` run therefore holds its tiers and prices.
 
 ---
 

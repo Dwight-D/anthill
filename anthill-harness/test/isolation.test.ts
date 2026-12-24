@@ -143,3 +143,75 @@ test('rule check: composition root may import everything', () => {
   ]);
   assert.deepEqual(v, []);
 });
+
+// ---------------------------------------------------------------- openai provider (ANT-128)
+
+/**
+ * The OpenAI rules (spec section 3): only src/providers/openai/ names an `@openai/` package (in an
+ * import or any string), and a provider directory never imports another provider's directory.
+ */
+export function checkProviderIsolation(files: SrcFile[]): string[] {
+  const violations: string[] = [];
+  const providerDir = (p: string): string | undefined => /^providers\/([^/]+)\//.exec(p)?.[1];
+  for (const f of files) {
+    const inOpenAI = f.path.startsWith('providers/openai/');
+    if (!inOpenAI && f.content.includes('@openai/')) violations.push(`${f.path}: names @openai/ outside src/providers/openai/`);
+    const own = providerDir(f.path);
+    for (const spec of importSpecifiers(f.content)) {
+      if (!inOpenAI && spec.startsWith('@openai/')) violations.push(`${f.path}: imports ${spec} outside src/providers/openai/`);
+      const local = resolveLocal(f.path, spec);
+      if (local === undefined || own === undefined) continue;
+      const target = providerDir(local);
+      if (target !== undefined && target !== own) violations.push(`${f.path}: provider ${own} imports ${local}`);
+    }
+  }
+  return violations;
+}
+
+test('src tree satisfies the provider rules (only providers/openai names @openai; providers do not import each other)', () => {
+  const files = loadSrc();
+  assert.ok(files.some((f) => f.path.startsWith('providers/openai/')), 'the openai provider exists');
+  assert.deepEqual(checkProviderIsolation(files), []);
+  assert.deepEqual(checkIsolation(files), []);
+});
+
+test('rule check: an @openai/ import or string outside providers/openai is a violation', () => {
+  const bad = (path: string, content: string) => checkProviderIsolation([{ path, content }]);
+  assert.ok(bad('core/engine/x.ts', `import x from '@openai/codex';\n`).length > 0);
+  assert.ok(bad('app.ts', `const m = await import('@openai/codex');`).length > 0);
+  assert.ok(bad('providers/claude/options.ts', `const p = require.resolve('@openai/codex/package.json');`).length > 0);
+  assert.ok(bad('config.ts', `const pkg = '@openai/codex';\n`).length > 0);
+  assert.ok(bad('providers/fake/fake-provider.ts', `import '@openai/codex';\n`).length > 0);
+});
+
+test('rule check: @openai/ inside providers/openai is allowed', () => {
+  assert.deepEqual(
+    checkProviderIsolation([{ path: 'providers/openai/transport.ts', content: `const pkg = require.resolve('@openai/codex/package.json');\n` }]),
+    [],
+  );
+});
+
+test('rule check: providers/openai importing providers/claude is a violation, and the reverse', () => {
+  assert.ok(
+    checkProviderIsolation([{ path: 'providers/openai/mapping.ts', content: `import { foldPrompt } from '../claude/claude-provider.ts';\n` }]).length > 0,
+  );
+  assert.ok(
+    checkProviderIsolation([{ path: 'providers/claude/options.ts', content: `import { x } from '../openai/mapping.ts';\n` }]).length > 0,
+  );
+  assert.deepEqual(
+    checkProviderIsolation([
+      {
+        path: 'providers/openai/openai-provider.ts',
+        content: `import { mapUsage } from './mapping.ts';\nimport type { AgentProvider } from '../../core/provider.ts';\n`,
+      },
+    ]),
+    [],
+  );
+  // the composition point providers/index.ts may name both
+  assert.deepEqual(
+    checkProviderIsolation([
+      { path: 'providers/index.ts', content: `await import('./openai/openai-provider.ts');\nawait import('./claude/claude-provider.ts');\n` },
+    ]),
+    [],
+  );
+});

@@ -124,6 +124,8 @@ export interface AgentProvider {
   readonly id: string;
   readonly capabilities: ProviderCapabilities;
   runFrame(req: FrameRequest): FrameRun;
+  /** Supplies `ToolContext.runDir` to tool handlers (optional). */
+  bindRunDir?(get: () => string | undefined): void;
   /** Release processes/sessions held by the provider. */
   close(): Promise<void>;
 }

@@ -4,14 +4,20 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
+  applyProviderDefaults,
   ConfigError,
   DEFAULT_CONFIG,
   HarnessConfigSchema,
   loadConfig,
   mergeConfig,
+  OPENAI_DEFAULT_OPTIONS,
+  OPENAI_DEFAULT_PRICES,
+  OPENAI_DEFAULT_TIERS,
   parseConfig,
   runsDirFor,
+  tierModels,
   withDefaults,
+  type HarnessConfig,
 } from '../src/config.ts';
 
 function tmp(): string {
@@ -500,4 +506,107 @@ test('delegation: a config without the block gets the defaults; a partial block 
   const { delegation: _d, ...old } = DEFAULT_CONFIG;
   assert.deepEqual(withDefaults(old).delegation, DEFAULT_CONFIG.delegation);
   assert.deepEqual(withDefaults({ ...old, delegation: { ingestChars: null } }).delegation, { implementChars: 12000, ingestChars: null, steer: false });
+});
+
+// ---------------------------------------------------------------- openai provider (ANT-128)
+
+test('provider openai is accepted; the default stays claude and adds no openai keys', () => {
+  withDir((dir) => {
+    assert.equal(loadConfig({ workdir: dir, flags: { provider: 'openai' } }).provider, 'openai');
+    const c = loadConfig({ workdir: dir });
+    assert.equal(c.provider, 'claude');
+    assert.equal(c.openai, undefined);
+    assert.equal(c.tiers.openai, undefined);
+    assert.deepEqual(c, DEFAULT_CONFIG);
+    assert.equal('openai' in DEFAULT_CONFIG, false);
+    assert.equal('openai' in DEFAULT_CONFIG.tiers, false);
+    for (const m of Object.keys(OPENAI_DEFAULT_PRICES)) assert.equal(m in DEFAULT_CONFIG.prices, false, m);
+  });
+});
+
+test('OpenAI defaults: tiers, options and the price table', () => {
+  assert.deepEqual(OPENAI_DEFAULT_TIERS, { small: 'gpt-6.1-terra', medium: 'gpt-6.2-sol', large: 'gpt-6.3-astra' });
+  assert.deepEqual(OPENAI_DEFAULT_OPTIONS, { codexPath: null, networkAccess: false, reasoningEffort: null });
+  assert.deepEqual(OPENAI_DEFAULT_PRICES, {
+    'gpt-6.3-astra': { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 },
+    'gpt-6.2-sol': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+    'gpt-6.1-terra': { input: 1, output: 5, cacheRead: 0.05, cacheWrite: 1.25 },
+  });
+});
+
+test('loadConfig with provider openai fills tiers.openai, the openai options and the openai prices, keeping the claude ones', () => {
+  withDir((dir) => {
+    const c = loadConfig({ workdir: dir, flags: { provider: 'openai' } });
+    assert.deepEqual(c.tiers.openai, OPENAI_DEFAULT_TIERS);
+    assert.deepEqual(c.tiers.claude, DEFAULT_CONFIG.tiers.claude);
+    assert.deepEqual(c.openai, OPENAI_DEFAULT_OPTIONS);
+    for (const [m, p] of Object.entries(OPENAI_DEFAULT_PRICES)) assert.deepEqual(c.prices[m], p, m);
+    for (const [m, p] of Object.entries(DEFAULT_CONFIG.prices)) assert.deepEqual(c.prices[m], p, m);
+  });
+});
+
+test('applyProviderDefaults: only openai is filled; other providers are returned unchanged', () => {
+  for (const provider of ['claude', 'fake']) {
+    const c = { ...DEFAULT_CONFIG, provider } as unknown as Record<string, unknown>;
+    const snapshot = JSON.stringify(c);
+    assert.equal(applyProviderDefaults(c), c, provider);
+    assert.equal(JSON.stringify(c), snapshot);
+  }
+  const o = applyProviderDefaults({ ...DEFAULT_CONFIG, provider: 'openai' } as unknown as Record<string, unknown>) as unknown as HarnessConfig;
+  assert.deepEqual(o.tiers.openai, OPENAI_DEFAULT_TIERS);
+  assert.deepEqual(o.openai, OPENAI_DEFAULT_OPTIONS);
+  for (const m of Object.keys(OPENAI_DEFAULT_PRICES)) assert.ok(m in o.prices, m);
+});
+
+test('applyProviderDefaults keeps user overrides of tiers, options and price rows', () => {
+  withDir((dir) => {
+    const file = join(dir, 'c.json');
+    const tiers = { small: 'my-small', medium: 'my-medium', large: 'my-large' };
+    const sol = { input: 3, output: 11, cacheRead: 0.2, cacheWrite: 3 };
+    writeFileSync(
+      file,
+      JSON.stringify({ provider: 'openai', tiers: { openai: tiers }, openai: { networkAccess: true }, prices: { 'gpt-6.2-sol': sol } }),
+    );
+    const c = loadConfig({ workdir: dir, configFile: file });
+    assert.deepEqual(c.tiers.openai, tiers);
+    assert.deepEqual(c.openai, { codexPath: null, networkAccess: true, reasoningEffort: null });
+    assert.deepEqual(c.prices['gpt-6.2-sol'], sol);
+    assert.deepEqual(c.prices['gpt-6.3-astra'], OPENAI_DEFAULT_PRICES['gpt-6.3-astra']);
+  });
+  const direct = applyProviderDefaults({
+    ...DEFAULT_CONFIG,
+    provider: 'openai',
+    openai: { codexPath: '/usr/local/bin/codex', reasoningEffort: 'high' },
+  } as unknown as Record<string, unknown>) as unknown as HarnessConfig;
+  assert.deepEqual(direct.openai, { codexPath: '/usr/local/bin/codex', networkAccess: false, reasoningEffort: 'high' });
+});
+
+test('openai options and tiers.openai are strict', () => {
+  withDir((dir) => {
+    assert.throws(() => loadConfig({ workdir: dir, flags: { provider: 'openai', openai: { bogus: 1 } } }), ConfigError);
+    assert.throws(() => loadConfig({ workdir: dir, flags: { provider: 'openai', openai: { reasoningEffort: '' } } }), ConfigError);
+    assert.throws(() => loadConfig({ workdir: dir, flags: { provider: 'openai', openai: { networkAccess: 'yes' } } }), ConfigError);
+    assert.throws(
+      () => loadConfig({ workdir: dir, flags: { provider: 'openai', tiers: { openai: { small: 'a', medium: 'b', large: 'c', huge: 'd' } } } }),
+      ConfigError,
+    );
+  });
+});
+
+test('tierModels: openai tiers for openai (defaults when absent), claude tiers otherwise', () => {
+  assert.deepEqual(tierModels(DEFAULT_CONFIG), DEFAULT_CONFIG.tiers.claude);
+  assert.deepEqual(tierModels({ ...DEFAULT_CONFIG, provider: 'fake' }), DEFAULT_CONFIG.tiers.claude);
+  assert.deepEqual(tierModels(parseConfig({ ...DEFAULT_CONFIG, provider: 'openai' })), OPENAI_DEFAULT_TIERS);
+  const custom = { small: 'x', medium: 'y', large: 'z' };
+  assert.deepEqual(tierModels(parseConfig({ ...DEFAULT_CONFIG, provider: 'openai', tiers: { ...DEFAULT_CONFIG.tiers, openai: custom } })), custom);
+});
+
+test('withDefaults completes an openai snapshot that lacks tiers.openai, openai and the openai prices', () => {
+  const c = withDefaults({ ...DEFAULT_CONFIG, provider: 'openai' });
+  assert.equal(c.provider, 'openai');
+  assert.deepEqual(c.tiers.openai, OPENAI_DEFAULT_TIERS);
+  assert.deepEqual(c.openai, OPENAI_DEFAULT_OPTIONS);
+  for (const [m, p] of Object.entries(OPENAI_DEFAULT_PRICES)) assert.deepEqual(c.prices[m], p, m);
+  assert.deepEqual(tierModels(c), OPENAI_DEFAULT_TIERS);
+  assert.deepEqual(withDefaults(DEFAULT_CONFIG), DEFAULT_CONFIG);
 });
