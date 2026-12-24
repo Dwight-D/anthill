@@ -11,6 +11,7 @@ import { buildMetrics, formatMetrics } from '../src/core/engine/metrics.ts';
 import { HEAD_TURN_SUFFIX_QUESTIONS } from '../src/core/engine/prompts.ts';
 import { groundLabel } from '../src/core/engine/render.ts';
 import { createStackEngine, type StackEngine } from '../src/core/engine/stack-engine.ts';
+import type { HarnessEvent } from '../src/core/store/event-log.ts';
 import { createFrameStore } from '../src/core/store/frame-store.ts';
 import { createFreshRunner } from '../src/core/tools/fresh-runner.ts';
 import { FakeProvider } from '../src/providers/fake/fake-provider.ts';
@@ -34,10 +35,18 @@ interface Env {
   provider: FakeProvider;
   engine: StackEngine;
   commits: string[];
+  events: Record<string, unknown>[];
+  /** A fresh engine on an existing run dir, for resume. */
+  makeEngine(runDir: string): StackEngine;
   runDir(): string;
 }
 
-async function withEnv(queues: Queues, config: HarnessConfig, fn: (e: Env) => Promise<void>): Promise<void> {
+async function withEnv(
+  queues: Queues,
+  config: HarnessConfig,
+  fn: (e: Env) => Promise<void>,
+  opts: { onEvent?: (ev: Record<string, unknown>, env: Env) => void } = {},
+): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'harness-descent-engine-'));
   try {
     const workdir = join(dir, 'work');
@@ -61,18 +70,36 @@ async function withEnv(queues: Queues, config: HarnessConfig, fn: (e: Env) => Pr
         return queues[req.frameId]?.[i] as FakeRunScript;
       },
     });
-    const engine: StackEngine = createStackEngine({
-      config,
-      workdir,
+    const events: Record<string, unknown>[] = [];
+    const build = (runDir?: string): StackEngine =>
+      createStackEngine({
+        config,
+        workdir,
+        provider,
+        clock: fixedClock('2026-12-21T10:00:00.000Z', 1000),
+        git,
+        runsDir: join(dir, 'runs'),
+        ...(runDir ? { runDir } : {}),
+        retryDelayMs: 0,
+        freshRunner: (tools) => createFreshRunner(tools, { provider, workdir, clock: fixedClock('2026-12-21T10:00:00.000Z', 1000) }),
+        renderReport: async () => 'REPORT',
+        onEvent: (ev: HarnessEvent) => {
+          events.push(ev as unknown as Record<string, unknown>);
+          opts.onEvent?.(ev as unknown as Record<string, unknown>, env);
+        },
+      });
+    const env: Env = {
       provider,
-      clock: fixedClock('2026-12-21T10:00:00.000Z', 1000),
-      git,
-      runsDir: join(dir, 'runs'),
-      retryDelayMs: 0,
-      freshRunner: (tools) => createFreshRunner(tools, { provider, workdir, clock: fixedClock('2026-12-21T10:00:00.000Z', 1000) }),
-      renderReport: async () => 'REPORT',
-    });
-    await fn({ provider, engine, commits, runDir: () => engine.runDir! });
+      engine: build(),
+      commits,
+      events,
+      makeEngine(runDir) {
+        env.engine = build(runDir);
+        return env.engine;
+      },
+      runDir: () => env.engine.runDir!,
+    };
+    await fn(env);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -96,6 +123,7 @@ const descendArgs = (extra: Record<string, unknown> = {}) => ({
   expect: 'EXPECT-TEXT',
   changes: 'CHANGES-TEXT',
   worth: 'WORTH-TEXT',
+  compared: 'nothing, because this is a test',
   ...extra,
 });
 const descendCall = (extra: Record<string, unknown> = {}) => act('descend', descendArgs(extra));
@@ -617,5 +645,275 @@ test('the system prompt is part A of the frame prompt: way of working first, no 
     assert.ok(keys('state').includes('row'));
     assert.ok(keys('descend').includes('expect'));
     assert.ok(keys('answer').includes('ground'));
+  });
+});
+
+// ---------------------------------------------------------------- the trial (ANT-121)
+
+const TROW = [
+  { name: 'BET-ALPHA', why: 'WHY-ALPHA', standing: 'untried' },
+  { name: 'BET-BRAVO', why: 'WHY-BRAVO', standing: 'untried' },
+  { name: 'BET-CHARLIE', why: 'WHY-CHARLIE', standing: 'untried' },
+];
+const trialCall = (...names: string[]) =>
+  act('descend', {
+    rivals: names.map((n) => ({ bet: n, expect: `EXPECT-OF-${n}` })),
+    for: 'FOR-TRIAL',
+    changes: 'CHANGES-TRIAL',
+    worth: 'WORTH-TRIAL',
+  });
+const tstate = (...picture: string[]) => stateCall('W', picture, TROW);
+const joined = (p: FakeProvider, frame: string): string => requestsOf(p, frame).map((c) => c.request.append).join('\n=====\n');
+const START = { kind: 'text', source: 'Improve the widget' } as const;
+
+test('trial E1: a trial of 2 runs two read-only children from the parent\'s anchor, one after another, and returns both answers once', async () => {
+  let refusal = '';
+  const queues: Queues = {
+    'F-0001': [
+      tstate('f1'),
+      trialCall('BET-ALPHA', 'BET-BRAVO'),
+      {
+        turns: [
+          () => ({ calls: [call('descend', { ...descendArgs(), bet: 'BET-CHARLIE' })] }),
+          (ctx) => {
+            refusal = ctx.results.map((r) => r.content).join('\n');
+            return { calls: [call('state', { want: 'W', picture: ['f1', 'trial seen'], readings: READINGS, row: TROW })] };
+          },
+          () => ({ calls: [call('answer', answerArgs(['root finished']))] }),
+        ],
+      },
+    ],
+    'F-0002': [childAnswer('ANSWER-RIVAL-ONE', { pointers: ['PTR-RIVAL-ONE'] })],
+    'F-0003': [childAnswer('ANSWER-RIVAL-TWO', { pointers: ['PTR-RIVAL-TWO'] })],
+  };
+  await withEnv(queues, BASE, async (e) => {
+    assert.equal((await e.engine.start(START)).status, 'done');
+    const store = createFrameStore(e.runDir(), clk);
+    const frames = await store.list();
+    assert.deepEqual(frames.map((f) => f.id).sort(), ['F-0001', 'F-0002', 'F-0003']);
+    const parent = frames.find((f) => f.id === 'F-0001')!;
+    for (const id of ['F-0002', 'F-0003']) {
+      const f = frames.find((x) => x.id === id)!;
+      assert.equal(f.parent, 'F-0001');
+      assert.equal(f.descent?.from, 'context', id);
+      assert.equal(f.descent?.readOnly, true, id);
+      const req = requestsOf(e.provider, id)[0]!.request;
+      assert.deepEqual(req.continuation, parent.anchor!.continuation, `${id} forks the same point`);
+      assert.deepEqual([...req.builtins].sort(), ['glob', 'grep', 'read', 'shell'], id);
+    }
+    // each rival's first message names its own way and no other
+    const first2 = requestsOf(e.provider, 'F-0002')[0]!.request.append;
+    const first3 = requestsOf(e.provider, 'F-0003')[0]!.request.append;
+    assert.match(first2, /rival 1 of 2/);
+    assert.match(first3, /rival 2 of 2/);
+    assert.match(first2, /BET-ALPHA/);
+    assert.match(first3, /BET-BRAVO/);
+    assert.doesNotMatch(first2, /BET-BRAVO|EXPECT-OF-BET-BRAVO/);
+    assert.doesNotMatch(first3, /BET-ALPHA|EXPECT-OF-BET-ALPHA/);
+    const p3 = promptsOf(e.provider, 'F-0003');
+    assert.match(p3, /rival 2 of 2/);
+    assert.match(p3, /BET-BRAVO/);
+    assert.doesNotMatch(p3, /BET-ALPHA/);
+    assert.doesNotMatch(p3, /ANSWER-RIVAL-ONE/);
+    // the rivals run one after another and the parent does not speak between them
+    const order: string[] = [];
+    for (const c of e.provider.calls) if (order.at(-1) !== c.request.frameId) order.push(c.request.frameId);
+    const from2 = order.indexOf('F-0002');
+    assert.deepEqual(order.slice(from2, from2 + 3), ['F-0002', 'F-0003', 'F-0001']);
+    // both answers arrive in one message, under their names
+    const msg = requestsOf(e.provider, 'F-0001').map((c) => c.request.append).find((a) => a.includes('ANSWER-RIVAL-ONE'));
+    assert.ok(msg, 'the parent got the first answer');
+    for (const s of ['ANSWER-RIVAL-TWO', 'PTR-RIVAL-ONE', 'PTR-RIVAL-TWO', 'BET-ALPHA', 'BET-BRAVO']) assert.match(msg, new RegExp(s), s);
+    assert.ok(msg.indexOf('BET-ALPHA') < msg.indexOf('ANSWER-RIVAL-ONE') && msg.indexOf('ANSWER-RIVAL-ONE') < msg.indexOf('BET-BRAVO'));
+    assert.ok(msg.indexOf('BET-BRAVO') < msg.indexOf('ANSWER-RIVAL-TWO'));
+    for (const a of requestsOf(e.provider, 'F-0001').map((c) => c.request.append)) {
+      assert.equal(a.includes('ANSWER-RIVAL-ONE'), a.includes('ANSWER-RIVAL-TWO'), 'the answers never arrive apart');
+    }
+    // a descend before the restatement is refused
+    assert.match(refusal, /restate/i);
+    assert.match(refusal, /F-0002/);
+    assert.equal(parent.trials?.length, 1);
+  });
+});
+
+test('trial E2: a trial of 3 opens three read-only children and delivers three answers in one message', async () => {
+  const queues: Queues = {
+    'F-0001': [tstate('f1'), trialCall('BET-ALPHA', 'BET-BRAVO', 'BET-CHARLIE'), rootAnswer()],
+    'F-0002': [childAnswer('ANSWER-ONE')],
+    'F-0003': [childAnswer('ANSWER-TWO')],
+    'F-0004': [childAnswer('ANSWER-THREE')],
+  };
+  await withEnv(queues, BASE, async (e) => {
+    assert.equal((await e.engine.start(START)).status, 'done');
+    const frames = await createFrameStore(e.runDir(), clk).list();
+    assert.equal(frames.length, 4);
+    for (const id of ['F-0002', 'F-0003', 'F-0004']) {
+      const f = frames.find((x) => x.id === id)!;
+      assert.equal(f.descent?.readOnly, true);
+      assert.equal(f.descent?.trial?.of, 3);
+    }
+    assert.deepEqual(['F-0002', 'F-0003', 'F-0004'].map((id) => frames.find((x) => x.id === id)!.descent?.trial?.index), [1, 2, 3]);
+    assert.match(requestsOf(e.provider, 'F-0004')[0]!.request.append, /rival 3 of 3/);
+    const msg = requestsOf(e.provider, 'F-0001').map((c) => c.request.append).find((a) => a.includes('ANSWER-ONE'))!;
+    for (const s of ['ANSWER-TWO', 'ANSWER-THREE', 'BET-CHARLIE']) assert.match(msg, new RegExp(s), s);
+  });
+});
+
+test('trial E3: a rival that fails does not lose the others\' answers; the next rival still runs', async () => {
+  const queues: Queues = {
+    'F-0001': [tstate('f1'), trialCall('BET-ALPHA', 'BET-BRAVO'), rootAnswer()],
+    'F-0002': [act('fail_step', { reason: 'RIVAL-ONE-BROKE' })],
+    'F-0003': [childAnswer('ANSWER-RIVAL-TWO')],
+  };
+  await withEnv(queues, BASE, async (e) => {
+    assert.equal((await e.engine.start(START)).status, 'done');
+    const frames = await createFrameStore(e.runDir(), clk).list();
+    assert.ok(frames.some((f) => f.id === 'F-0003'), 'rival 2 ran');
+    const msg = requestsOf(e.provider, 'F-0001').map((c) => c.request.append).find((a) => a.includes('ANSWER-RIVAL-TWO'));
+    assert.ok(msg, 'the answer of rival 2 reached the parent');
+    assert.match(msg, /BET-ALPHA/);
+    assert.match(msg, /BET-BRAVO/);
+    assert.match(msg, /RIVAL-ONE-BROKE|failed/i);
+  });
+});
+
+test('trial E4: a run stopped after the first rival answered resumes with the second rival and delivers both answers', async () => {
+  const queues: Queues = {
+    'F-0001': [tstate('f1'), trialCall('BET-ALPHA', 'BET-BRAVO'), rootAnswer()],
+    'F-0002': [childAnswer('ANSWER-RIVAL-ONE')],
+    'F-0003': [childAnswer('ANSWER-RIVAL-TWO')],
+  };
+  let fired = false;
+  await withEnv(
+    queues,
+    BASE,
+    async (e) => {
+      const rec = await e.engine.start(START);
+      assert.equal(rec.status, 'interrupted');
+      const dir = e.runDir();
+      const mid = await createFrameStore(dir, clk).list();
+      assert.ok(mid.some((f) => f.id === 'F-0002' && f.status === 'done'));
+      assert.ok(!mid.some((f) => f.id === 'F-0003'), 'rival 2 has no frame yet');
+      const final = await e.makeEngine(dir).resume({});
+      assert.equal(final.status, 'done');
+      const frames = await createFrameStore(dir, clk).list();
+      assert.ok(frames.some((f) => f.id === 'F-0003'), 'rival 2 was created on resume');
+      const msg = requestsOf(e.provider, 'F-0001').map((c) => c.request.append).find((a) => a.includes('ANSWER-RIVAL-ONE'));
+      assert.ok(msg, 'the answers were delivered');
+      assert.match(msg, /ANSWER-RIVAL-TWO/);
+      assert.equal(requestsOf(e.provider, 'F-0003')[0]!.request.continuation !== undefined, true, 'rival 2 still forks the parent');
+      const parent = frames.find((f) => f.id === 'F-0001')!;
+      assert.ok(parent.trials?.[0]?.deliveredAt);
+      assert.deepEqual(parent.trials?.[0]?.children, ['F-0002', 'F-0003']);
+    },
+    {
+      onEvent: (ev, env) => {
+        if (!fired && ev.type === 'pop' && ev.frame === 'F-0002') {
+          fired = true;
+          void env.engine.interrupt();
+        }
+      },
+    },
+  );
+});
+
+test('compared E5: the question is put once through the engine, the answer is recorded in line.md, and a later changing descent is not asked', async () => {
+  let refusal = '';
+  const noCmp = (over: Record<string, unknown> = {}) => {
+    const a: Record<string, unknown> = descendArgs(over);
+    delete a.compared;
+    return a;
+  };
+  const queues: Queues = {
+    'F-0001': [
+      tstate('f1'),
+      {
+        turns: [
+          () => ({ calls: [call('descend', { ...noCmp(), bet: 'BET-ALPHA', readOnly: false })] }),
+          (ctx) => {
+            refusal = ctx.results.map((r) => r.content).join('\n');
+            return { calls: [call('descend', { ...noCmp(), bet: 'BET-ALPHA', readOnly: false, compared: 'COMPARED-ENGINE-TEXT' })] };
+          },
+        ],
+      },
+      tstate('f1', 'f2'),
+      act('descend', { ...noCmp(), bet: 'BET-BRAVO', readOnly: false }),
+      rootAnswer(),
+    ],
+    'F-0002': [childAnswer('built one')],
+    'F-0003': [childAnswer('built two')],
+  };
+  await withEnv(queues, BASE, async (e) => {
+    assert.equal((await e.engine.start(START)).status, 'done');
+    assert.match(refusal, /what did you compare this way against\?/);
+    const line = readFileSync(join(e.runDir(), 'line.md'), 'utf8');
+    assert.match(line, /Compared: COMPARED-ENGINE-TEXT/);
+    const frames = await createFrameStore(e.runDir(), clk).list();
+    assert.equal(frames.find((f) => f.id === 'F-0002')?.descent?.compared, 'COMPARED-ENGINE-TEXT');
+    assert.equal(frames.find((f) => f.id === 'F-0003')?.descent?.compared, undefined, 'the second changing descent went through unasked');
+    assert.ok(e.events.some((ev) => ev.type === 'descent' && ev.child === 'F-0002' && ev.compared === 'COMPARED-ENGINE-TEXT'));
+  });
+});
+
+test('trial E6: line.md, frame records, events and the behaviour line show the trial, its rivals and each compared answer', async () => {
+  const noCmp = (over: Record<string, unknown>) => {
+    const a: Record<string, unknown> = descendArgs(over);
+    delete a.compared;
+    return a;
+  };
+  const queues: Queues = {
+    'F-0001': [
+      tstate('f1'),
+      trialCall('BET-ALPHA', 'BET-BRAVO'),
+      tstate('f1', 'f2'),
+      act('descend', { ...noCmp({ bet: 'BET-ALPHA', readOnly: false }), compared: 'nothing, because tiny' }),
+      tstate('f1', 'f2', 'f3'),
+      act('descend', { ...noCmp({ bet: 'BET-BRAVO', readOnly: false }), compared: 'a list view and a grid view' }),
+      rootAnswer(),
+    ],
+    'F-0002': [childAnswer('ANSWER-RIVAL-ONE')],
+    'F-0003': [childAnswer('ANSWER-RIVAL-TWO')],
+    'F-0004': [childAnswer('built one')],
+    'F-0005': [childAnswer('built two')],
+  };
+  await withEnv(queues, BASE, async (e) => {
+    assert.equal((await e.engine.start(START)).status, 'done');
+    const line = readFileSync(join(e.runDir(), 'line.md'), 'utf8');
+    assert.match(line, /holds trial F-0001\/T1 \(2 rivals/);
+    assert.match(line, /trial F-0001\/T1 delivered to F-0001/);
+    assert.match(line, /rival 1 of 2/);
+    assert.match(line, /rival 2 of 2/);
+    assert.match(line, /expects: EXPECT-OF-BET-ALPHA/);
+    assert.match(line, /Compared: nothing, because tiny/);
+    assert.match(line, /Compared: a list view and a grid view/);
+    const frames = await createFrameStore(e.runDir(), clk).list();
+    const parent = frames.find((f) => f.id === 'F-0001')!;
+    const t = parent.trials?.[0];
+    assert.equal(t?.id, 'F-0001/T1');
+    assert.deepEqual(t?.rivals.map((r) => [r.bet, r.expect]), [['BET-ALPHA', 'EXPECT-OF-BET-ALPHA'], ['BET-BRAVO', 'EXPECT-OF-BET-BRAVO']]);
+    assert.deepEqual(t?.children, ['F-0002', 'F-0003']);
+    assert.ok(t?.deliveredAt);
+    for (const [id, i] of [['F-0002', 1], ['F-0003', 2]] as const) {
+      const f = frames.find((x) => x.id === id)!;
+      assert.deepEqual(f.descent?.trial, { id: 'F-0001/T1', index: i, of: 2 });
+      assert.ok(f.answer, `${id} has its answer`);
+    }
+    assert.equal(frames.find((f) => f.id === 'F-0004')?.descent?.compared, 'nothing, because tiny');
+    // events
+    const tev = e.events.find((ev) => ev.type === 'trial');
+    assert.ok(tev && tev.frame === 'F-0001' && tev.trial === 'F-0001/T1' && tev.rivals === 2, JSON.stringify(tev));
+    const end = e.events.find((ev) => ev.type === 'trial_end');
+    assert.ok(end && end.trial === 'F-0001/T1' && end.answered === 2, JSON.stringify(end));
+    const rd = e.events.filter((ev) => ev.type === 'descent' && ev.trial === 'F-0001/T1');
+    assert.deepEqual(rd.map((ev) => [ev.child, ev.rival, ev.of]), [['F-0002', 1, 2], ['F-0003', 2, 2]]);
+    // metrics
+    const m = await buildMetrics(e.runDir());
+    const b = m.lead.behaviour;
+    assert.equal(b.trials, 1);
+    assert.equal(b.rivals, 2);
+    assert.equal(b.comparedNamed, 1);
+    assert.equal(b.comparedNothing, 1);
+    const bl = formatMetrics(m).split('\n').find((l) => l.startsWith('behaviour:')) ?? '';
+    assert.match(bl, /trials 1 \(2 rivals\); compared 1 named, 1 nothing/);
   });
 });

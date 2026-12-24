@@ -14,11 +14,12 @@ import { createEventLog } from '../src/core/store/event-log.ts';
 import { watchLine } from '../src/core/engine/watch-follow.ts';
 import { createFrameStore, type Bet, type FrameRecord, type FrameState } from '../src/core/store/frame-store.ts';
 import { createLineLog } from '../src/core/store/line-log.ts';
+import type { Trial } from '../src/core/store/frame-store.ts';
 import { createNoteStore } from '../src/core/store/note-store.ts';
 import { createRunStore, type RunRecord } from '../src/core/store/run-store.ts';
 import { createTaskStore } from '../src/core/store/task-store.ts';
 import type { ToolDeps } from '../src/core/tools/deps.ts';
-import { ASSUMPTIONS_MAX, BET_NAME_MAX_TOKENS, BET_WHY_MAX_TOKENS, ROW_MAX_BETS, betCounts, isSurprise, newestPicture, renderAnswer, renderRow, renderState, rowsEqual, validateRow } from '../src/core/tools/question-tools.ts';
+import { ASSUMPTIONS_MAX, BET_NAME_MAX_TOKENS, BET_WHY_MAX_TOKENS, ROW_MAX_BETS, betCounts, comparedKind, isSurprise, newestPicture, renderAnswer, renderRow, renderState, rowsEqual, validateRow } from '../src/core/tools/question-tools.ts';
 import { leadToolset, questionToolset } from '../src/core/tools/toolsets.ts';
 
 const cfg = (lead: Partial<HarnessConfig['lead']> = {}): HarnessConfig => ({
@@ -174,6 +175,7 @@ const descendArgs = (over: Record<string, unknown> = {}) => ({
   expect: 'EXPECT-TEXT',
   changes: 'CHANGES-TEXT',
   worth: 'WORTH-TEXT',
+  compared: 'nothing, because this is a test',
   ...over,
 });
 const answerArgs = (over: Record<string, unknown> = {}) => ({
@@ -1053,6 +1055,345 @@ test('line log: old-shape records (facts, open, question) are written without th
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+
+// ---------------------------------------------------------------- the trial (ANT-121)
+
+const ROW3: Bet[] = [bet('A'), bet('B', 'promising'), bet('C'), bet('D'), bet('X', 'dead')];
+const rivalsOf = (...names: string[]) => names.map((n) => ({ bet: n, expect: `EXPECT-${n}` }));
+const trialArgs = (over: Record<string, unknown> = {}) => ({
+  rivals: rivalsOf('A', 'B'),
+  for: 'FOR-TEXT',
+  changes: 'CHANGES-TEXT',
+  worth: 'WORTH-TEXT',
+  ...over,
+});
+const noCompared = (over: Record<string, unknown> = {}): Record<string, unknown> => {
+  const a: Record<string, unknown> = descendArgs(over);
+  delete a.compared;
+  return a;
+};
+
+test('trial T1: rivals of 2 and of 3 give one trial intent with each bet, its why and its expect', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id, { row: ROW3 });
+    const r = await e.call('descend', trialArgs({ rivals: rivalsOf('A', 'B'), tier: 'small' }), f.id);
+    assert.ok(!r.isError, r.content);
+    const intent = await e.deps.frames.intent(f.id);
+    assert.equal(intent?.kind, 'trial');
+    if (intent?.kind === 'trial') {
+      assert.equal(intent.for, 'FOR-TEXT');
+      assert.equal(intent.changes, 'CHANGES-TEXT');
+      assert.equal(intent.worth, 'WORTH-TEXT');
+      assert.equal(intent.tier, 'small');
+      assert.deepEqual(intent.rivals, [
+        { bet: 'A', why: 'why A', expect: 'EXPECT-A' },
+        { bet: 'B', why: 'why B', expect: 'EXPECT-B' },
+      ]);
+    }
+    const g = await e.frame();
+    await stateIt(e, g.id, { row: ROW3 });
+    assert.ok(!(await e.call('descend', trialArgs({ rivals: rivalsOf('A', 'B', 'C') }), g.id)).isError);
+    const gi = await e.deps.frames.intent(g.id);
+    assert.ok(gi?.kind === 'trial' && gi.rivals.length === 3 && gi.rivals[2]!.bet === 'C');
+  });
+});
+
+test('trial T2: every refusal leaves no intent', async () => {
+  const cases: [string, Record<string, unknown>, RegExp][] = [
+    ['bet and rivals', trialArgs({ bet: 'A' }), /bet or rivals/],
+    ['top-level expect', trialArgs({ expect: 'E' }), /own expect/],
+    ['one rival', trialArgs({ rivals: rivalsOf('A') }), /2 or 3 rivals/],
+    ['four rivals', trialArgs({ rivals: rivalsOf('A', 'B', 'C', 'D') }), /2 or 3 rivals/],
+    ['no rivals listed', trialArgs({ rivals: [] }), /2 or 3 rivals/],
+    ['not on the row', trialArgs({ rivals: rivalsOf('A', 'Zed') }), /Zed/],
+    ['dead', trialArgs({ rivals: rivalsOf('A', 'X') }), /dead/],
+    ['repeated', trialArgs({ rivals: rivalsOf('A', 'A') }), /twice/],
+    ['readOnly false', trialArgs({ readOnly: false }), /read-only/],
+    ['from line', trialArgs({ from: 'line' }), /context/],
+    ['compared', trialArgs({ compared: 'C' }), /compar/],
+  ];
+  await withEnv(async (e) => {
+    for (const [label, args, re] of cases) {
+      const f = await e.frame();
+      await stateIt(e, f.id, { row: ROW3 });
+      const r = await e.call('descend', args, f.id);
+      assert.ok(r.isError, label);
+      assert.match(r.content, re, label);
+      assert.equal(await e.deps.frames.intent(f.id), undefined, label);
+    }
+    const f = await e.frame();
+    await stateIt(e, f.id, { row: ROW3 });
+    assert.ok(await refused(e.call('descend', trialArgs({ rivals: [{ bet: 'A', expect: '' }, { bet: 'B', expect: 'E' }] }), f.id)), 'empty expect');
+    assert.ok(await refused(e.call('descend', trialArgs({ rivals: [{ bet: 'A', expect: 'word '.repeat(20000) }, { bet: 'B', expect: 'E' }] }), f.id)), 'over-cap expect');
+    for (const key of ['for', 'changes', 'worth']) {
+      const a: Record<string, unknown> = trialArgs();
+      delete a[key];
+      assert.ok(await refused(e.call('descend', a, f.id)), `${key} missing`);
+    }
+    assert.equal(await e.deps.frames.intent(f.id), undefined);
+  });
+});
+
+test('trial T2: a trial is refused before a state, while a restatement is due, beyond maxDepth, and with the anchor too large (naming one bet from line)', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    assert.match((await e.call('descend', trialArgs(), f.id)).content, /state/i);
+    await stateIt(e, f.id, { row: ROW3 });
+    await e.deps.frames.update(f.id, { restateDue: 'F-0002' });
+    assert.match((await e.call('descend', trialArgs(), f.id)).content, /restate/i);
+    const big = await e.frame({ anchor: { version: 1, contextTokens: 1_000_000_000 } as never });
+    await stateIt(e, big.id, { row: ROW3 });
+    const r = await e.call('descend', trialArgs(), big.id);
+    assert.ok(r.isError);
+    assert.match(r.content, /one bet from line/);
+    assert.equal(await e.deps.frames.intent(big.id), undefined);
+  });
+  await withEnv(
+    async (e) => {
+      const f = await e.frame({ depth: 1, kind: 'step', parent: 'F-0001' });
+      await stateIt(e, f.id, { row: ROW3 });
+      assert.ok((await e.call('descend', trialArgs(), f.id)).isError);
+    },
+    { ...cfg(), limits: { ...DEFAULT_CONFIG.limits, maxDepth: 1 } },
+  );
+});
+
+test('trial T2: a read-only caller may hold a trial; a trial is never asked what it compared', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame({ kind: 'step', depth: 1, parent: 'F-0001', descent: fdescent({ readOnly: true }) });
+    await stateIt(e, f.id, { row: ROW3 });
+    const r = await e.call('descend', trialArgs(), f.id);
+    assert.ok(!r.isError, r.content);
+    assert.equal((await e.deps.frames.intent(f.id))?.kind, 'trial');
+    const g = await e.frame();
+    await stateIt(e, g.id, { row: ROW3 });
+    assert.ok(!(await e.call('descend', trialArgs(), g.id)).isError);
+    assert.notEqual((await e.deps.frames.get(g.id)).compareAsked, true);
+  });
+});
+
+test('compared T3: a first changing descent without compared is refused once with the question, and the retry passes', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id);
+    const r = await e.call('descend', noCompared(), f.id);
+    assert.ok(r.isError);
+    assert.match(r.content, /what did you compare this way against\?/);
+    assert.match(r.content, /nothing, because/);
+    assert.equal(await e.deps.frames.intent(f.id), undefined);
+    assert.equal((await e.deps.frames.get(f.id)).compareAsked, true);
+    const again = await e.call('descend', noCompared(), f.id);
+    assert.ok(!again.isError, again.content);
+    const intent = await e.deps.frames.intent(f.id);
+    assert.ok(intent?.kind === 'descend');
+    if (intent?.kind === 'descend') assert.equal(intent.compared, undefined);
+  });
+});
+
+test('compared T3: with compared the descent is accepted at once and the text is in the intent; a blank text counts as missing', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id);
+    const r = await e.call('descend', descendArgs({ compared: 'a list view and a grid view' }), f.id);
+    assert.ok(!r.isError, r.content);
+    const intent = await e.deps.frames.intent(f.id);
+    assert.ok(intent?.kind === 'descend' && intent.compared === 'a list view and a grid view');
+    assert.notEqual((await e.deps.frames.get(f.id)).compareAsked, true);
+    const g = await e.frame();
+    await stateIt(e, g.id);
+    const blank = await e.call('descend', descendArgs({ compared: '   ' }), g.id).catch(() => ({ isError: true, content: '' }) as ToolResult);
+    assert.ok(blank.isError);
+    assert.equal(await e.deps.frames.intent(g.id), undefined);
+  });
+});
+
+test('compared T3: not asked once a changing child exists, nor once a trial is held; a read-only child does not count', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id);
+    await e.frame({ kind: 'step', depth: 1, parent: f.id, descent: fdescent({ readOnly: false }), status: 'done' });
+    const r = await e.call('descend', noCompared(), f.id);
+    assert.ok(!r.isError, r.content);
+
+    const g = await e.frame();
+    await stateIt(e, g.id);
+    await e.frame({ kind: 'step', depth: 1, parent: g.id, descent: fdescent({ readOnly: true }), status: 'done' });
+    assert.ok((await e.call('descend', noCompared(), g.id)).isError, 'a read-only child is not a changing one');
+
+    const h = await e.frame();
+    await stateIt(e, h.id);
+    const trial: Trial = {
+      id: `${h.id}/T1`,
+      for: 'f',
+      changes: 'c',
+      worth: 'w',
+      refs: [],
+      line: 'l',
+      rivals: [
+        { bet: 'A', why: 'a', expect: 'ea' },
+        { bet: 'B', why: 'b', expect: 'eb' },
+      ],
+      startedAt: 't',
+    };
+    await e.deps.frames.update(h.id, { trials: [trial] });
+    const t = await e.call('descend', noCompared(), h.id);
+    assert.ok(!t.isError, t.content);
+  });
+});
+
+test('compared T3: a read-only descent is never asked; a given compared is recorded on it', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id);
+    const r = await e.call('descend', noCompared({ readOnly: true }), f.id);
+    assert.ok(!r.isError, r.content);
+    assert.notEqual((await e.deps.frames.get(f.id)).compareAsked, true);
+    const g = await e.frame();
+    await stateIt(e, g.id);
+    assert.ok(!(await e.call('descend', descendArgs({ readOnly: true, compared: 'COMPARED-TEXT' }), g.id)).isError);
+    const intent = await e.deps.frames.intent(g.id);
+    assert.ok(intent?.kind === 'descend' && intent.compared === 'COMPARED-TEXT');
+    const ro = await e.frame({ kind: 'step', depth: 1, parent: 'F-0001', descent: fdescent({ readOnly: true }) });
+    await stateIt(e, ro.id);
+    assert.ok(!(await e.call('descend', noCompared(), ro.id)).isError);
+  });
+});
+
+test('compared T4: comparedKind is nothing when the text starts with nothing, quotes and brackets aside', () => {
+  for (const t of ['nothing, because it is small', 'Nothing, because ...', '  "Nothing, because it is small"', '[nothing, because]', "'nothing'"]) {
+    assert.equal(comparedKind(t), 'nothing', t);
+  }
+  for (const t of ['a list view and a grid view', 'compared with nothing else', 'Not nothing: two layouts', '']) {
+    assert.equal(comparedKind(t), 'named', t);
+  }
+});
+
+test('trial T5: the head of a rival names its way and says it is one of N in a trial, before the bet section', () => {
+  const head = renderDescentHead({ ...headBase, from: 'context', readOnly: true, trial: { index: 1, of: 2 } } as never);
+  assert.match(head, /rival 1 of 2/);
+  assert.match(head, /in a trial/);
+  assert.match(head, /BET-N/);
+  assert.match(head, /EXPECT-N/);
+  assert.match(head, /## The trial/);
+  assert.ok(head.indexOf('## The trial') < head.indexOf('## Your bet'), 'the trial section comes before the bet');
+  assert.match(head, /Read-only/);
+  assert.doesNotMatch(renderDescentHead({ ...headBase, from: 'context', readOnly: true }), /## The trial|rival \d of/);
+  const third = renderDescentHead({ ...headBase, from: 'context', readOnly: true, trial: { index: 3, of: 3 } } as never);
+  assert.match(third, /rival 3 of 3/);
+});
+
+test('trial T6: questionsSystem holds the "Compare before you commit" paragraph of FRAME_PROMPT.md before "Do it yourself or descend"', () => {
+  const lines = readFileSync(join(import.meta.dirname, '..', 'FRAME_PROMPT.md'), 'utf8').split('\n');
+  const start = lines.findIndex((l) => l.startsWith('**Compare before you commit.**'));
+  assert.ok(start >= 0, 'the paragraph is in FRAME_PROMPT.md');
+  const para: string[] = [];
+  for (let i = start; i < lines.length && lines[i]!.trim() !== ''; i += 1) para.push(lines[i]!.trim());
+  const text = para.join(' ');
+  for (const map of [false, true]) {
+    const sys = questionsSystem({ map });
+    const at = sys.indexOf(text);
+    assert.ok(at >= 0, `the paragraph is in the system prompt (map ${map})`);
+    const doIt = sys.indexOf('**Do it yourself or descend.**');
+    assert.ok(doIt >= 0 && at < doIt, 'before "Do it yourself or descend"');
+  }
+});
+
+test('trial T7: the descend tool description and schema name rivals and compared', async () => {
+  await withEnv(async (e) => {
+    const t = questionToolset(e.deps).find((x) => x.name === 'descend')!;
+    assert.match(t.description, /rivals/);
+    assert.match(t.description, /compared/);
+    const k = keysOf(e, 'descend');
+    assert.match(k, /"rivals"/);
+    assert.match(k, /"compared"/);
+  });
+  for (const map of [false, true]) {
+    const s = questionsSystem({ map });
+    assert.match(s, /rivals/);
+    assert.match(s, /compared/);
+  }
+});
+
+const mkTrial = (id: string): Trial => ({
+  id,
+  for: 'FOR-TRIAL',
+  changes: 'CHANGES-TRIAL',
+  worth: 'WORTH-TRIAL',
+  refs: [],
+  line: 'LINE',
+  rivals: [
+    { bet: 'BET-ONE', why: 'WHY-ONE', expect: 'EXPECT-ONE' },
+    { bet: 'BET-TWO', why: 'WHY-TWO', expect: 'EXPECT-TWO' },
+  ],
+  startedAt: 't',
+});
+
+test('trial T8: the line log writes the trial, its delivery, the rival tag and the compared text', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-linelog-'));
+  try {
+    const log = createLineLog(dir, () => 'ts');
+    const t = mkTrial('F-0001/T1');
+    await log.trial('F-0001', t, 'small');
+    await log.descent('F-0001', 'F-0002', fdescent({ bet: 'BET-ONE', from: 'context', readOnly: true, trial: { id: t.id, index: 1, of: 2 } }) as never, 'small');
+    await log.descent('F-0001', 'F-0004', fdescent({ bet: 'BET-C', compared: 'COMPARED-LINE-TEXT' }) as never, 'medium');
+    const kid = (id: string, b: string, answer: unknown): FrameRecord =>
+      ({ ...frameBase, id, createdAt: 't', parent: 'F-0001', kind: 'step', status: 'done', outcome: 'done', descent: fdescent({ bet: b }), ...(answer ? { answer } : {}) }) as unknown as FrameRecord;
+    await log.trialDelivered('F-0001', { ...t, children: ['F-0002', 'F-0003'] }, [kid('F-0002', 'BET-ONE', fanswer()), kid('F-0003', 'BET-TWO', undefined)]);
+    const text = readFileSync(join(dir, 'line.md'), 'utf8');
+    assert.match(text, /F-0001 holds trial F-0001\/T1 \(2 rivals, from context, read-only, small\)/);
+    for (const s of ['FOR-TRIAL', 'CHANGES-TRIAL', 'WORTH-TRIAL']) assert.match(text, new RegExp(s), s);
+    assert.match(text, /- BET-ONE \(expects: EXPECT-ONE\)/);
+    assert.match(text, /- BET-TWO \(expects: EXPECT-TWO\)/);
+    assert.match(text, /rival 1 of 2, from context/);
+    assert.match(text, /Compared: COMPARED-LINE-TEXT/);
+    assert.match(text, /trial F-0001\/T1 delivered to F-0001/);
+    assert.match(text, /- F-0002 BET-ONE: answered/);
+    assert.match(text, /- F-0003 BET-TWO: /);
+    assert.doesNotMatch(text, /- F-0003 BET-TWO: answered/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('trial T9: a pending trial renders each rival under its name with its answer, and a missing record says so', async () => {
+  await withEnv(async (e) => {
+    const p = await e.frame({ state: fstate('W', ['F1']) });
+    const c1 = await e.frame({
+      kind: 'step',
+      depth: 1,
+      parent: p.id,
+      tier: 'small',
+      status: 'done',
+      outcome: 'done',
+      descent: fdescent({ bet: 'BET-ONE', expect: 'EXPECT-ONE', from: 'context', readOnly: true }),
+      answer: fanswer({ happened: ['HAPPENED-ONE'] }),
+    });
+    const c2 = await e.frame({
+      kind: 'step',
+      depth: 1,
+      parent: p.id,
+      tier: 'small',
+      status: 'done',
+      outcome: 'done',
+      descent: fdescent({ bet: 'BET-TWO', expect: 'EXPECT-TWO', from: 'context', readOnly: true }),
+      answer: fanswer({ happened: ['HAPPENED-TWO'] }),
+    });
+    const t = { ...mkTrial(`${p.id}/T1`), children: [c1.id, c2.id], deliveredAt: 't' };
+    const parent = await e.deps.frames.update(p.id, { trials: [t], pending: { kind: 'trial', trial: t.id } as never });
+    const out = await renderQuestionsCycle(deps4(e), parent);
+    assert.match(out, new RegExp(`Trial ${p.id}/T1`));
+    assert.match(out, /### Rival 1: BET-ONE/);
+    assert.match(out, /### Rival 2: BET-TWO/);
+    assert.ok(out.indexOf('### Rival 1') < out.indexOf('HAPPENED-ONE') && out.indexOf('HAPPENED-ONE') < out.indexOf('### Rival 2'));
+    assert.ok(out.indexOf('### Rival 2') < out.indexOf('HAPPENED-TWO'));
+    for (const s of ['SURPRISE-X', 'LEFT-X']) assert.match(out, new RegExp(s), s);
+    assert.match(out, /pick one, mix them, or drop them all/);
+    const orphan = await e.deps.frames.update(p.id, { pending: { kind: 'trial', trial: `${p.id}/T9` } as never });
+    assert.match(await renderQuestionsCycle(deps4(e), orphan), /record not found/);
+  });
 });
 
 // ---------------------------------------------------------------- watch

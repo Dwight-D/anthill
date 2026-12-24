@@ -837,6 +837,7 @@ test('run under the default questions mode: state, descend, answer reach done th
         expect: 'timing is cheap to get',
         changes: 'nothing',
         worth: 'a cheap baseline is worth a few minutes',
+        compared: 'nothing, because this is a test',
       }),
       once('state', {
         want: 'Improve the widget',
