@@ -633,3 +633,9 @@ test('EventMapper: an auth error result is not classified as throttled (ANT-130)
   assert.equal(r?.reason, 'error');
   assert.equal(isThrottled({ reason: r!.reason, error: r!.error }), false);
 });
+
+test('isThrottled: the 5-hour limit message and the plain hit-your-limit message both match', () => {
+  assert.ok(isThrottled({ reason: 'error', error: "You've hit your 5-hour limit · resets 3:50am" }));
+  assert.ok(isThrottled({ reason: 'error', error: "You've hit your limit" }));
+  assert.ok(!isThrottled({ reason: 'error', error: 'invalid api key' }));
+});

@@ -6,7 +6,7 @@
 
 /** Error texts that mean "limited, try later" rather than "this request is wrong". */
 export const THROTTLE_PATTERN =
-  /usage limit|hit your limit|limit reached|limit will reset|resets? at|rate[ _-]?limit|session limit|weekly limit|\b429\b|\b529\b|overloaded/i;
+  /usage limit|hit your (?:[\w-]+ ){0,2}limit|limit reached|limit will reset|resets? at|rate[ _-]?limit|session limit|weekly limit|\b429\b|\b529\b|overloaded/i;
 
 export function isThrottled(r: { reason: string; error?: string }): boolean {
   return r.reason === 'error' && typeof r.error === 'string' && THROTTLE_PATTERN.test(r.error);
