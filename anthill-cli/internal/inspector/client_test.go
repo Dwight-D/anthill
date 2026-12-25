@@ -218,7 +218,7 @@ func TestUnreachable(t *testing.T) {
 	if strings.Contains(msg, "\n") {
 		t.Errorf("message must be one line: %q", msg)
 	}
-	if !strings.Contains(inspector.StartHint(), "npm run harness -- serve --runs") {
+	if !strings.Contains(inspector.StartHint(), "anthill harness serve") {
 		t.Errorf("StartHint() = %q", inspector.StartHint())
 	}
 	if ue.Unwrap() == nil {

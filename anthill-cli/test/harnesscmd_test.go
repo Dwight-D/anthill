@@ -91,7 +91,7 @@ func wantUnreachable(t *testing.T, r result) {
 	t.Helper()
 	wantExit(t, r, 1)
 	wantContains(t, r.stderr, "not reachable", "stderr")
-	wantContains(t, r.stderr, "npm run harness -- serve --runs", "stderr")
+	wantContains(t, r.stderr, "anthill harness serve", "stderr")
 	if n := len(strings.Split(strings.TrimSpace(r.stderr), "\n")); n != 1 {
 		t.Errorf("stderr should be one line, got %d: %q", n, r.stderr)
 	}
