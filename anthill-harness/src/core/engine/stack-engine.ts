@@ -414,6 +414,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       reanchor || !forksParent(f) || !deps.provider.capabilities.nativeContinuation ? undefined : parent?.anchor?.continuation;
     await s.frames.update(f.id, { status: 'running' });
     let why = 'unknown';
+    let providerError = false;
     let throttledSince: number | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
       const continuation = attempt === 0 ? parentCont : undefined;
@@ -472,7 +473,13 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       }
       throttledSince = undefined;
       why = result.error ? `${result.reason}: ${result.error}` : result.reason;
+      providerError = result.reason === 'error';
       if (result.reason === 'error' && retryDelay > 0) await sleep(retryDelay);
+    }
+    if (providerError && !interruptRequested) {
+      await s.events.append({ type: 'cycle_end', frame: f.id, reason: 'error', interrupt: true, error: why.slice(0, 300) });
+      interruptRequested = true;
+      return false;
     }
     await pop(s, f, 'failed', `head turn failed: ${why}`);
     return false;
@@ -552,6 +559,21 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       break;
     }
     if (interruptRequested && result.reason === 'interrupted') return;
+    if (result.reason === 'error' && !interruptRequested) {
+      // The provider failed (auth, network, unknown) after the retry: not the frame's doing. Stop the
+      // run interrupted (resumable) with the stack intact; no frame is popped as failed.
+      await s.events.append({
+        type: 'cycle_end',
+        frame: f.id,
+        reason: 'error',
+        interrupt: true,
+        error: (result.error ?? '').slice(0, 300),
+        maxContextTokens: result.maxContextTokens,
+        requests: result.requests,
+      });
+      interruptRequested = true;
+      return;
+    }
 
     if (!f.anchor) {
       // First cycle of a frame without a head turn: its first assistant message is the anchor.
