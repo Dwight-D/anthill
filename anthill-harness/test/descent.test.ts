@@ -935,7 +935,7 @@ test('questionsSystem: part A of FRAME_PROMPT.md, way of working before the tool
   const order = ['### How to work', '### Your tools'].map((s) => on.indexOf(s));
   assert.ok(order[0]! >= 0 && order[1]! > order[0]!, `headings out of order: ${order.join(',')}`);
   let at = 0;
-  for (const s of ['Look first', 'Hold bets, not a plan', 'When you descend, say what you expect', 'When to return']) {
+  for (const s of ['Look first', 'Hold bets, not a plan', 'When you descend, hand down the problem, not the solution', 'When to return']) {
     const i = on.indexOf(s, at);
     assert.ok(i >= 0, `lacks "${s}" after position ${at}`);
     at = i;
@@ -1509,5 +1509,5 @@ when your first descent is from a row of one.`);
   const e = s.indexOf(ending);
   assert.ok(e >= 0, 'row-of-one ending missing or reworded');
   assert.ok(s.indexOf('Do it yourself or descend') < e);
-  assert.ok(e < s.indexOf('When you descend, say what you expect', e));
+  assert.ok(e < s.indexOf('When you descend, hand down the problem, not the solution', e));
 });

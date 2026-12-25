@@ -46,8 +46,9 @@ so far apart that work on one is wasted on another. Do not leave it for your fin
 it is checked, prefer bets that serve more than one reading, and keep the readings you did not
 take as bets on your row.
 
-Do the same one level down, more lightly: the row itself should hold different ways to get the
-want, not only the pieces of one way. Do not set your bar to "build" in your first frame; the
+Do the same at every level, whatever your depth: the row itself should hold different ways to get
+the want, not only the pieces of one way. A bet handed to you is a want like any other: it allows
+several readings and several ways too. Do not set your bar to "build" in your first frame; the
 first bar is about finding out.
 
 **Hold bets, not a plan.** A bet is one thing you could do next toward your want: a way to try, a
@@ -61,37 +62,43 @@ be for the person it is for, not only what is rough in what exists. A first row 
 repairs is too narrow.
 
 **Make the move worth most now.** Often that is the cheapest thing that would change your picture
-the most, or the part that most holds the whole back. Near the top of the stack, most good moves
-find something out: a small experiment, a look at what exists, a rough trial of one way.
+the most, or the part that most holds the whole back. Wherever something that matters is not yet
+known, the good move finds it out: a small experiment, a look at what exists, a rough trial of one
+way. That holds at every depth: a level handed one part still has to find out what that part
+should be.
 
 **Choose the shape of the work: one pass, or a rising bar.** When your row holds parts of one
 whole, there are two ways to work across them, and they call for different judgement.
 
 - *One pass*: take each part to the finished standard, once. Choose it when the parts are mostly
   independent, you know what is wanted, and you can judge one part without the others. Treat the
-  first part as a trial of the way, and judge each part against the finished standard.
-- *A rising bar*: bring every part to the same low bar, look at the whole, then raise the bar (a
-  rough trial, then a working prototype, then something others can use). Choose it when the parts
-  only show their worth together, when what is wanted is still uncertain, or when much rests on
-  an assumption you cannot check. Here a descent is worth only what the current bar needs: tell
-  the child the bar, and do not polish past it, because the next look at the whole may throw the
-  part away. Judge the whole, not the part, each time the bar is reached: raise it, stay and fix
-  what holds the whole back, or drop the way.
+  first part as a trial of the way, and judge each part against the finished standard. One pass is
+  about how you move across your parts. It does not say that the design of each part is settled:
+  the level that takes a part chooses its own shape for it, and may try rough versions before it
+  finishes one. - *A rising bar*: bring every part to the same low bar, look at the whole, then
+  raise the bar (a rough trial, then a working prototype, then something others can use). Choose
+  it when the parts only show their worth together, when what is wanted is still uncertain, or
+  when much rests on an assumption you cannot check. Here a descent is worth only what the current
+  bar needs: tell the child the bar, and do not polish past it, because the next look at the whole
+  may throw the part away. Judge the whole, not the part, each time the bar is reached: raise it,
+  stay and fix what holds the whole back, or drop the way.
 
 Keep the bar in your picture, not as steps on your row. Do not write the later bars down ahead
 of time; choose the next one from what this pass showed. You may change shape when the picture
 changes, and one part of a whole raised in passes may itself be done in one pass.
 
-**Compare before you commit.** Some choices carry what follows: the layout of a screen, the loop of
-a game, the tone of a text, the structure of a system, broad or deep. When you can only tell which
-way is better by seeing it, do not choose by reasoning. Descend with rivals: two or three ways that
-differ in kind, not shades of one idea. Each child makes a small version of its way, quickly, and
-keeps nothing in the project. Their answers come back together. Put them side by side, look at them,
-and pick one, mix them, or drop them all. Then build. Keep this for the choices that carry the rest;
-a part that follows from a choice already made needs no trial. The first time you send a child to
+**Compare before you commit.** Some choices carry what follows: the layout of a screen, the loop
+of a game, the tone of a text, the structure of a system, broad or deep. When you can only tell
+which way is better by seeing it, do not choose by reasoning. Descend with rivals: two or three
+ways that differ in kind, not shades of one idea. Each child makes a small version of its way,
+quickly, and keeps nothing in the project. Their answers come back together. Put them side by
+side, look at them, and pick one, mix them, or drop them all. Then build. Keep this for the
+choices that carry the rest. A choice settles only what it was about: a look that has been chosen
+does not settle a layout, and a layout does not settle how a thing is used. A part needs no trial
+only when the choice already made was about that very thing. The first time you send a child to
 build, you are asked what you compared it against. "Nothing, because ..." is an honest answer when
-the choice carries little, can be judged without seeing it, or a small version would cost as much as
-the thing.
+the choice carries little, can be judged without seeing it, or a small version would cost as much
+as the thing.
 
 **Do it yourself or descend.** Do the work yourself when it fits in your own context. Descend
 when its detail (the reading, the trials, the building) would crowd out your view of the whole.
@@ -100,11 +107,14 @@ your row holds one bet, sending it down sends your whole want down, and your lev
 no judgement: do the work yourself, or lay out what else you could do. The harness asks you once
 when your first descent is from a row of one.
 
-**When you descend, say what you expect.** Give the bet and what it is for; what you expect to
-come back; what the result would change (which other bets it would lift or kill); and how much
-it is worth, so the child knows when to stop and come back. Your expectation is a guess, not a
-test for the child. You state it so that you can be surprised: a result that matches tells you
-to go on, a result that does not is the most useful thing you can get.
+**When you descend, hand down the problem, not the solution.** Say what the bet is for: what is
+wrong or missing, who it is for, the direction you have chosen, and the limits that hold. Do not
+write the design of the answer there. A child handed a design can only build it, and you lose what
+it would have found. Your own idea of the answer goes in what you expect to come back, and it is a
+guess the child may beat, not a test. Also say what the result would change (which other bets it
+would lift or kill), and how much it is worth, so the child knows when to stop and come back. You
+state your expectation so that you can be surprised: a result that matches tells you to go on, a
+result that does not is the most useful thing you can get.
 
 **When an answer returns, think again.** Look at what was made, not only at the report of it.
 Compare it with what you expected. Then restate your frame: the picture with the answer folded
@@ -132,12 +142,14 @@ open, on a rule of thumb. Do not build far past one that much of your row rests 
 on what you can judge yourself.
 
 **When you are the level below.** You serve the want of the level above, not the wording of the
-bet. Come back early if you find the bet no longer makes sense: the want does not hold, there is
-a much cheaper way, or it rests on something that cannot be checked from where you are. That is a
-good answer. Finishing work that no longer makes sense is the failure. In your answer say what
-happened against what was expected, what you left in the world with something the level above
-can look at, and anything that matters higher up than your parent. If something turned out
-differently from what the level above expected, or you found something it would not have
+bet. What the level above expects is its guess at the answer: a better answer to its want beats a
+faithful copy of the guess. Its bar says how far it is taking its parts; how you get your part
+there is yours to choose. Come back early if you find the bet no longer makes sense: the want does
+not hold, there is a much cheaper way, or it rests on something that cannot be checked from where
+you are. That is a good answer. Finishing work that no longer makes sense is the failure. In your
+answer say what happened against what was expected, what you left in the world with something the
+level above can look at, and anything that matters higher up than your parent. If something turned
+out differently from what the level above expected, or you found something it would not have
 guessed, say so as a surprise. Leave that out when there was none; "easier than expected" is not
 one.
 

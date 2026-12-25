@@ -74,8 +74,9 @@ section of a document, a message in a campaign.
 
 **Descend.** Taking one bet down to a level below. The frame says four things:
 
-- the bet, and what it is for;
-- what it expects to come back;
+- the bet, and what it is for: what is wrong or missing, who it is for, the direction chosen and
+  the limits that hold. This is the problem, not the design of the answer;
+- what it expects to come back: its own idea of the answer, as a guess;
 - what the result would change: which other bets it would lift or kill;
 - how much it is worth: come back when it is settled or when that much effort is spent,
   whichever is first.
@@ -87,7 +88,10 @@ once when a frame's first descent is from a row of one; a frame that has judged 
 has one bet left is not passing its want down.
 
 The expectation is the frame's own guess. It does not bind the child and is not a test the child
-passes or fails. It exists so that the frame can be surprised.
+passes or fails. It exists so that the frame can be surprised. A child may beat it: a better answer
+to the want is worth more than a faithful copy of the guess. A descent that writes the answer's
+design into what the bet is for leaves the child nothing to find out; it can only build what it
+was handed, and the frame loses what the child would have found.
 
 The frame also chooses what the child starts from: *my context* (the default), so that the child
 works from the same understanding and the same reasons; or *the line* only, when shared
@@ -160,11 +164,17 @@ A frame does the work itself when it fits in its own context. It descends when t
 work would crowd out the frame's own view: the reading, the trials, the building. If it would
 hand its whole want down unchanged, it does the work itself.
 
-Near the top, bets buy understanding. Before a frame settles on a way, it asks about the shape of
-the problem: what the want could mean, and what different ways there are to get it. What to
-build is derived from the goal and the reasons by small experiments and research, not assumed.
-Lower down, bets buy the thing itself. No line divides the two; a frame that was finding out
-starts building when it knows enough, and goes back to finding out when a result surprises it.
+Where something that matters is unknown, bets buy understanding. Before a frame settles on a way,
+it asks about the shape of the problem: what the want could mean, and what different ways there
+are to get it. What to build is derived from the goal and the reasons by small experiments and
+research, not assumed. This is not a matter of depth. A frame handed one part of a whole still has
+to find out what that part should be; it is not a builder because it is low in the stack. A frame
+that was finding out starts building when it knows enough, and goes back to finding out when a
+result surprises it.
+
+A choice settles only what it was about. A look that has been chosen does not settle a layout, and
+a layout does not settle how a thing is used. A direction handed down is a direction, not a
+blueprint.
 
 Building is a way of finding out. "What is the smallest thing that proves this works?" is
 answered by building it.
@@ -173,7 +183,9 @@ Work over a row of parts takes one of two shapes, and the frame chooses and may 
 
 - *One pass.* Each part is taken to the finished standard once. It fits when the parts are
   mostly independent, what is wanted is known, and one part can be judged without the others.
-  The first part is a trial of the way. Each part is judged against the finished standard.
+  The first part is a trial of the way. Each part is judged against the finished standard. One
+  pass says how the frame moves across its parts. It does not settle the design of a part: the
+  frame that takes a part chooses its own shape for it.
 - *A rising bar.* Every part is brought to the same low bar, the whole is judged, and the bar is
   raised: a rough trial, then a prototype, then something others can use. It fits when the parts
   only show their worth together, when what is wanted is still uncertain, or when much rests on
@@ -271,12 +283,29 @@ earlier versions of the concepts.
   pass-through got round it with a token second bet. The trial was again paper. The final answer
   understated what it had changed in shared code (`2026-12-24-bh-world1.md`).
 
+- On a UI redesign a trial of three looks, made as mock-ups over real captures, worked: the first
+  trial of made things. After it the top frame set "one pass per surface, to the finished
+  standard", and every frame below worked as a builder: all later bars read "finished standard",
+  16 of 36 `compared` answers declined a trial with "the layout follows from the theme", and the
+  bets handed down were designs (an icon bar with categories, thumbnails, costs, a hint strip)
+  that the children copied into their wants. The largest job was a like-for-like port that the
+  redesign then replaced (36% of the cost). The direction was read as a blueprint. Three things in
+  the prompt carried it: the bar passed down as it stood, the line that a part following from a
+  choice already made needs no trial, and "near the top, most good moves find something out". All
+  three are reworded, and a descent now hands down the problem, not the solution
+  (`2026-12-25-bh-ui1-ui2.md`; diagnosis with the user, 2026-12-25).
+
 ## 6. Open, in order of importance
 
 0. **The trial, built (ANT-121).** To watch: stock answers to the `compared` question; rivals that
    are shades of one idea; trials used so often that they cost more than they decide.
    Also to watch: whether frames now find what exists before building beside it, and whether the
    question on a row of one stops pass-through levels without stopping descents that are right.
+   To watch after the 2026-12-25 rewording: whether frames below the top lay out readings and
+   compare ways for their own part; whether descents state a problem or still a design; whether
+   the looser bar makes lower frames spend on rough versions where the answer was plain.
+   Proposed by run self1 and not taken: a question, before a want-met return, about when the whole
+   was last seen by a frame that had not built it.
    Seen in bh-world1: an answer that understates what was changed outside the part the frame was
    given. What an answer must say about changes to shared material is open.
 1. **Comparing before committing.** Not seen in any run: each part is designed in a sentence

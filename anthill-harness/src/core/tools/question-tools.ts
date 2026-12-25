@@ -209,8 +209,8 @@ export function descendTool(deps: ToolDeps): ToolDef {
   return defineTool({
     name: 'descend',
     description:
-      'Take one bet of your row down to a child. bet: the name of a bet on your row. for: what it is for. ' +
-      'expect: what you expect to come back (your guess, not a test for the child). ' +
+      'Take one bet of your row down to a child. bet: the name of a bet on your row. for: what it is for (the problem, the direction and the limits that hold; not the design of the answer). ' +
+      'expect: what you expect to come back (your guess at the answer; the child may beat it). ' +
       'changes: which other bets the result would lift or kill. ' +
       'worth: how much it is worth; the child comes back when the bet is settled or about that much effort is spent. ' +
       'from: context (default; the child starts from your context) or line (only the line and the bet: for mechanical work or an unbiased review). ' +

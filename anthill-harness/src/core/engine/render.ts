@@ -223,10 +223,10 @@ export function renderDescentHead(a: DescentHeadArgs): string {
       : '') +
     `## Your bet\n${a.bet}: ${a.why}\n\n` +
     `## What it is for\n${a.for}\n\n` +
-    `## What ${a.parent} expects back\n${a.expect}\nThis is ${a.parent}'s guess, not a test: say in your answer what happened against it, and, if something turned out differently, say so as a surprise.\n\n` +
+    `## What ${a.parent} expects back\n${a.expect}\nThis is ${a.parent}'s guess at the answer, not a specification and not a test; you may beat it. Say in your answer what happened against it, and, if something turned out differently, say so as a surprise.\n\n` +
     `## What the result would change\n${a.changes}\n\n` +
     `## Worth\n${a.worth}\nCome back when the bet is settled or about that much effort is spent, whichever is first.\n\n` +
-    (a.bar ? `## The bar\n${a.bar}\n\n` : '') +
+    (a.bar ? `## The bar ${a.parent} works to\n${a.bar}\nThis says how far ${a.parent} is taking its parts. How you get your part there is yours to choose: one pass, or rough versions first.\n\n` : '') +
     `## Rights\n${rights}\n\n## Depth\n${depthText(a.depth, a.maxDepth)}\n\n` +
     `## Your answer\nServe ${a.parent}'s want, not the wording of the bet. Come back early when the want no longer holds, there is a much cheaper way, or it rests on something you cannot check from here; that is a good answer. answer with happened, left, above, pointers and ground, and a surprise only if there was one.\n`;
   if (a.scope) out += `\n## Where to read\n${a.scope}\n`;
