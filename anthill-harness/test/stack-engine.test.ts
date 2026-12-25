@@ -612,12 +612,33 @@ test('throttling past maxWaitSeconds interrupts the run (resumable), never fails
   });
 });
 
-test('two consecutive provider errors fail the frame (and the run, for the background)', async () => {
-  const scripts: Scripts = { 'F-0001': [approach(), run({ error: 'down' }), run({ error: 'down again' })] };
+test('two consecutive non-throttle provider errors interrupt the run, stack intact, text recorded (ANT-130)', async () => {
+  const scripts: Scripts = {
+    'F-0001': [approach(), run({ error: 'auth: invalid api key' }), run({ error: 'auth: invalid api key' })],
+  };
   await withEnv({ scripts }, async (env) => {
     const rec = await env.start();
-    assert.equal(rec.status, 'failed');
-    assert.equal((await env.open().frames.get('F-0001')).outcome, 'failed');
+    assert.equal(rec.status, 'interrupted');
+    const frame = await env.open().frames.get('F-0001');
+    assert.notEqual(frame.outcome, 'failed');
+    const failed = (await env.open().events.read({ types: ['pop'] })).filter((e) => JSON.stringify(e).includes('failed'));
+    assert.equal(failed.length, 0);
+    const ends = await env.open().events.read({ types: ['cycle_end'] });
+    assert.ok(
+      ends.some((e) => JSON.stringify(e).includes('auth: invalid api key') && JSON.stringify(e).includes('"interrupt":true')),
+      'a cycle_end event records interrupt and the provider error text',
+    );
+  });
+});
+
+test('a network error on the head turn interrupts the run instead of failing the frame (ANT-130)', async () => {
+  const scripts: Scripts = {
+    'F-0001': [run({ error: 'connect ECONNREFUSED 1.2.3.4:443' }), run({ error: 'connect ECONNREFUSED 1.2.3.4:443' })],
+  };
+  await withEnv({ scripts }, async (env) => {
+    const rec = await env.start();
+    assert.equal(rec.status, 'interrupted');
+    assert.notEqual((await env.open().frames.get('F-0001')).outcome, 'failed');
   });
 });
 

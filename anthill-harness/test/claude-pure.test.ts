@@ -10,6 +10,7 @@ import {
   toClaudeName,
 } from '../src/providers/claude/options.ts';
 import { EventMapper } from '../src/providers/claude/events.ts';
+import { isThrottled } from '../src/core/engine/throttle.ts';
 import { captureAnchorAt, parseContinuation, resumeOptions } from '../src/providers/claude/continuation.ts';
 import {
   assertAutoCompactOff,
@@ -610,4 +611,25 @@ test('captureAnchorAt returns undefined when the session chain does not list the
   const c = await captureAnchorAt('S1', '/work', 'U-missing', async () => [{ uuid: 'U-0' }]);
   assert.equal(c, undefined);
   assert.equal(await captureAnchorAt('S1', '/work', 'U-1', async () => []), undefined);
+});
+
+test('EventMapper: a usage-limit is_error result is classified as throttled (ANT-130)', () => {
+  for (const msg of [
+    'Claude AI usage limit reached|1734567890',
+    "You've hit your limit · resets 3pm (Europe/Stockholm)",
+    'Session limit reached ∙ resets 9pm',
+  ]) {
+    const m = new EventMapper(() => false);
+    const r = m.map({ type: 'result', subtype: 'success', is_error: true, result: msg, session_id: 'S1' }).result;
+    assert.equal(r?.reason, 'error');
+    assert.equal(r?.error, msg);
+    assert.equal(isThrottled({ reason: r!.reason, error: r!.error }), true, msg);
+  }
+});
+
+test('EventMapper: an auth error result is not classified as throttled (ANT-130)', () => {
+  const m = new EventMapper(() => false);
+  const r = m.map({ type: 'result', subtype: 'success', is_error: true, result: 'Invalid API key', session_id: 'S1' }).result;
+  assert.equal(r?.reason, 'error');
+  assert.equal(isThrottled({ reason: r!.reason, error: r!.error }), false);
 });
