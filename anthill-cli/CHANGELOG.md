@@ -4,6 +4,10 @@ CLI release history through 0.8.0; later releases: ../CHANGELOG.md
 
 Release notes for the Anthill CLI. Newest first.
 
+## Unreleased
+
+- `anthill harness serve [--runs <dir>] [--port <n>] [--harness-dir <dir>]` (ANT-131) starts the harness inspector server in the foreground on this machine, finding the harness directory and a Node >= 24 itself; the unreachable hint now says `anthill harness serve`.
+
 ## 0.8.0 — 2026-12-07
 
 - Template at anthill-fw c15b186 (ANT-57): `autonomous` carries a Reporting section (one delivery per report, a 12-line format, detail in a report file) and a file-lock rule for shared files; `supervisor` carries a Turn budget, territory-is-files guidance and compaction within the session; `tools/supervise.*` start the session with `--autocompact 200k` and `ANTHILL_SUPERVISOR=1`; the brief template and the supervisor bindings template name a report file, standing worker rules, direct delivery and repeated procedures.

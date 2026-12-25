@@ -172,14 +172,24 @@ edits. `--json`: `{ "root", "dry_run", "skills_mode", "skills_install",
 
 Prints `anthill <version>`; `--json`: `{ "version": "<version>" }`. Exit 0.
 
+### `anthill harness serve [--runs D] [--port N] [--harness-dir D]`
+
+Starts the harness inspector server in the foreground, bound to 127.0.0.1
+(same machine only). Harness directory: `--harness-dir`, then
+`ANTHILL_HARNESS_DIR`, then `anthill-harness/` in or beside the `.anthill` root
+(must contain `src/cli.ts`). Needs Node >= 24: `node` on PATH if new enough,
+else `~/.local/node/current/bin/node`; otherwise exit 1 naming what was looked
+for. `--runs` defaults to `~/code/harness-runs` when it exists (else usage
+error); `--port` defaults to 4711. If an inspector already answers on the port,
+prints so and exits 0.
+
 ### `anthill harness watch [run] [--url U]` | `summary [run] [--url U]`
 
 Viewers of a harness run, read through the inspector server (`anthill-harness
 serve`, default `http://127.0.0.1:4711`). Neither needs an `.anthill/` root and
 neither changes anything. `run` is a key, a name or a run id; omitted, the
 newest live run, else the newest. If the server is not running, both fail with
-one line naming the start hint (`start it in anthill-harness/: npm run harness
--- serve --runs <root>`).
+one line naming the start hint (`start it with: anthill harness serve`).
 
 - `watch`: full-screen live view (run strip, stack of open frames with rows and
   rivals, time strip, came back / needs a person / alerts). It follows the

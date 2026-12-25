@@ -94,6 +94,7 @@ copies into `.claude/skills/`.
 | `anthill lock claim \| release \| list` | Edit lock for shared files. |
 | `anthill supervise <mission>` | Launch an unattended supervisor session. |
 | `anthill validate` | Validate the whole tree (backlog + escalations). |
+| `anthill harness serve [--runs D] [--port N] [--harness-dir D]` | Start the harness inspector server (localhost, foreground). |
 | `anthill harness watch [run]` | Full-screen live view of a harness run (needs `anthill-harness serve`). |
 | `anthill harness summary [run]` | Print a harness run's text summary (needs `anthill-harness serve`). |
 | `anthill version` | Print the CLI version. |

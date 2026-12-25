@@ -28,11 +28,11 @@ func (a *App) newHarnessCommand() *cobra.Command {
 		Use:   "harness",
 		Short: "Watch and summarise harness runs (needs harness serve)",
 		Long: "harness reads a run of the Anthill harness through its inspector server.\n" +
-			"Start the server first, in anthill-harness/: npm run harness -- serve --runs <root>",
+			"Start the server first: anthill harness serve [--runs <root>]",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() },
 	}
-	cmd.AddCommand(a.newHarnessWatchCommand(), a.newHarnessSummaryCommand())
+	cmd.AddCommand(a.newHarnessServeCommand(), a.newHarnessWatchCommand(), a.newHarnessSummaryCommand())
 	return cmd
 }
 
@@ -46,8 +46,8 @@ func (a *App) newHarnessWatchCommand() *cobra.Command {
 			"needs a person and alerts. It updates live from the server's event stream and\n" +
 			"falls back to polling every 2s. run is a key, a name or a run id; by default\n" +
 			"the newest live run, else the newest.\n\n" +
-			"Needs the inspector server. Start it in anthill-harness/:\n" +
-			"  npm run harness -- serve --runs <root>\n\n" +
+			"Needs the inspector server. Start it with:\n" +
+			"  anthill harness serve\n\n" +
 			"Keys: up/down (j/k) select or scroll, pgup/pgdown scroll, enter opens the\n" +
 			"selected frame's detail, esc closes, r picks another run, ? help, q quits.\n" +
 			"Requires an interactive terminal; use `harness summary` otherwise.",
@@ -86,8 +86,8 @@ func (a *App) newHarnessSummaryCommand() *cobra.Command {
 		Short: "Print a harness run's text summary",
 		Long: "summary prints the server's plain-text summary of a run (the newest live\n" +
 			"run, else the newest, when run is omitted); with --json, the server's JSON.\n\n" +
-			"Needs the inspector server. Start it in anthill-harness/:\n" +
-			"  npm run harness -- serve --runs <root>",
+			"Needs the inspector server. Start it with:\n" +
+			"  anthill harness serve",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := newHarnessClient(url)

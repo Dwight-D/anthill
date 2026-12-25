@@ -29,7 +29,7 @@ func New(base string) (*Client, error) {
 
 // StartHint says how to start the server.
 func StartHint() string {
-	return "start it in anthill-harness/: npm run harness -- serve --runs <root>"
+	return "start it with: anthill harness serve"
 }
 
 // UnreachableError is a failed connection to the server.
