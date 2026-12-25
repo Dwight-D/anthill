@@ -1190,6 +1190,7 @@ test('kill + resume: a push in flight (parent waiting, child created, stack not 
         reached();
         return { hang: true };
       }),
+      approach('step approach again'),
       run({ calls: [completeStep({ summary: 'child finished' })] }),
     ],
   };

@@ -178,7 +178,7 @@ test('the command receives the same notices as the outbox', async () => {
 test('a failed run sends a run_end notice with status failed', async () => {
   const scripts: Scripts = {
     'F-0001': [approach('bg approach'), bgDone()],
-    'F-0002': [approach('root approach'), once('complete_step', { outcome: 'failed', summary: 'could not do it', assessment: 'no' })],
+    'F-0002': [approach('root approach'), once('fail_step', { reason: 'could not do it' })],
   };
   await withRun(scripts, {}, async (c, start) => {
     const rec = await start();
