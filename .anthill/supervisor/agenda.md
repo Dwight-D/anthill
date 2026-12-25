@@ -475,3 +475,18 @@ ung3\patches`,
   serial per repo, parallel across repos.
 - Backlog schema changes are a CLAUDE.md "stop and ask" invariant (v2
   approved 2026-11-17; contract `anthill-cli/docs/BACKLOG_V2_SPEC.md`).
+
+## Run bh-ui1 (started 2026-12-24): UI redesign of battlehounds
+
+- Goal in the user's words: `~/code/harness-runs/bh-ui1/GOAL.md`. Branch `bh-ui1` off `bh-world1` in the user's checkout.
+- What the user wants to learn (not in the goal): what the harness can achieve with its limited graphical tools.
+- Budget $10 by the user's choice for this run; the standing "Finish it" grant does not apply here. When it stops on the limit, report what it reached and ask.
+- To watch: whether it compares quick mockups before building (a built trial, not paper), and whether it looks at its own screens.
+- 2026-12-24, user: "Let it finish and merge it to main" (single-player work goes in with it; "we can rip it out later if needed"). So for bh-ui1: when it stops on its limit unfinished and is making progress, raise in $25 steps (cap $150) and resume; when done, merge `bh-ui1` into battlehounds `main`. This replaces the earlier "leave on the branch" for bh-solo1/bh-world1.
+
+## Overnight mission (user, 2026-12-25 ~00:30 UTC)
+
+- "Keep going all night… burn through our tokens before the reset. Keep pushing in the direction of singleplayer content, just keep running experiments in the harness and noting what you find to see if we can do any improvements. If you find such opportunities, you do that too."
+- Maps: "there's a tool called mapgen and a whole workflow set up for that" at github `Dwight-D/mapgen`; runs may use it when they need more maps.
+- Order: bh-ui1 finishes -> merge to battlehounds `main` -> release 0.3.17 (Windows module installed; user chose building here) -> further single-player runs, one after another, each on its own branch off the last. My default, not the user's word: later runs stay on branches, no second release.
+- Harness improvements found on the way: build them (task loop, worktree while a run is live; merge between runs), record in CONCEPTS/analysis.
