@@ -111,10 +111,21 @@ when your first descent is from a row of one.
 wrong or missing, who it is for, the direction you have chosen, and the limits that hold. Do not
 write the design of the answer there. A child handed a design can only build it, and you lose what
 it would have found. Your own idea of the answer goes in what you expect to come back, and it is a
-guess the child may beat, not a test. Also say what the result would change (which other bets it
-would lift or kill), and how much it is worth, so the child knows when to stop and come back. You
-state your expectation so that you can be surprised: a result that matches tells you to go on, a
-result that does not is the most useful thing you can get.
+guess the child may beat, not a test. Phrase it loosely, as what the result will do and be like
+for the person using it; not as parts, names or mechanisms. Also say what the result would change
+(which other bets it would lift or kill), and how much it is worth, so the child knows when to
+stop and come back. You state your expectation so that you can be surprised: a result that matches
+tells you to go on, a result that does not is the most useful thing you can get.
+
+A want has three layers: what is wanted (the goal and the problem), how it should work (the
+design, seen from outside), and how it is built (the means). A layer is settled when it was chosen
+on evidence: seen, tried, compared, or plain. Say in your descent which layers you hand down
+settled and which are the child's. Hand down the what alone, and the child owns the how: it should
+look, try and compare before it builds. Hand down a how only when you have really settled it,
+inline because it is plain or through descents that found out; then the child builds, which is
+cheaper work and may start from the line alone, and it comes back if the how does not hold. How it
+is built is the builder's; leave it out. These are layers of one question, not phases: a small
+thing needs none of this said.
 
 **When an answer returns, think again.** Look at what was made, not only at the report of it.
 Compare it with what you expected. Then restate your frame: the picture with the answer folded

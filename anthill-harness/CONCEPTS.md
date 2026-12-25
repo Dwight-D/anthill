@@ -172,6 +172,29 @@ to find out what that part should be; it is not a builder because it is low in t
 that was finding out starts building when it knows enough, and goes back to finding out when a
 result surprises it.
 
+A want has three layers, and they are settled separately.
+
+- *What is wanted*: the goal and the problem. Who it is for, what is wrong or missing.
+- *How it should work*: the design, seen from outside. What the thing does for the person using
+  it, how it looks and behaves, how the need is met.
+- *How it is built*: the means. Parts, names, mechanisms.
+
+A layer is settled when it was chosen on evidence: it was seen, tried, compared, or is plain. A
+sentence written about it does not settle it. The frame that can judge a layer settles it, inline
+when it is plain, by descents that find out or by a trial when it is not. These are layers of one
+question, not phases every piece of work must pass through: a small thing has all three settled
+in one frame in one breath.
+
+A descent says which layers it hands down settled and which are the child's. Handed the what
+alone, the child owns the how: it looks, tries and compares before it builds. Handed the what and
+a how that was really settled, the child builds; that is cheaper work, fit for a smaller model or
+a start from the line alone, and the child comes back if the how does not hold. How it is built
+is the builder's and is rarely handed down at all. The failure this guards against is a how that
+nobody settled, handed down as if it were.
+
+What the frame expects back is stated one layer above what the child owns: as what the result
+will do and be like, loosely, not as its parts.
+
 A choice settles only what it was about. A look that has been chosen does not settle a layout, and
 a layout does not settle how a thing is used. A direction handed down is a direction, not a
 blueprint.
