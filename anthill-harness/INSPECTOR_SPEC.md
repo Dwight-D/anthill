@@ -385,3 +385,24 @@ the supervisor).
    changed between them, and each descent as "expected" beside "came back".
 A frame that is not on the active path is reached through "what came back" or the time strip, never
 through an outline of the tree.
+
+**Amended (user, 2026-12-25): the tree replaces the stack.** The stack hid the shape of the run.
+The user wants to see how many ways a frame explored: a single line straight down says a frame
+passed its want down without trying alternatives; one wide row says a frame built to a sequence;
+a tree about as wide as it is deep is what we hope for. So items 2 and 5 become:
+
+2. The tree, the main area: every frame of the run as a node, each descent of a frame a child on
+   the row below it, in the order sent. A node shows its id, its label (the bet), a gist (the
+   first clause of what it was sent for, else its want, at most 90 characters, `gistOf`), its cost
+   of subtree, time open and ground, and marks for a trial rival (index of n), a surprise and the
+   number of children. The edges of the active path are drawn strong, the frame at work is
+   marked, rivals hang on dashed edges, and with a time picked on the strip the frames opened
+   later fade. A line over the tree gives its shape: frames, rows, the widest row, how many
+   frames sent work down and how many children each had on average. A "fit" toggle scales the
+   whole tree into the panel. The view carries it as `View.tree` (`GraphNode`).
+5. Selecting a node (or a bar, a mark, a returned frame) shows that frame in the detail panel at
+   the top of the side column: the card of item 2 of the stack (want, bar, row, what it is doing
+   now, rivals) and the detail of C.3. With nothing selected the panel shows the frame at work.
+
+This is not the rejected sketch B: B was an indented outline that read like a file system; the
+tree here is drawn as a tree, and its point is the shape.

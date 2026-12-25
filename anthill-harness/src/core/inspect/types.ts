@@ -262,9 +262,31 @@ export interface NeedsPerson {
   status?: string;
 }
 
+/** One frame in the whole-run tree the inspector draws: children are the descents it sent, in order. */
+export interface GraphNode {
+  id: string;
+  label: string;
+  /** What the frame is about, in a few words: the first clause of what it was sent for, else its want. */
+  gist: string;
+  status: string;
+  depth: number;
+  createdAt: string;
+  endedAt?: string;
+  openSeconds: number;
+  usdTotal: number;
+  atWork: boolean;
+  onPath: boolean;
+  betStanding?: Standing;
+  trial?: { id: string; index: number; of: number };
+  ground?: string;
+  surprise?: string;
+  children: GraphNode[];
+}
+
 export interface View extends Stamped {
   run: Run;
   path: PathLevel[];
+  tree?: GraphNode;
   pathSource: 'stack' | 'root' | 'at';
   timestrip: TimeStrip;
   returns: Return[];

@@ -506,6 +506,27 @@ test('view at a time: the path as it was', async () => {
   assert.deepEqual(v.path.map((l) => l.id).slice(0, 2), ['F-0001', 'F-0005']);
 });
 
+test('view carries the whole run as a tree: each descent a child, in order, with a gist, the path and the frame at work marked', async () => {
+  const v = await ins.view('trialrun');
+  const t = v.tree!;
+  assert.equal(t.id, 'F-0001');
+  assert.equal(t.label, 'root');
+  assert.equal(t.onPath, true);
+  assert.deepEqual(t.children.map((c) => c.id), ['F-0002', 'F-0003', 'F-0004', 'F-0005']);
+  const c2 = t.children[0]!;
+  assert.equal(c2.label, 'BET-ALPHA');
+  assert.deepEqual(c2.trial, { id: 'F-0001/T1', index: 1, of: 3 });
+  assert.equal(c2.ground, 'want-met');
+  assert.equal(c2.surprise, 'Several parts of your expectation do not hold');
+  assert.ok(c2.gist.length > 0 && c2.gist.length <= 90, c2.gist);
+  assert.equal(c2.onPath, false);
+  assert.deepEqual(t.children[3]!.children.map((c) => c.id), ['F-0006']);
+  const live = (await ins.view('liverun')).tree!;
+  const flat = (n: NonNullable<typeof live>): (typeof live)[] => [n, ...n.children.flatMap(flat)];
+  assert.deepEqual(flat(live).filter((n) => n.atWork).map((n) => n.id), [(await ins.view('liverun')).path[2]!.id]);
+  assert.deepEqual((await ins.view('plainrun')).tree!.children, []);
+});
+
 // ---------------------------------------------------------------- older runs
 
 test('an older run: recording says what is missing; the trial and the versions still show', async () => {

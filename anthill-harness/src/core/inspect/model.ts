@@ -5,7 +5,7 @@ import { isSurprise } from '../tools/question-tools.ts';
 import type { Ev, RawVersion, Snapshot } from './load.ts';
 import type {
   Activity, Alert, Bet, Diff, EscalationRow, NeedsPerson, PathLevel, RivalView, Return, Run, TimelineEntry, TimeStrip,
-  ToolRow, TreeRow, TrialView, Version,
+  GraphNode, ToolRow, TreeRow, TrialView, Version,
 } from './types.ts';
 import { PRICE_BASIS } from './types.ts';
 
@@ -369,6 +369,41 @@ export function treeRow(c: Ctx, id: string, depth: number | undefined, escalatio
     usdTotal: usdTotal(snap, id), phrase: phraseOf(c, f, escalations),
     children: kids.map((k) => treeRow(c, k, depth, escalations, level + 1)),
   };
+}
+
+/** The gist of a frame: a clause of what it was sent for (or wants), long enough to say something. */
+export function gistOf(snap: Snapshot, f: FrameRecord): string {
+  const src = f.descent?.for || f.state?.want || f.task || (f.parent ? '' : snap.goal) || '';
+  const clause = shortText(src, 90);
+  return clause.length >= 24 ? clause : firstSentence(src, 90);
+}
+
+/** The whole run as a tree of frames (each descent a child), for the inspector's tree view. */
+export function graphOf(c: Ctx, onPath: Set<string>, at?: string): GraphNode | undefined {
+  const { snap } = c;
+  const rootId = (snap.run.rootFrame as string | undefined) ?? snap.order.find((id) => !snap.frames.get(id)?.parent);
+  if (!rootId || !snap.frames.has(rootId)) return undefined;
+  const ref = at ?? refTime(c);
+  const atWorkId = !at && c.live ? snap.run.stack?.at(-1) : undefined;
+  const seen = new Set<string>();
+  const node = (id: string): GraphNode => {
+    seen.add(id);
+    const f = snap.frames.get(id)!;
+    const parent = f.parent ? snap.frames.get(f.parent) : undefined;
+    const standing = parent ? betsOf(parent.state).find((b) => b.name === descentBet(f.descent))?.standing : undefined;
+    const sur = f.answer?.surprise && isSurprise(f.answer.surprise) ? shortText(f.answer.surprise, 120) : undefined;
+    return {
+      id, label: f.parent ? labelOf(snap, f) : 'root', gist: gistOf(snap, f), status: f.status, depth: f.depth ?? 0,
+      createdAt: f.createdAt, ...(f.endedAt ? { endedAt: f.endedAt } : {}), openSeconds: secs(f.createdAt, f.endedAt ?? ref),
+      usdTotal: usdTotal(snap, id), atWork: atWorkId === id, onPath: onPath.has(id),
+      ...(standing ? { betStanding: standing } : {}),
+      ...(f.descent?.trial ? { trial: f.descent.trial } : {}),
+      ...(f.answer ? { ground: f.answer.ground } : {}),
+      ...(sur ? { surprise: sur } : {}),
+      children: (snap.children.get(id) ?? []).filter((k) => snap.frames.has(k) && !seen.has(k)).map(node),
+    };
+  };
+  return node(rootId);
 }
 
 // ---- timeline

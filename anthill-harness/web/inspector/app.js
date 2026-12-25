@@ -95,9 +95,10 @@ async function refresh(keepDetail = true) {
     view = await api('view', { run: st.run, at: st.at });
     fetchedAt = Date.now();
     detail = null;
-    if (st.frame) {
+    const shown = shownFrame();
+    if (shown) {
       try {
-        detail = { frame: st.frame, data: await api('frame_detail', { run: st.run, frame: st.frame, history: true }) };
+        detail = { frame: shown, data: await api('frame_detail', { run: st.run, frame: shown, history: true }) };
       } catch {
         detail = null;
       }
@@ -132,9 +133,18 @@ function connect(runKey, live) {
 }
 
 // ---- render
+/** The frame the detail panel shows: the one picked, else the one at work, else the deepest on the path. */
+function shownFrame() {
+  const st = readHash();
+  if (st.frame) return st.frame;
+  const w = view.path.find((l) => l.atWork) || view.path.at(-1);
+  return w ? w.id : '';
+}
+
 function render() {
   renderStrip();
-  renderStack();
+  renderTree();
+  renderDetail();
   renderTimeStrip();
   renderSide();
 }
@@ -160,7 +170,7 @@ function renderStrip() {
       ? h('div', { class: 'strip-row' },
           alerts.map((a) => h('span', { class: 'chip alert', onclick: () => a.frame && select(a.frame) }, `${a.rule} ${a.frame || a.scope} · ${a.value}/${a.threshold}`)),
           r.missing.length ? h('span', { class: 'dim', title: r.missing.join('\n') }, `${r.missing.length} part(s) not recorded in this run`) : null)
-      : null,
+      : '',
   );
 }
 
@@ -173,28 +183,144 @@ function rowChips(l) {
     l.taking === b.name ? '→ ' : '', b.name));
 }
 
-function card(l, idx) {
-  const sel = readHash().frame === l.id;
-  const a = l.activity;
-  const tr = l.trial;
-  return h('div', { class: `card${sel ? ' selected' : ''}${l.atWork ? ' atwork' : ''}`, style: `margin-left:${Math.min(idx, 6) * 14}px`, onclick: () => select(l.id) },
+function graphNode(id) {
+  const walk = (n) => (n.id === id ? n : n.children.reduce((f, k) => f || walk(k), null));
+  return view.tree ? walk(view.tree) : null;
+}
+
+/** The head of the detail panel: from the path level when the frame is on the path (it has the live activity), else from the frame record. */
+function frameHead(id, d) {
+  const l = view.path.find((x) => x.id === id);
+  const g = graphNode(id);
+  const f = d ? d.frame : {};
+  const lv = l || {
+    id, label: d ? d.label : (g ? g.label : id), status: f.status || (g && g.status) || '',
+    want: (f.state && f.state.want) || (f.descent && f.descent.for) || '', wantSource: f.state && f.state.want ? 'state' : 'descent',
+    bar: (f.state && f.state.bar) || (f.descent && f.descent.bar) || '',
+    row: ((f.state && f.state.row) || []).map((b) => ({ name: b.name, why: b.why, standing: b.standing })),
+    stateVersion: f.state ? f.state.version : undefined, openSeconds: g ? g.openSeconds : 0, usdTotal: g ? g.usdTotal : 0,
+    descentsSent: d ? d.children.length : 0, descentsAnswered: d ? d.children.filter((k) => k.answer).length : 0,
+  };
+  const a = lv.activity;
+  return [
     h('div', { class: 'head' },
-      h('span', { class: 'id' }, l.id),
-      l.bet ? h('span', { class: 'bet' }, l.bet) : h('span', { class: 'bet' }, idx === 0 ? 'root' : l.label),
-      l.atWork ? h('span', { class: 'mark' }, 'at work') : null,
-      h('span', { class: 'dim' }, l.status)),
-    h('div', { class: 'want' }, l.wantSource === 'state' ? l.want : h('span', { class: 'dim' }, `${l.wantSource === 'descent' ? 'sent for: ' : ''}${l.want}`)),
-    l.bar ? h('div', { class: 'bar' }, l.bar) : null,
-    l.row.length ? h('div', null, rowChips(l)) : null,
-    a && l.atWork ? doing(a) : null,
-    tr ? rivals(tr) : null,
+      h('span', { class: 'id' }, lv.id),
+      h('span', { class: 'bet' }, lv.label),
+      lv.atWork ? h('span', { class: 'mark' }, 'at work') : null,
+      h('span', { class: 'dim' }, lv.status),
+      readHash().frame === id ? h('button', { class: 'close', onclick: () => setHash({ frame: '' }) }, 'close') : h('span', { class: 'dim auto' }, lv.atWork ? 'the frame at work · pick a node to see another' : 'pick a node to see another')),
+    lv.want ? h('div', { class: 'want' }, lv.wantSource === 'state' ? lv.want : h('span', { class: 'dim' }, `${lv.wantSource === 'descent' ? 'sent for: ' : ''}${lv.want}`)) : null,
+    lv.bar ? h('div', { class: 'bar' }, lv.bar) : null,
+    lv.row.length ? h('div', null, rowChips(lv)) : null,
+    a && lv.atWork ? doing(a) : null,
+    lv.trial ? rivals(lv.trial) : null,
     h('div', { class: 'quiet' }, [
-      l.stateVersion ? `v${l.stateVersion}` : 'no state',
-      `open ${fmtDur(l.openSeconds)}`,
-      `${usd(l.usdTotal)} subtree`,
-      `${l.descentsSent} sent / ${l.descentsAnswered} answered`,
+      lv.stateVersion ? `v${lv.stateVersion}` : 'no state',
+      `open ${fmtDur(lv.openSeconds)}`,
+      `${usd(lv.usdTotal)} subtree`,
+      `${lv.descentsSent} sent / ${lv.descentsAnswered} answered`,
     ].join(' · ')),
-    sel && detail && detail.frame === l.id ? detailView(detail.data) : null);
+  ];
+}
+
+function renderDetail() {
+  const id = view.tree || view.path.length ? shownFrame() : '';
+  if (!id) return $('detail').replaceChildren();
+  const d = detail && detail.frame === id ? detail.data : null;
+  $('detail').replaceChildren(h('div', { class: 'card selected' }, frameHead(id, d), d ? detailView(d) : h('div', { class: 'dim' }, 'no detail for this frame')));
+}
+
+// ---- the tree: every frame, each descent a child on the row below its parent
+const NW = 184, NH = 106, GX = 14, GY = 40, PAD = 12;
+
+function layoutTree(root) {
+  const out = [];
+  let slot = 0;
+  const place = (n, depth) => {
+    const kids = n.children.map((k) => place(k, depth + 1));
+    const x = kids.length ? (kids[0].x + kids.at(-1).x) / 2 : slot++ * (NW + GX);
+    const p = { n, x, y: depth * (NH + GY), depth, kids };
+    out.push(p);
+    return p;
+  };
+  const top = place(root, 0);
+  return { top, all: out, width: Math.max(1, slot) * (NW + GX) - GX, height: (Math.max(...out.map((p) => p.depth)) + 1) * (NH + GY) - GY };
+}
+
+function shapeLine(all) {
+  const rows = new Map();
+  for (const p of all) rows.set(p.depth, (rows.get(p.depth) || 0) + 1);
+  const senders = all.filter((p) => p.kids.length);
+  const single = senders.filter((p) => p.kids.length === 1).length;
+  const mean = senders.length ? all.reduce((a, p) => a + p.kids.length, 0) / senders.length : 0;
+  return [
+    `${all.length} frames`, `${rows.size} rows deep`, `widest row ${Math.max(...rows.values())}`,
+    senders.length ? `${senders.length} sent down, ${mean.toFixed(1)} each on average${single ? `, ${single} with one child` : ''}` : 'nothing sent down yet',
+  ].join(' · ');
+}
+
+let treeScrolled = '';
+function renderTree() {
+  const box = $('tree');
+  if (!view.tree) {
+    box.replaceChildren(h('h3', null, 'Frames'), h('div', { class: 'empty' }, view.path.length ? 'This server sends no tree.' : 'No frames yet.'));
+    return;
+  }
+  const prev = box.querySelector('.scroll');
+  const keep = prev ? { left: prev.scrollLeft, top: prev.scrollTop } : null;
+  const { all, width, height } = layoutTree(view.tree);
+  const shown = shownFrame();
+  const at = readHash().at;
+  const W = width + PAD * 2, H = height + PAD * 2;
+  const edges = s('svg', { class: 'edges', width: W, height: H, viewBox: `0 0 ${W} ${H}` });
+  const canvas = h('div', { class: 'canvas', style: `width:${W}px;height:${H}px` }, edges);
+  for (const p of all) {
+    const n = p.n;
+    for (const k of p.kids) {
+      const x1 = PAD + p.x + NW / 2, y1 = PAD + p.y + NH, x2 = PAD + k.x + NW / 2, y2 = PAD + k.y, my = Math.round(y1 + GY / 2);
+      edges.append(s('path', { class: `edge${k.n.onPath ? ' onpath' : ''}${k.n.trial ? ' rival' : ''}`, d: `M${x1},${y1} V${my} H${x2} V${y2}` }));
+    }
+    const future = at && n.createdAt > at;
+    const cls = ['node', `st-${n.status}`, n.atWork && 'atwork', n.onPath && 'onpath', shown === n.id && 'sel', future && 'future',
+      n.betStanding === 'dead' && 'dead'].filter(Boolean).join(' ');
+    const foot = [usd(n.usdTotal), fmtDur(n.openSeconds), n.ground || (n.atWork ? 'at work' : n.status)].join(' · ');
+    canvas.append(h('div', {
+      class: cls, style: `left:${PAD + p.x}px;top:${PAD + p.y}px;width:${NW}px;height:${NH}px`, dataset: { id: n.id },
+      title: `${n.id} ${n.label}
+${n.gist}${n.surprise ? `
+surprise: ${n.surprise}` : ''}`,
+      onclick: () => select(n.id),
+    },
+      h('div', { class: 'nt' }, h('span', { class: `dot ${n.atWork ? 'live' : n.status === 'done' ? 'done' : n.status === 'failed' ? 'bad' : ''}` }),
+        h('span', { class: 'nid' }, n.id),
+        n.trial ? h('span', { class: 'ntr' }, `◆ ${n.trial.index}/${n.trial.of}`) : null,
+        n.surprise ? h('span', { class: 'nsur' }, '!') : null,
+        n.children.length ? h('span', { class: 'nkids' }, `${n.children.length}↓`) : null),
+      h('div', { class: 'nl' }, n.label),
+      h('div', { class: 'ng' }, n.gist),
+      h('div', { class: 'nf' }, foot)));
+  }
+  for (const e of [...edges.querySelectorAll('.onpath')]) edges.append(e); // the path on top
+  const fit = localStorage.getItem('inspector.fit') === '1';
+  const holder = h('div', { class: 'holder', style: `width:${W}px` }, canvas);
+  const scroll = h('div', { class: `scroll${fit ? ' fit' : ''}` }, holder);
+  const toggle = h('button', { class: 'fitbtn', onclick: () => { localStorage.setItem('inspector.fit', fit ? '0' : '1'); renderTree(); } }, fit ? 'actual size' : 'fit');
+  box.replaceChildren(h('h3', null, 'Frames ', h('span', { class: 'shape' }, shapeLine(all)), toggle), scroll);
+  if (fit) {
+    const k = Math.min(1, (scroll.clientWidth - 2) / W);
+    canvas.style.transform = `scale(${k})`;
+    holder.style.width = `${W * k}px`;
+    holder.style.height = `${H * k}px`;
+    return;
+  }
+  if (keep && treeScrolled === view.run.key) {
+    scroll.scrollLeft = keep.left;
+    scroll.scrollTop = keep.top;
+  } else {
+    treeScrolled = view.run.key;
+    const focus = all.find((p) => p.n.id === shown);
+    if (focus) requestAnimationFrame(() => { scroll.scrollLeft = Math.max(0, PAD + focus.x + NW / 2 - scroll.clientWidth / 2); });
+  }
 }
 
 function doing(a) {
@@ -219,19 +345,6 @@ function rivals(tr) {
       h('div', { class: 'quiet' }, `${r.frame || '-'} · ${usd(r.usdTotal)} · ${fmtDur(r.wallSeconds)} · ${r.ground || r.status}`),
       r.surprise ? h('div', { class: 'sur' }, `surprise: ${shortText(r.surprise, 100)}`) : null,
       h('div', { class: 'st' }, `next state: `, h('span', { class: `chip ${r.nextStanding}` }, r.nextStanding || 'pending'))))));
-}
-
-function renderStack() {
-  const pinned = $('pinned');
-  const st = readHash();
-  const onPath = view.path.some((l) => l.id === st.frame);
-  if (st.frame && !onPath && detail && detail.frame === st.frame) {
-    pinned.replaceChildren(h('div', { class: 'card selected', onclick: () => {} },
-      h('div', { class: 'head' }, h('span', { class: 'id' }, st.frame), h('span', { class: 'bet' }, detail.data.label),
-        h('button', { onclick: (e) => { e.stopPropagation(); setHash({ frame: '' }); } }, 'close')),
-      detailView(detail.data)));
-  } else pinned.replaceChildren();
-  $('stack').replaceChildren(...(view.path.length ? view.path.map(card) : [h('div', { class: 'empty' }, 'No frames yet.')]));
 }
 
 function detailView(d) {
@@ -347,7 +460,7 @@ function renderTimeStrip() {
 function renderSide() {
   const box = (title, items, empty) => h('div', { class: 'box' }, h('h3', null, title), items.length ? items : h('div', { class: 'dim' }, empty));
   const returns = view.returns.slice().reverse();
-  $('side').replaceChildren(
+  $('lists').replaceChildren(
     box('Came back', returns.map((r) => h('div', { class: 'item', onclick: () => select(r.frame) },
       h('b', null, r.bet), h('span', { class: 'dim' }, ` ${r.frame} · ${usd(r.usdTotal)} · ${fmtDur(r.wallSeconds)} · ${r.ground}${r.early ? ' (early)' : ''}`),
       r.surprise ? h('div', { style: 'color:var(--warn);font-size:12px' }, `surprise: ${r.surpriseShort}`) : null)), 'nothing yet'),

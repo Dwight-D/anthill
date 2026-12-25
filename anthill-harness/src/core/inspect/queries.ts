@@ -8,7 +8,7 @@ import { descentBet, type FrameRecord } from '../store/frame-store.ts';
 import { readEventsFrom } from './follow.ts';
 import { loadSnapshot, type Snapshot } from './load.ts';
 import {
-  activityOf, alertsOf, buildTimeline, eventsOfFrame, labelOf, needsPerson, pathIds, pathLevels, returnsOf, runOf, secs,
+  activityOf, alertsOf, buildTimeline, graphOf, eventsOfFrame, labelOf, needsPerson, pathIds, pathLevels, returnsOf, runOf, secs,
   shortText, timeStrip, treeRow, trialView, usdOwn, usdTotal, versionsOf, wantOf, type Ctx,
 } from './model.ts';
 import { lockLive, resolveRun, scanRuns, type RunRef } from './runs.ts';
@@ -309,6 +309,7 @@ export function createInspector(opts: InspectorOpts) {
       const needIds = at ? ids : [...new Set([...ids, ...(c.snap.run.rootFrame ? [c.snap.run.rootFrame as string] : [])])];
       return {
         ...stamp(c), run: runOf(c), path, pathSource: source,
+        ...((g) => (g ? { tree: g } : {}))(graphOf(c, new Set(ids), at)),
         timestrip: timeStrip(c, new Set(ids)), returns: returnsOf(c.snap),
         needsPerson: needsPerson(c.snap, needIds, esc), alerts: alertsOf(c),
       };
