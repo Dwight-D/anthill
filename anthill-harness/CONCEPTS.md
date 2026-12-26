@@ -80,6 +80,14 @@ section of a document, a message in a campaign.
 - what the result would change: which other bets it would lift or kill;
 - how much it is worth: come back when it is settled or when that much effort is spent,
   whichever is first.
+- whose the how is: the child's to find, or settled by the frame.
+
+The last is asked for outright, because a design written into a bet reads as settled whether or
+not anyone settled it. When a frame hands a how down as settled and nothing in the frame was
+looked at for it (no trial, no child that found out), the harness asks once how it was settled:
+seen, tried, compared, or plain. The frame may hold a trial, hand the how to the child, or say
+why it is plain. The child is told which it is: "the how is yours: look, try and compare before
+you build", or "the how is settled: build it, and come back if it does not hold".
 
 A descent takes one bet among several. A frame whose row holds a single bet has nothing to judge
 between: sending that bet down sends its whole want down, and the level adds cost and no

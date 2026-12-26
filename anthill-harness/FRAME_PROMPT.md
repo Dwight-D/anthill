@@ -233,6 +233,15 @@ fail_step or escalate per cycle; never commit; when to escalate.)
   row replaces the stored one.
 - A read-only frame has the shell: it may build and run, must leave the project as it found it, and writes what it needs outside the project (a temporary directory). The harness refuses its answer, naming the paths, while the work tree differs from how it found it.
 - Root tools (`lead.rootTools`) stay on: "look first" needs them.
+- `descend` (a descent that may change things, not a trial) takes `how`: `child` (the how is the
+  child's to find) or `settled` (the frame has settled it). The child's head says which: "The how
+  is yours: look, try and compare before you build" or "The how is settled by <parent>: build it,
+  and come back if it does not hold". A `settled` from a frame that has held no trial and has had
+  no read-only child return is refused once: "You hand down a how as settled. A how is settled
+  when it was seen, tried or compared, or is plain. Nothing in this frame was looked at for it.
+  Hold a trial, hand the how to the child (how: child), or descend again saying in `compared` why
+  it is plain." A descent without `how` is refused with the two choices. Metrics count: how handed
+  to the child, how settled, questions asked, and what followed each question.
 
 ## C. Left out, and why
 
