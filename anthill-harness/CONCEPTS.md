@@ -318,6 +318,13 @@ earlier versions of the concepts.
   three are reworded, and a descent now hands down the problem, not the solution
   (`2026-12-25-bh-ui1-ui2.md`; diagnosis with the user, 2026-12-25).
 
+- After the rewording (a descent hands down the problem; exploring at every depth), frames below the
+  top laid out readings (27 of 31) and set low bars of their own, and several put an independent
+  look on their own row. No frame held a trial: the design of a whole mode was settled by one frame
+  in three minutes. Expectations were still written as designs. Wording removed the excuse; it did
+  not produce comparing. A wrong fact in the line was rediscovered by nine children in turn
+  (`2026-12-26-bh-coop1.md`).
+
 ## 6. Open, in order of importance
 
 0. **The trial, built (ANT-121).** To watch: stock answers to the `compared` question; rivals that
