@@ -1549,8 +1549,13 @@ test('how T2: how child and how settled are recorded in the intent; any other va
 
     const g = await e.frame();
     await stateIt(e, g.id);
-    assert.ok(await refused(e.call('descend', descendArgs({ how: 'maybe' }), g.id)));
-    assert.equal(await e.deps.frames.intent(g.id), undefined);
+    assert.ok(!(await e.call('descend', descendArgs({ how: 'settled' }), g.id)).isError);
+    const gi = await e.deps.frames.intent(g.id);
+    assert.ok(gi?.kind === 'descend' && gi.how === 'settled');
+
+    const shape = questionToolset(e.deps).find((x) => x.name === 'descend')?.schema as unknown as Record<string, { safeParse: (v: unknown) => { success: boolean } }>;
+    assert.equal(shape.how.safeParse('maybe').success, false);
+    assert.equal(shape.how.safeParse('child').success, true);
   });
 });
 
