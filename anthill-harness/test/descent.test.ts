@@ -1549,7 +1549,11 @@ test('how T2: how child and how settled are recorded in the intent; any other va
 
     const g = await e.frame();
     await stateIt(e, g.id);
-    assert.ok(!(await e.call('descend', descendArgs({ how: 'settled' }), g.id)).isError);
+    const first = await e.call('descend', descendArgs({ how: 'settled' }), g.id);
+    assert.ok(first.isError);
+    assert.match(first.content, SETTLED_HOW);
+    const second = await e.call('descend', descendArgs({ how: 'settled' }), g.id);
+    assert.ok(!second.isError, second.content);
     const gi = await e.deps.frames.intent(g.id);
     assert.ok(gi?.kind === 'descend' && gi.how === 'settled');
 
