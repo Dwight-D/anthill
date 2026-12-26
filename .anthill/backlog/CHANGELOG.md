@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-26 ANT-133 — done: resume applies the config file's watchdog section; over-budget resume refused (checked on run bh-coop1: refused at $79.78 of $75)
 - 2026-12-25 ANT-131 — done: anthill harness serve merged; controller check: serves /api/list_runs from the repo and from elsewhere with ANTHILL_HARNESS_DIR
 - 2026-12-24 ANT-128 — done: OpenAI provider (Codex app-server) merged; 1099 tests pass; live run waits on the user's codex login, reported
 - 2026-12-24 ANT-127 — done: Row-of-one question on a first descent, compared question counts what exists, prompt paragraph; 1020 tests pass
