@@ -1235,6 +1235,15 @@ two groups of tools.
   with the whole-want question; the repeat goes through. It runs before the `compared` gate. The
   `compared` question reads "what did you compare this way against, counting what is already
   there that does something like it?".
+- **How.** `descend` (a descent that may change things, not a trial or read-only) requires
+  `how: 'child'|'settled'` (refused every time without it: "Say whose the how is: ..."). It is
+  stored as `Descent.how`, carried by the descent intent and event, shown in the child head
+  ("## The how is yours" / "## The how is settled", after "What it is for") and in `line.md` as
+  `How:`. `how: settled` from a frame with no trial and no read-only child answer sets
+  `settledHowAsked` and is refused once; order: row-of-one, settled-how, compared. The frame's
+  next trial, child or settled descent sets `settledHowOutcome` (trial, child, kept). The
+  `behaviour:` line appends `how: child <n>, settled <m>; settled-how questions <a> (<t> then a
+  trial, <c> then how: child, <k> kept)`.
 
 ### 6.2 Frame toolset (background, root, step frames)
 

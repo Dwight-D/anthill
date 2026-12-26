@@ -85,6 +85,17 @@ which comes on the next call. The `compared` question also asks what is already 
 something like it. The `behaviour:` line counts row-of-one questions asked and those followed by a
 descent.
 
+**Whose the how is.** A descent that may change things (not a trial, not read-only) takes `how`:
+`child` (the how is the child's to find) or `settled` (the parent has settled it). Without it the
+descent is refused every time: "Say whose the how is: how: child (the child finds how it should
+work) or how: settled (you have settled it)." The child's head carries "## The how is yours" or
+"## The how is settled" after "What it is for". A `settled` descent from a frame that has held no
+trial and has had no read-only child answer is refused once (`settledHowAsked`) with a question
+that offers a trial, `how: child`, or `compared` saying why it is plain; the repeat goes through.
+Order: row-of-one, settled-how, compared; one refusal per call. `Descent.how`, `line.md` (`How:`)
+and the `descent` event carry it; the frame records what followed the question
+(`settledHowOutcome`: trial, child, kept) and the `behaviour:` line counts how and the outcomes.
+
 **Answer.** A child returns `happened` (against what was expected; at most `lead.maxAnswerFacts`),
 `surprise` (optional: only when something turned out differently from what the parent expected; left out otherwise, and then no `Surprise:` line is shown), `left` (nothing, or the thing that now exists, with something the level
 above can look at), `above` (what matters higher than the parent), `pointers`, and `ground`: why it

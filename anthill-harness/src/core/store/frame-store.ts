@@ -55,9 +55,13 @@ export interface Descent {
   readOnly: boolean;
   /** What the way was compared against (single descents). */
   compared?: string;
+  /** Whose the how is: the child's to find, or settled by the parent. Absent on trials, read-only descents without it and old records. */
+  how?: DescentHow;
   /** Set on a rival of a trial. */
   trial?: { id: string; index: number; of: number };
 }
+/** Whose the how is on a descent that may change things. */
+export type DescentHow = 'child' | 'settled';
 export interface TrialRival {
   bet: string;
   why: string;
@@ -179,6 +183,10 @@ export interface FrameRecord {
   trials?: Trial[];
   /** Questions mode: the `compared` question was put once. */
   compareAsked?: boolean;
+  /** Questions mode: a how handed down as settled with nothing looked at was questioned once. */
+  settledHowAsked?: boolean;
+  /** Questions mode: what followed the settled-how question: the frame's next trial, child (how: child) or kept (how: settled). */
+  settledHowOutcome?: 'trial' | 'child' | 'kept';
   /** Questions mode: the row-of-one question was put once. */
   rowOneAsked?: boolean;
   /** Questions mode: this frame has sent a descent or a trial down. The row-of-one question is for a first descent only: a frame that has judged an answer and has one bet left is not passing its want down. */
@@ -262,6 +270,7 @@ export type FrameIntent =
       refs: string[];
       line: string;
       compared?: string;
+      how?: DescentHow;
     }
   | {
       kind: 'trial';

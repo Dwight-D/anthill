@@ -61,6 +61,7 @@ export function createLineLog(runDir: string, stamp: () => string): LineLog {
         ...field('Changes', d.changes),
         ...field('Worth', d.worth),
         ...field('Compared', d.compared),
+        ...field('How', d.how),
         ...(parentTook ? [`Parent since its last state: ${parentTook}`] : []),
       ]);
     },

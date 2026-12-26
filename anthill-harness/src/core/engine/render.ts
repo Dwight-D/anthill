@@ -195,6 +195,7 @@ export interface DescentHeadArgs {
   refs: string[];
   scratch?: string;
   trial?: { index: number; of: number };
+  how?: 'child' | 'settled';
 }
 
 /** The depth section: where the frame stands and how many levels remain below it. */
@@ -223,6 +224,11 @@ export function renderDescentHead(a: DescentHeadArgs): string {
       : '') +
     `## Your bet\n${a.bet}: ${a.why}\n\n` +
     `## What it is for\n${a.for}\n\n` +
+    (a.how === 'child'
+      ? `## The how is yours\nHow this should work is yours to find: look, try and compare before you build. What ${a.parent} expects is its guess.\n\n`
+      : a.how === 'settled'
+        ? `## The how is settled\n${a.parent} has settled how this should work: build it, and come back if it does not hold.\n\n`
+        : '') +
     `## What ${a.parent} expects back\n${a.expect}\nThis is ${a.parent}'s guess at the answer, not a specification and not a test; you may beat it. Say in your answer what happened against it, and, if something turned out differently, say so as a surprise.\n\n` +
     `## What the result would change\n${a.changes}\n\n` +
     `## Worth\n${a.worth}\nCome back when the bet is settled or about that much effort is spent, whichever is first.\n\n` +

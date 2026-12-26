@@ -873,6 +873,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
         from: intent.from,
         readOnly: intent.readOnly,
         ...(intent.compared ? { compared: intent.compared } : {}),
+        ...(intent.how ? { how: intent.how } : {}),
       };
       const tier = intent.tier ?? (intent.readOnly ? config.lead.inquiryTiers.survey : config.models.child);
       child = await s.frames.create(
@@ -892,6 +893,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
             ...(intent.bar ? { bar: intent.bar } : {}),
             from: intent.from,
             readOnly: intent.readOnly,
+            ...(intent.how ? { how: intent.how } : {}),
             maxDepth: config.limits.maxDepth,
             ...(intent.scope ? { scope: intent.scope } : {}),
             refs,
@@ -900,7 +902,7 @@ export function createStackEngine(deps: StackEngineDeps): StackEngine {
       );
       const took = await parentTook(s, f);
       await createLineLog(s.runDir, stamp).descent(f.id, child.id, descent, tier, took.text);
-      await s.events.append({ type: 'descent', frame: f.id, child: child.id, bet: intent.bet, from: intent.from, readOnly: intent.readOnly, tier, ...(intent.compared ? { compared: intent.compared } : {}) });
+      await s.events.append({ type: 'descent', frame: f.id, child: child.id, bet: intent.bet, from: intent.from, readOnly: intent.readOnly, tier, ...(intent.compared ? { compared: intent.compared } : {}), ...(intent.how ? { how: intent.how } : {}) });
     } else if (!child && intent.kind === 'push') {
       let task: { id: string; title: string; path: string; summary: string; acceptance: string } | undefined;
       if (intent.task) {

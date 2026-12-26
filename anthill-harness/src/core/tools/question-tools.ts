@@ -193,6 +193,7 @@ interface DescendArgs {
   bet?: string;
   rivals?: { bet?: unknown; expect?: unknown }[];
   compared?: string;
+  how?: 'child' | 'settled';
   for: string;
   expect?: string;
   changes: string;
@@ -219,12 +220,14 @@ export function descendTool(deps: ToolDeps): ToolDef {
       'A read-only child has the shell but no edit or write tool and must write anything it needs outside the project (a temporary directory); its answer is refused while the work tree differs from how it found it, and it never commits. ' +
       'rivals: instead of bet and expect, 2 or 3 bets of your row, each with its own expect, sent down as one trial: the children run one after another, each from your context as it stood, each read-only (a small version in its scratch directory, nothing kept in the project); their answers come back together in one message, and you restate before your next descent. ' +
       'compared: on your first descent that may change things, what this way was compared against, counting what is already there that does something like it, or "nothing, because ..."; without it, and with no trial held, that descent is refused once with the question. ' +
+      'how: on a descent that may change things (not a trial, not read-only): child (the how is the child\'s to find: it looks, tries and compares before it builds) or settled (you have settled it; the child builds and comes back if it does not hold). A settled how from a frame that has held no trial and has had no read-only child return is refused once with a question. ' +
       'It ends your cycle; the answer opens your next one. Restate your frame after each answer before you descend again.',
     schema: {
       bet: z.string().min(1).optional(),
       expect: z.string().min(1).optional(),
       rivals: z.array(z.object({ bet: z.string().min(1), expect: z.string().min(1) })).optional(),
       compared: z.string().min(1).optional(),
+      how: z.enum(['child', 'settled']).optional(),
       for: z.string().min(1),
       changes: z.string().min(1),
       worth: z.string().min(1),
@@ -302,8 +305,12 @@ export function descendTool(deps: ToolDeps): ToolDef {
         if (a.readOnly === false) return fail('rivals are read-only: each makes its version in its scratch directory and keeps nothing in the project');
         if (a.from === 'line') return fail('rivals start from your context; leave from out');
         if (a.compared !== undefined) return fail('a trial is the comparison; leave compared out');
+        if (a.how !== undefined) return fail('a trial is read-only; leave how out');
       }
       const readOnly = trial || callerReadOnly || a.readOnly === true;
+      if (!trial && !readOnly && a.how === undefined) {
+        return fail('Say whose the how is: how: child (the child finds how it should work) or how: settled (you have settled it).');
+      }
       const from: DescentFrom = a.from ?? 'context';
       if (from === 'context' && caller.anchor && caller.anchor.contextTokens >= limitsOf(deps).soft) {
         return fail(trial ? 'your context is too large to fork; answer, or descend with one bet from line' : 'your context is too large to fork; descend with from: "line", or answer');
@@ -313,6 +320,16 @@ export function descendTool(deps: ToolDeps): ToolDef {
         return fail(
           'This sends your whole want down: your row holds one bet that is not dead. Do the work yourself, or lay out what else you could do (restate your row); descend again if you still mean it.',
         );
+      }
+      if (!trial && !readOnly && a.how === 'settled' && !caller.settledHowAsked && !(caller.trials && caller.trials.length > 0)) {
+        const kids = await deps.frames.list();
+        const looked = kids.some((k) => k.parent === caller.id && k.descent && descentReadOnly(k.descent) && k.answer);
+        if (!looked) {
+          await deps.frames.update(caller.id, { settledHowAsked: true });
+          return fail(
+            'You hand down a how as settled. A how is settled when it was seen, tried or compared, or is plain. Nothing in this frame was looked at for it. Hold a trial, hand the how to the child (how: child), or descend again saying in compared why it is plain.',
+          );
+        }
       }
       const compared = typeof a.compared === 'string' && a.compared.trim() ? a.compared.trim() : undefined;
       if (!trial && !readOnly && !compared && !caller.compareAsked && !(caller.trials && caller.trials.length > 0)) {
@@ -340,7 +357,7 @@ export function descendTool(deps: ToolDeps): ToolDef {
           line,
           rivals: rivalRows,
         });
-        await deps.frames.update(caller.id, { descended: true });
+        await deps.frames.update(caller.id, { descended: true, ...(caller.settledHowAsked && !caller.settledHowOutcome ? { settledHowOutcome: 'trial' as const } : {}) });
         return ok('recorded');
       }
       await deps.frames.setIntent(caller.id, {
@@ -352,6 +369,7 @@ export function descendTool(deps: ToolDeps): ToolDef {
         changes: a.changes,
         worth: a.worth,
         ...(compared ? { compared } : {}),
+        ...(!readOnly && a.how ? { how: a.how } : {}),
         ...(caller.state.bar ? { bar: caller.state.bar } : {}),
         from,
         readOnly,
@@ -360,7 +378,10 @@ export function descendTool(deps: ToolDeps): ToolDef {
         refs: resolved as string[],
         line,
       });
-      await deps.frames.update(caller.id, { descended: true });
+      await deps.frames.update(caller.id, {
+        descended: true,
+        ...(caller.settledHowAsked && !caller.settledHowOutcome && !readOnly ? { settledHowOutcome: a.how === 'settled' ? ('kept' as const) : ('child' as const) } : {}),
+      });
       return ok('recorded');
     }),
   });

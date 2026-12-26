@@ -85,6 +85,11 @@ export interface FrameMetrics {
   /** The row-of-one question was put to this frame, and whether a descent followed. */
   rowOneAsked?: boolean;
   rowOneDescended?: boolean;
+  /** Whose the how is on a descent that may change things. */
+  how?: 'child' | 'settled';
+  /** The settled-how question was put to this frame, and what followed. */
+  settledHowAsked?: boolean;
+  settledHowOutcome?: 'trial' | 'child' | 'kept';
   model: string;
   task?: string;
   parent?: string;
@@ -129,6 +134,12 @@ export interface LeadMetrics {
     comparedNothing: number;
     rowOneAsked: number;
     rowOneDescended: number;
+    howChild: number;
+    howSettled: number;
+    settledHowAsked: number;
+    settledHowTrial: number;
+    settledHowChild: number;
+    settledHowKept: number;
   };
   map: { concepts: number; relations: number; kinds: number };
   decisions: number;
@@ -384,6 +395,8 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
       ...(Array.isArray(f.trials) && f.trials.length > 0 ? { trials: f.trials.length } : {}),
       ...(f.descent?.trial ? { trial: f.descent.trial.id, rival: f.descent.trial.index } : {}),
       ...(typeof f.descent?.compared === 'string' && f.descent.compared !== '' ? { compared: f.descent.compared } : {}),
+      ...(f.descent?.how ? { how: f.descent.how } : {}),
+      ...(f.settledHowAsked ? { settledHowAsked: true, ...(f.settledHowOutcome ? { settledHowOutcome: f.settledHowOutcome } : {}) } : {}),
       ...(f.rowOneAsked ? { rowOneAsked: true, rowOneDescended: (kids.get(f.id) ?? []).some((k) => k.descent !== undefined) } : {}),
       ...(f.answer && typeof f.answer.surprise === 'string' ? { surprise: f.answer.surprise } : {}),
       ...(f.answer && typeof f.answer.ground === 'string' ? { ground: f.answer.ground } : {}),
@@ -452,6 +465,12 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
     comparedNothing: 0,
     rowOneAsked: 0,
     rowOneDescended: 0,
+    howChild: 0,
+    howSettled: 0,
+    settledHowAsked: 0,
+    settledHowTrial: 0,
+    settledHowChild: 0,
+    settledHowKept: 0,
   };
   const visit = (fm: FrameMetrics): void => {
     restatements += fm.restatements ?? 0;
@@ -467,6 +486,14 @@ export async function buildMetrics(runDir: string): Promise<MetricsReport> {
     if (fm.compared) {
       if (comparedKind(fm.compared) === 'nothing') behaviour.comparedNothing += 1;
       else behaviour.comparedNamed += 1;
+    }
+    if (fm.how === 'child') behaviour.howChild += 1;
+    if (fm.how === 'settled') behaviour.howSettled += 1;
+    if (fm.settledHowAsked) {
+      behaviour.settledHowAsked += 1;
+      if (fm.settledHowOutcome === 'trial') behaviour.settledHowTrial += 1;
+      if (fm.settledHowOutcome === 'child') behaviour.settledHowChild += 1;
+      if (fm.settledHowOutcome === 'kept') behaviour.settledHowKept += 1;
     }
     if (fm.rowOneAsked) {
       behaviour.rowOneAsked += 1;
@@ -636,7 +663,7 @@ export function formatMetrics(r: MetricsReport): string {
     const g = bh.grounds;
     out.push(
       `behaviour: descents ${bh.descents} (${bh.withExpectation} with an expectation); answers ${bh.answers} (${bh.surprised} with a surprise); restatements ${bh.restatements} (${bh.rowChanges} changed the row); readings stated in ${bh.withReadings} frames; ` +
-        `returns want-met ${g['want-met']}, worth-spent ${g['worth-spent']}, want-no-longer-holds ${g['want-no-longer-holds']}, nothing-worth-its-cost ${g['nothing-worth-its-cost']} (early ${bh.early}); trials ${bh.trials} (${bh.rivals} rivals); compared ${bh.comparedNamed} named, ${bh.comparedNothing} nothing; row-of-one questions ${bh.rowOneAsked} (${bh.rowOneDescended} followed by a descent)`,
+        `returns want-met ${g['want-met']}, worth-spent ${g['worth-spent']}, want-no-longer-holds ${g['want-no-longer-holds']}, nothing-worth-its-cost ${g['nothing-worth-its-cost']} (early ${bh.early}); trials ${bh.trials} (${bh.rivals} rivals); compared ${bh.comparedNamed} named, ${bh.comparedNothing} nothing; row-of-one questions ${bh.rowOneAsked} (${bh.rowOneDescended} followed by a descent); how: child ${bh.howChild}, settled ${bh.howSettled}; settled-how questions ${bh.settledHowAsked} (${bh.settledHowTrial} then a trial, ${bh.settledHowChild} then how: child, ${bh.settledHowKept} kept)`,
     );
   }
   const j = r.judging;
