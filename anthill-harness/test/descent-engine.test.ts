@@ -124,6 +124,7 @@ const descendArgs = (extra: Record<string, unknown> = {}) => ({
   changes: 'CHANGES-TEXT',
   worth: 'WORTH-TEXT',
   compared: 'nothing, because this is a test',
+  ...(extra.readOnly === true ? {} : { how: 'child' }),
   ...extra,
 });
 const descendCall = (extra: Record<string, unknown> = {}) => act('descend', descendArgs(extra));
@@ -987,5 +988,148 @@ test('metrics: row-of-one questions are counted, with those followed by a descen
     assert.equal(m.lead.behaviour.rowOneDescended, 0);
     const line = formatMetrics(m).split('\n').find((l) => l.startsWith('behaviour:')) ?? '';
     assert.match(line, /row-of-one questions 1 \(0 followed by a descent\)/);
+  });
+});
+
+// ---------------------------------------------------------------- whose the how is (ANT-135)
+
+const behaviourLine = async (e: Env): Promise<string> => formatMetrics(await buildMetrics(e.runDir())).split('\n').find((l) => l.startsWith('behaviour:')) ?? '';
+const trialInput = (...names: string[]) => ({
+  rivals: names.map((n) => ({ bet: n, expect: `EXPECT-OF-${n}` })),
+  for: 'FOR-TRIAL',
+  changes: 'CHANGES-TRIAL',
+  worth: 'WORTH-TRIAL',
+});
+
+test('how E1: the descent record, the descent event and line.md carry How for a changing descent; a read-only descent carries none', async () => {
+  const queues: Queues = {
+    'F-0001': [
+      tstate('f1'),
+      descendCall({ bet: 'BET-ALPHA', readOnly: true }),
+      tstate('f1', 'f2'),
+      descendCall({ bet: 'BET-ALPHA', readOnly: false, how: 'child' }),
+      tstate('f1', 'f2', 'f3'),
+      {
+        turns: [
+          () => ({ calls: [call('descend', descendArgs({ bet: 'BET-BRAVO', readOnly: false, how: 'settled' }))] }),
+          () => ({ calls: [call('descend', descendArgs({ bet: 'BET-BRAVO', readOnly: false, how: 'settled' }))] }),
+        ],
+      },
+      rootAnswer(),
+    ],
+    'F-0002': [childAnswer('looked')],
+    'F-0003': [childAnswer('built one')],
+    'F-0004': [childAnswer('built two')],
+  };
+  await withEnv(queues, BASE, async (e) => {
+    assert.equal((await e.engine.start(START)).status, 'done');
+    const frames = await createFrameStore(e.runDir(), clk).list();
+    assert.equal(frames.find((f) => f.id === 'F-0002')?.descent?.how, undefined);
+    assert.equal(frames.find((f) => f.id === 'F-0003')?.descent?.how, 'child');
+    assert.equal(frames.find((f) => f.id === 'F-0004')?.descent?.how, 'settled');
+    const line = readFileSync(join(e.runDir(), 'line.md'), 'utf8');
+    assert.match(line, /How: child/);
+    assert.match(line, /How: settled/);
+    assert.equal((line.match(/How:/g) ?? []).length, 2, 'only the two changing descents carry How');
+    assert.equal(e.events.find((ev) => ev.type === 'descent' && ev.child === 'F-0003')?.how, 'child');
+    assert.equal(e.events.find((ev) => ev.type === 'descent' && ev.child === 'F-0004')?.how, 'settled');
+  });
+});
+
+test('how E2: the child head says whose the how is', async () => {
+  const queues: Queues = {
+    'F-0001': [
+      tstate('f1'),
+      descendCall({ bet: 'BET-ALPHA', readOnly: true }),
+      tstate('f1', 'f2'),
+      descendCall({ bet: 'BET-BRAVO', how: 'settled' }),
+      tstate('f1', 'f2', 'f3'),
+      descendCall({ bet: 'BET-CHARLIE', how: 'child' }),
+      rootAnswer(),
+    ],
+    'F-0002': [childAnswer('looked')],
+    'F-0003': [childAnswer('built settled')],
+    'F-0004': [childAnswer('built child')],
+  };
+  await withEnv(queues, BASE, async (e) => {
+    assert.equal((await e.engine.start(START)).status, 'done');
+    assert.match(joined(e.provider, 'F-0003'), /## The how is settled/);
+    assert.doesNotMatch(joined(e.provider, 'F-0003'), /## The how is yours/);
+    assert.match(joined(e.provider, 'F-0004'), /## The how is yours/);
+    assert.doesNotMatch(joined(e.provider, 'F-0002'), /## The how is/);
+  });
+});
+
+test('how E3: metrics count how child and how settled on the behaviour line', async () => {
+  const queues: Queues = {
+    'F-0001': [tstate('f1'), descendCall({ bet: 'BET-ALPHA', how: 'child' }), tstate('f1', 'f2'), descendCall({ bet: 'BET-BRAVO', how: 'child' }), rootAnswer()],
+    'F-0002': [childAnswer('one')],
+    'F-0003': [childAnswer('two')],
+  };
+  await withEnv(queues, BASE, async (e) => {
+    assert.equal((await e.engine.start(START)).status, 'done');
+    assert.match(await behaviourLine(e), /how: child 2, settled 0; settled-how questions 0 \(0 then a trial, 0 then how: child, 0 kept\)/);
+  });
+});
+
+test('how E4: a settled-how question followed by a trial is counted as such', async () => {
+  const queues: Queues = {
+    'F-0001': [
+      tstate('f1'),
+      {
+        turns: [
+          () => ({ calls: [call('descend', descendArgs({ bet: 'BET-ALPHA', how: 'settled' }))] }),
+          () => ({ calls: [call('descend', trialInput('BET-ALPHA', 'BET-BRAVO'))] }),
+        ],
+      },
+      tstate('f1', 'tried'),
+      rootAnswer(),
+    ],
+    'F-0002': [childAnswer('rival one')],
+    'F-0003': [childAnswer('rival two')],
+  };
+  await withEnv(queues, BASE, async (e) => {
+    assert.equal((await e.engine.start(START)).status, 'done');
+    assert.match(await behaviourLine(e), /how: child 0, settled 0; settled-how questions 1 \(1 then a trial, 0 then how: child, 0 kept\)/);
+  });
+});
+
+test('how E5: a settled-how question followed by how child, and one followed by the same settled how, are counted', async () => {
+  const toChild: Queues = {
+    'F-0001': [
+      tstate('f1'),
+      {
+        turns: [
+          () => ({ calls: [call('descend', descendArgs({ bet: 'BET-ALPHA', how: 'settled' }))] }),
+          () => ({ calls: [call('descend', descendArgs({ bet: 'BET-ALPHA', how: 'child' }))] }),
+        ],
+      },
+      rootAnswer(),
+    ],
+    'F-0002': [childAnswer('built')],
+  };
+  await withEnv(toChild, BASE, async (e) => {
+    assert.equal((await e.engine.start(START)).status, 'done');
+    assert.match(await behaviourLine(e), /how: child 1, settled 0; settled-how questions 1 \(0 then a trial, 1 then how: child, 0 kept\)/);
+  });
+  const kept: Queues = {
+    'F-0001': [
+      tstate('f1'),
+      {
+        turns: [
+          () => ({ calls: [call('descend', descendArgs({ bet: 'BET-ALPHA', how: 'settled' }))] }),
+          () => ({ calls: [call('descend', descendArgs({ bet: 'BET-ALPHA', how: 'settled' }))] }),
+        ],
+      },
+      rootAnswer(),
+    ],
+    'F-0002': [childAnswer('built')],
+  };
+  await withEnv(kept, BASE, async (e) => {
+    assert.equal((await e.engine.start(START)).status, 'done');
+    assert.match(await behaviourLine(e), /how: child 0, settled 1; settled-how questions 1 \(0 then a trial, 0 then how: child, 1 kept\)/);
+    const frames = await createFrameStore(e.runDir(), clk).list();
+    assert.equal(frames.find((f) => f.id === 'F-0001')?.settledHowAsked, true);
+    assert.equal(frames.find((f) => f.id === 'F-0002')?.descent?.how, 'settled');
   });
 });

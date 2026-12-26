@@ -176,6 +176,7 @@ const descendArgs = (over: Record<string, unknown> = {}) => ({
   changes: 'CHANGES-TEXT',
   worth: 'WORTH-TEXT',
   compared: 'nothing, because this is a test',
+  ...(over.readOnly === true ? {} : { how: 'child' }),
   ...over,
 });
 const answerArgs = (over: Record<string, unknown> = {}) => ({
@@ -1510,4 +1511,210 @@ when your first descent is from a row of one.`);
   assert.ok(e >= 0, 'row-of-one ending missing or reworded');
   assert.ok(s.indexOf('Do it yourself or descend') < e);
   assert.ok(e < s.indexOf('When you descend, hand down the problem, not the solution', e));
+});
+
+// ---------------------------------------------------------------- whose the how is (ANT-135)
+
+const HOW_MISSING = /Say whose the how is: how: child \(the child finds how it should work\) or how: settled \(you have settled it\)\./;
+const SETTLED_HOW =
+  /You hand down a how as settled\. A how is settled when it was seen, tried or compared, or is plain\. Nothing in this frame was looked at for it\. Hold a trial, hand the how to the child \(how: child\), or descend again saying in compared why it is plain\./;
+const noHow = (over: Record<string, unknown> = {}): Record<string, unknown> => {
+  const a: Record<string, unknown> = descendArgs(over);
+  delete a.how;
+  return a;
+};
+
+test('how T1: a changing descent without how is refused with the two choices, every time until given', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id);
+    for (let i = 0; i < 3; i++) {
+      const r = await e.call('descend', noHow(), f.id);
+      assert.ok(r.isError, `call ${i}`);
+      assert.match(r.content, HOW_MISSING);
+      assert.equal(await e.deps.frames.intent(f.id), undefined);
+    }
+    const ok = await e.call('descend', descendArgs({ how: 'child' }), f.id);
+    assert.ok(!ok.isError, ok.content);
+  });
+});
+
+test('how T2: how child and how settled are recorded in the intent; any other value is refused', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id);
+    assert.ok(!(await e.call('descend', descendArgs({ how: 'child' }), f.id)).isError);
+    const intent = await e.deps.frames.intent(f.id);
+    assert.ok(intent?.kind === 'descend' && intent.how === 'child');
+
+    const g = await e.frame();
+    await stateIt(e, g.id);
+    assert.ok(await refused(e.call('descend', descendArgs({ how: 'maybe' }), g.id)));
+    assert.equal(await e.deps.frames.intent(g.id), undefined);
+  });
+});
+
+test('how T3: the descend schema names how', async () => {
+  await withEnv(async (e) => {
+    assert.match(keysOf(e, 'descend'), /"how"/);
+  });
+});
+
+test('how T4: a trial is not asked for how; a trial given how is refused; a read-only descent is not asked and stores none', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id, { row: ROW3 });
+    const t = await e.call('descend', trialArgs(), f.id);
+    assert.ok(!t.isError, t.content);
+    assert.equal((await e.deps.frames.intent(f.id))?.kind, 'trial');
+
+    const g = await e.frame();
+    await stateIt(e, g.id, { row: ROW3 });
+    assert.ok(await refused(e.call('descend', trialArgs({ how: 'child' }), g.id)));
+    assert.equal(await e.deps.frames.intent(g.id), undefined);
+
+    const h = await e.frame();
+    await stateIt(e, h.id);
+    const ro = await e.call('descend', noHow({ readOnly: true }), h.id);
+    assert.ok(!ro.isError, ro.content);
+    const intent = await e.deps.frames.intent(h.id);
+    assert.ok(intent?.kind === 'descend' && intent.readOnly === true);
+    if (intent?.kind === 'descend') assert.equal(intent.how, undefined);
+    assert.notEqual((await e.deps.frames.get(h.id)).settledHowAsked, true);
+  });
+});
+
+test('settled-how T1: how settled from a frame with nothing looked at is refused once with the exact text; the repeat goes through', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id);
+    const r = await e.call('descend', descendArgs({ how: 'settled' }), f.id);
+    assert.ok(r.isError);
+    assert.match(r.content, SETTLED_HOW);
+    assert.equal(await e.deps.frames.intent(f.id), undefined);
+    assert.equal((await e.deps.frames.get(f.id)).settledHowAsked, true);
+    const again = await e.call('descend', descendArgs({ how: 'settled' }), f.id);
+    assert.ok(!again.isError, again.content);
+    const intent = await e.deps.frames.intent(f.id);
+    assert.ok(intent?.kind === 'descend' && intent.how === 'settled');
+  });
+});
+
+test('settled-how T2: how child is never questioned', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id);
+    const r = await e.call('descend', descendArgs({ how: 'child' }), f.id);
+    assert.ok(!r.isError, r.content);
+    assert.notEqual((await e.deps.frames.get(f.id)).settledHowAsked, true);
+  });
+});
+
+test('settled-how T3: not asked once a trial is held, nor after a read-only child answered; a changing child does not count', async () => {
+  await withEnv(async (e) => {
+    const h = await e.frame();
+    await stateIt(e, h.id);
+    const trial: Trial = {
+      id: `${h.id}/T1`,
+      for: 'f',
+      changes: 'c',
+      worth: 'w',
+      refs: [],
+      line: 'l',
+      rivals: [
+        { bet: 'A', why: 'a', expect: 'ea' },
+        { bet: 'B', why: 'b', expect: 'eb' },
+      ],
+      startedAt: 't',
+    };
+    await e.deps.frames.update(h.id, { trials: [trial] });
+    const t = await e.call('descend', descendArgs({ how: 'settled' }), h.id);
+    assert.ok(!t.isError, t.content);
+    assert.notEqual((await e.deps.frames.get(h.id)).settledHowAsked, true);
+
+    const g = await e.frame();
+    await stateIt(e, g.id);
+    await e.frame({ kind: 'step', depth: 1, parent: g.id, descent: fdescent({ readOnly: true }), status: 'done', answer: fanswer() });
+    const ro = await e.call('descend', descendArgs({ how: 'settled' }), g.id);
+    assert.ok(!ro.isError, ro.content);
+    assert.notEqual((await e.deps.frames.get(g.id)).settledHowAsked, true);
+
+    const k = await e.frame();
+    await stateIt(e, k.id);
+    await e.frame({ kind: 'step', depth: 1, parent: k.id, descent: fdescent({ readOnly: false }), status: 'done', answer: fanswer() });
+    const ch = await e.call('descend', descendArgs({ how: 'settled' }), k.id);
+    assert.ok(ch.isError, 'a changing child is not a look');
+    assert.match(ch.content, SETTLED_HOW);
+  });
+});
+
+test('settled-how T4: a read-only descent is never questioned for how', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id);
+    assert.ok(!(await e.call('descend', noHow({ readOnly: true }), f.id)).isError);
+    assert.notEqual((await e.deps.frames.get(f.id)).settledHowAsked, true);
+  });
+});
+
+test('settled-how T5: order is row-of-one, then settled-how, then compared; one refusal per call', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id, { row: ONE_ROW });
+    const args = () => noCompared({ how: 'settled' });
+    const first = await e.call('descend', args(), f.id);
+    assert.ok(first.isError);
+    assert.match(first.content, /whole want/);
+    assert.doesNotMatch(first.content, SETTLED_HOW);
+    assert.notEqual((await e.deps.frames.get(f.id)).settledHowAsked, true);
+    const second = await e.call('descend', args(), f.id);
+    assert.ok(second.isError);
+    assert.match(second.content, SETTLED_HOW);
+    assert.doesNotMatch(second.content, /what is already there/);
+    assert.notEqual((await e.deps.frames.get(f.id)).compareAsked, true);
+    const third = await e.call('descend', args(), f.id);
+    assert.ok(third.isError);
+    assert.match(third.content, /what is already there/);
+    assert.doesNotMatch(third.content, SETTLED_HOW);
+    assert.ok(!(await e.call('descend', args(), f.id)).isError);
+  });
+});
+
+test('settled-how T6: a missing how is refused before any once-question and sets no flag', async () => {
+  await withEnv(async (e) => {
+    const f = await e.frame();
+    await stateIt(e, f.id, { row: ONE_ROW });
+    const r = await e.call('descend', noHow(), f.id);
+    assert.ok(r.isError);
+    assert.match(r.content, HOW_MISSING);
+    const rec = await e.deps.frames.get(f.id);
+    assert.notEqual(rec.rowOneAsked, true);
+    assert.notEqual(rec.settledHowAsked, true);
+  });
+});
+
+test('how T5: renderDescentHead carries the how section after "What it is for", for each value, and none when absent', () => {
+  const child = renderDescentHead({ ...headBase, from: 'line', readOnly: false, how: 'child' } as never);
+  assert.match(child, /## The how is yours/);
+  assert.match(child, /look, try and compare before you build/);
+  assert.match(child, /What F-0001 expects is its guess/);
+  assert.doesNotMatch(child, /## The how is settled/);
+  assert.ok(child.indexOf('What it is for') < child.indexOf('## The how is yours'), 'after What it is for');
+  assert.ok(child.indexOf('## The how is yours') < child.indexOf('WORTH-N'), 'before the worth');
+
+  const settled = renderDescentHead({ ...headBase, from: 'line', readOnly: false, how: 'settled' } as never);
+  assert.match(settled, /## The how is settled/);
+  assert.match(settled, /F-0001 has settled how this should work: build it, and come back if it does not hold/);
+  assert.doesNotMatch(settled, /## The how is yours/);
+  assert.ok(settled.indexOf('What it is for') < settled.indexOf('## The how is settled'));
+
+  const none = renderDescentHead({ ...headBase, from: 'context', readOnly: true });
+  assert.doesNotMatch(none, /The how is/);
+});
+
+test('how T6: the questions prompt tool list names how, child and settled', () => {
+  const s = flat(questionsSystem({ map: false }));
+  assert.match(s, /how/);
+  assert.match(s, /how: child|`child`/);
+  assert.match(s, /settled/);
 });
