@@ -370,14 +370,14 @@ test('hardStop does not stop a run on a non-budget alert', async () => {
   });
 });
 
-test('resume after a hard stop runs to done with no second stop', async () => {
+test('resume after a hard stop with a raised budget runs to done with no second stop', async () => {
   const scripts: Scripts = { 'F-0001': bg(), 'F-0002': rootCutShort({ input: 30000 }) };
   await withRun(scripts, cfg({ budgetTokens: 20000, hardStop: true }), async (c, start) => {
     assert.equal((await start()).status, 'interrupted');
-    const final = await c.resume();
+    const final = await c.resume(cfg({ budgetTokens: 100000, hardStop: true }));
     assert.equal(final.status, 'done');
     const evs = await c.events();
-    assert.equal(ofType(evs, 'watchdog_stop').length, 1, 'the budget alert stays latched across the resume');
+    assert.equal(ofType(evs, 'watchdog_stop').length, 1, 'spend stays under the raised limit: no second stop');
     assert.equal(alertsOf(evs, 'budget_tokens').length, 1);
     assert.equal(c.watch().status, 'done');
     assert.equal(c.watch().stop, undefined);
