@@ -4,7 +4,7 @@ value: A correction found once is carried to later frames instead of being paid 
 status: new
 dispatch: proposed
 priority: normal
-reporter: worker
+reporter: supervisor
 hint: framework
 created-at: "2026-12-26T01:32:43Z"
 ---
@@ -28,3 +28,4 @@ Where: src/core/engine/render.ts (renderDescentHead, the Line section), CONCEPTS
 
 ## Log
 - 2026-12-26T01:32:43Z new by worker:46e4689d
+- 2026-12-26T01:32:45Z reporter: worker → supervisor
