@@ -387,6 +387,85 @@ test('resume of an escalated run needs --answer (exit 2), then with it continues
   });
 });
 
+/** Run directory plus its parsed run.json config snapshot and events. */
+function snapshotOf(runDir: string): { config: { watchdog: Record<string, unknown>; lead: Record<string, unknown> } } {
+  return JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8'));
+}
+function eventsOf(runDir: string): { type: string; [k: string]: unknown }[] {
+  return readFileSync(join(runDir, 'events.jsonl'), 'utf8')
+    .split('\n')
+    .filter((l) => l.trim())
+    .map((l) => JSON.parse(l));
+}
+
+test('resume --config replaces the snapshot watchdog section, keeps other sections and records the change', async () => {
+  await withCli(escalating(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 3);
+    const runDir = c.runDirs()[0]!;
+    const before = snapshotOf(runDir);
+    assert.equal(before.config.watchdog.budgetUsd, null);
+    const file = join(c.dir, 'raised.json');
+    writeFileSync(file, JSON.stringify({ lead: { mode: 'questions' }, watchdog: { budgetUsd: 5 } }));
+    assert.equal(await c.go(['resume', '--answer', 'sqlite', '--config', file]), 0);
+    const after = snapshotOf(runDir);
+    assert.equal(after.config.watchdog.budgetUsd, 5);
+    assert.deepEqual(after.config.lead, before.config.lead, 'other sections stay as in the snapshot');
+    const changes = eventsOf(runDir).filter((e) => e.type === 'config_change');
+    assert.equal(changes.length, 1);
+    assert.equal(changes[0]!.section, 'watchdog');
+    assert.deepEqual(changes[0]!.from, { budgetUsd: null });
+    assert.deepEqual(changes[0]!.to, { budgetUsd: 5 });
+    const watch = JSON.parse(readFileSync(join(runDir, 'watch.json'), 'utf8'));
+    assert.equal(watch.thresholds.budgetUsd, 5);
+  });
+});
+
+test('resume --config without a watchdog section leaves the snapshot unchanged and records no event', async () => {
+  await withCli(escalating(), async (c) => {
+    assert.equal(await c.go(['run', 'Build the widget now']), 3);
+    const runDir = c.runDirs()[0]!;
+    const before = snapshotOf(runDir);
+    const file = join(c.dir, 'other.json');
+    writeFileSync(file, JSON.stringify({ lead: { mode: 'questions' } }));
+    assert.equal(await c.go(['resume', '--answer', 'sqlite', '--config', file]), 0);
+    assert.deepEqual(snapshotOf(runDir).config, before.config);
+    assert.equal(eventsOf(runDir).filter((e) => e.type === 'config_change').length, 0);
+  });
+});
+
+test('resume at or over the hardStop budget is refused before any provider call, and succeeds once the budget is raised', async () => {
+  const scripts: Scripts = {
+    'F-0001': [
+      approach(),
+      run({ calls: [call('escalate', { question: 'Which database?', context: 'two options', options: ['pg', 'sqlite'] })], usage: { input: 100000 } }),
+      bgDone(),
+    ],
+    'F-0002': rootDone(),
+  };
+  await withCli(scripts, async (c) => {
+    writeFileSync(
+      join(c.workdir, 'harness.config.json'),
+      JSON.stringify({ lead: { mode: 'plan', map: true }, budget: { cap: 1_000_000 }, watchdog: { budgetUsd: 1000 } }),
+    );
+    assert.equal(await c.go(['run', 'Build the widget now']), 3);
+    const runDir = c.runDirs()[0]!;
+    const nEvents = eventsOf(runDir).length;
+    const tight = join(c.dir, 'tight.json');
+    writeFileSync(tight, JSON.stringify({ watchdog: { budgetUsd: 0.01, hardStop: true } }));
+    c.err.length = 0;
+    assert.equal(await c.go(['resume', '--answer', 'sqlite', '--config', tight]), 2);
+    assert.match(c.stderr(), /spent \$/);
+    assert.match(c.stderr(), /0\.01/);
+    assert.match(c.stderr(), /raise watchdog\.budgetUsd/);
+    assert.equal(eventsOf(runDir).length, nEvents, 'a refused resume appends nothing and calls no provider');
+    assert.equal((await createRunStore(runDir, fixedClock()).load()).status, 'escalated');
+
+    const raised = join(c.dir, 'raised.json');
+    writeFileSync(raised, JSON.stringify({ watchdog: { budgetUsd: 1000, hardStop: true } }));
+    assert.equal(await c.go(['resume', '--answer', 'sqlite', '--config', raised]), 0);
+  });
+});
+
 test('resume refuses a done run (exit 2)', async () => {
   await withCli(happy(), async (c) => {
     assert.equal(await c.go(['run', 'Build the widget now']), 0);

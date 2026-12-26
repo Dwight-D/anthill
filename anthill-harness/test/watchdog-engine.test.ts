@@ -79,7 +79,7 @@ interface Ctx {
   watch(): WatchFile;
   report(): string;
   /** A resume engine over the same provider and run. */
-  resume(): ReturnType<StackEngine['resume']>;
+  resume(config?: HarnessConfig): ReturnType<StackEngine['resume']>;
 }
 
 async function withRun(
@@ -104,9 +104,9 @@ async function withRun(
       },
     };
     const provider = new FakeProvider(popts);
-    const make = (runDir?: string): StackEngine =>
+    const make = (runDir?: string, cfgOverride?: HarnessConfig): StackEngine =>
       createStackEngine({
-        config,
+        config: cfgOverride ?? config,
         workdir,
         provider,
         clock,
@@ -129,9 +129,9 @@ async function withRun(
       events: () => createEventLog(ctx.runDir, clock).read(),
       watch: () => JSON.parse(readFileSync(join(ctx.runDir, 'watch.json'), 'utf8')) as WatchFile,
       report: () => readFileSync(join(ctx.runDir, 'report.md'), 'utf8'),
-      resume: () => {
+      resume: (resumeConfig?: HarnessConfig) => {
         const dirOf = ctx.runDir;
-        engine = make(dirOf);
+        engine = make(dirOf, resumeConfig);
         return engine.resume({});
       },
     } as Ctx;
@@ -381,5 +381,23 @@ test('resume after a hard stop runs to done with no second stop', async () => {
     assert.equal(alertsOf(evs, 'budget_tokens').length, 1);
     assert.equal(c.watch().status, 'done');
     assert.equal(c.watch().stop, undefined);
+  });
+});
+
+test('resume with a raised budget: a budget alert latched before the resume does not prevent the stop at the new limit', async () => {
+  // $0.80 per 200k input tokens; the first run stops at the $0.50 limit.
+  const cut = (): FakeRunScript => run({ calls: [read()], usage: { input: 200000 } });
+  const scripts: Scripts = { 'F-0001': bg(), 'F-0002': [approach('root approach'), cut(), cut(), rootDone()] };
+  await withRun(scripts, cfg({ budgetUsd: 0.5, hardStop: true }, 1_000_000), async (c, start) => {
+    assert.equal((await start()).status, 'interrupted');
+    const raised = cfg({ budgetUsd: 1, hardStop: true }, 1_000_000);
+    const final = await c.resume(raised);
+    assert.equal(final.status, 'interrupted', 'spend $1.60 crosses the raised $1 limit');
+    const evs = await c.events();
+    const stops = ofType(evs, 'watchdog_stop');
+    assert.equal(stops.length, 2);
+    assert.equal(stops[1]!.rule, 'budget_usd');
+    assert.equal(stops[1]!.threshold, 1);
+    assert.equal(c.watch().thresholds.budgetUsd, 1);
   });
 });

@@ -586,6 +586,42 @@ test('replay restores a stop; resumed clears it and restarts the stall clock', a
   });
 });
 
+test('resume with hardStop: a latched budget_usd alert does not survive, so the budget stops the run again past the limit', async () => {
+  await withWd({ hardStop: true, budgetUsd: 1 }, async (e) => {
+    // $0.40 spent; the old limit 0.1 had been crossed and latched before the resume.
+    e.wd.replay([
+      ev(0, 'run_start'),
+      frameStart(0, 'F-0001', { tier: 'large' }),
+      usage(1, 'F-0001', { input: 100000 }),
+      ev(1, 'watchdog', { frame: 'F-0001', rule: 'budget_usd', scope: 'run', value: 0.4, threshold: 0.1 }),
+      ev(1, 'watchdog_stop', { frame: 'F-0001', rule: 'budget_usd', value: 0.4, threshold: 0.1 }),
+    ]);
+    e.at(100);
+    e.wd.resumed();
+    await e.wd.observe(usage(101, 'F-0001', { input: 100000 }));
+    assert.equal(alerts(e, 'budget_usd').length, 0, 'still under the raised limit');
+    await e.wd.observe(usage(102, 'F-0001', { input: 400000 }));
+    assert.equal(alerts(e, 'budget_usd').length, 1);
+    assert.equal(alerts(e, 'budget_usd')[0]!.threshold, 1);
+    assert.equal(e.breaches.length, 1);
+    assert.equal(e.breaches[0]!.rule, 'budget_usd');
+  });
+});
+
+test('resume with a raised budget and no hardStop: the alert for the old limit is dropped and the new limit alerts', async () => {
+  await withWd({ hardStop: false, budgetUsd: 1 }, async (e) => {
+    e.wd.replay([
+      frameStart(0, 'F-0001', { tier: 'large' }),
+      usage(1, 'F-0001', { input: 100000 }),
+      ev(1, 'watchdog', { frame: 'F-0001', rule: 'budget_usd', scope: 'run', value: 0.4, threshold: 0.1 }),
+    ]);
+    e.wd.resumed();
+    await e.wd.observe(usage(2, 'F-0001', { input: 500000 }));
+    assert.equal(alerts(e, 'budget_usd').length, 1);
+    assert.equal(alerts(e, 'budget_usd')[0]!.threshold, 1);
+  });
+});
+
 test('observe records a watchdog_stop event as the stop', async () => {
   await withWd({}, async (e) => {
     await e.wd.observe(ev(1, 'watchdog_stop', { frame: 'F-0002', rule: 'budget_usd', value: 0.8, threshold: 0.5 }));
