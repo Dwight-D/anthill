@@ -370,6 +370,16 @@ export function runsDirFor(config: HarnessConfig, workdir: string): string {
   return resolve(workdir, config.logDir ?? config.runsDir);
 }
 
+/**
+ * The `watchdog` section of a config file, validated and filled with the watchdog defaults, or
+ * undefined when the file has none. Used by `resume --config` to replace the snapshot's section.
+ */
+export function readWatchdogSection(configFile: string): HarnessConfig['watchdog'] | undefined {
+  const file = readJsonFile(resolve(configFile));
+  if (!isObject(file.watchdog)) return undefined;
+  return parseConfig(mergeConfig(structuredClone(DEFAULT_CONFIG) as unknown as Json, { watchdog: file.watchdog })).watchdog;
+}
+
 /** Parse a stored config snapshot, filling keys added after the snapshot was written. */
 export function withDefaults(snapshot: unknown): HarnessConfig {
   const base = structuredClone(DEFAULT_CONFIG) as unknown as Json;

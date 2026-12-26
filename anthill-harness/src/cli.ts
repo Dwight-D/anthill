@@ -2,7 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildHarness } from './app.ts';
-import { ConfigError, loadConfig, runsDirFor, withDefaults, type HarnessConfig } from './config.ts';
+import { ConfigError, loadConfig, readWatchdogSection, runsDirFor, withDefaults, type HarnessConfig } from './config.ts';
 import type { Clock } from './core/clock.ts';
 import { buildMetrics, formatMetrics } from './core/engine/metrics.ts';
 import { buildStatus, fmt, formatStatus, latestRunDir } from './core/engine/status.ts';
@@ -11,6 +11,7 @@ import { RunLockHeld } from './core/fsutil.ts';
 import { createGit, NotAGitRepo, type Git } from './core/git.ts';
 import { ProviderIntegrityError, type AgentProvider } from './core/provider.ts';
 import type { HarnessEvent } from './core/store/event-log.ts';
+import { createEventLog } from './core/store/event-log.ts';
 import { createRunStore, type RunRecord } from './core/store/run-store.ts';
 import { systemClock } from './core/clock.ts';
 import { ProviderUnavailable } from './providers/index.ts';
@@ -501,7 +502,7 @@ async function resumeRun(
   const runDir = await pickRunDir(runsDir, runId);
   const record = await createRunStore(runDir, deps.clock ?? systemClock).load();
   // the snapshot is the config of the run; parse again so a corrupt snapshot is a config error
-  const config = withDefaults(record.config);
+  let config = withDefaults(record.config);
   if (!deps.provider && config.provider !== 'claude' && config.provider !== 'openai') {
     throw new ConfigError(
       `provider "${config.provider}" is not available on the command line; only "claude" and "openai" are`,
@@ -516,6 +517,28 @@ async function resumeRun(
   }
   if (record.status === 'escalated' && answer === undefined) {
     throw new UsageError(`run ${record.id} is escalated; resume needs --answer <text>`);
+  }
+  // a --config file's watchdog section replaces the snapshot's, so a raised budget takes effect
+  const configFile = str(p, 'config');
+  const newWatchdog = configFile !== undefined ? readWatchdogSection(configFile) : undefined;
+  if (newWatchdog) config = { ...config, watchdog: newWatchdog };
+  if (config.watchdog.hardStop && config.watchdog.budgetUsd !== null) {
+    const spend = (await buildMetrics(runDir)).total.usd;
+    if (spend >= config.watchdog.budgetUsd) {
+      throw new UsageError(
+        `run ${record.id} has spent $${spend.toFixed(2)} against the $${config.watchdog.budgetUsd.toFixed(2)} budget (watchdog.hardStop); raise watchdog.budgetUsd to resume`,
+      );
+    }
+  }
+  if (newWatchdog) {
+    const clock = deps.clock ?? systemClock;
+    await createRunStore(runDir, clock).update({ config });
+    await createEventLog(runDir, clock).append({
+      type: 'config_change',
+      section: 'watchdog',
+      from: { budgetUsd: record.config.watchdog?.budgetUsd ?? null },
+      to: { budgetUsd: newWatchdog.budgetUsd },
+    });
   }
   let runDirOf: () => string | undefined = () => runDir;
   const sink = progressSink(out, () => runDirOf());

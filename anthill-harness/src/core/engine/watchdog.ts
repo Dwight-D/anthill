@@ -401,6 +401,13 @@ export function createWatchdog(deps: WatchdogDeps): Watchdog {
       ended.clear();
     },
     resumed() {
+      // a budget alert latched before the resume belongs to that session's limit: judge the resumed
+      // run against the effective limit again
+      for (const [k, a] of [...latched]) {
+        if (BUDGET_RULES.includes(a.rule) && (wd.hardStop || a.threshold !== evaluate(a.rule, undefined, 0)?.threshold)) {
+          latched.delete(k);
+        }
+      }
       lastStep = { type: 'resume', at: nowIso() };
       stopInfo = undefined;
       finalStatus = undefined;

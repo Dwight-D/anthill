@@ -1812,9 +1812,13 @@ A `null` threshold disables a rule. A rule fires when value >= threshold.
   alert interrupts the run like a user interruption: the active runner is interrupted (a fresh child
   in flight through its abort signal), the active frame becomes `pending: resumed`, the run
   `interrupted` (exit 4), then a `watchdog_stop` event is appended and `report.md` written.
-- **Resume.** `resume` replays the log: totals and latches are restored and no event is emitted.
-  A budget alert that stopped the run stays latched, so the resumed run continues past that
-  budget without a second stop. The stall clock restarts at the resume.
+- **Resume.** `resume` replays the log: totals and latches are restored. `resume --config <file>`
+  with a `watchdog` section replaces the snapshot's watchdog section (other sections stay),
+  rewrites `run.json` and appends a `config_change` event with the old and new `budgetUsd`. A
+  resume whose spend is at or over the effective `budgetUsd` with `hardStop` is refused before
+  any provider call ("raise watchdog.budgetUsd"). With `hardStop`, budget latches are dropped at
+  the resume (and with any limit change), so the budget rule stops the run again at the
+  effective limit. The stall clock restarts at the resume.
 
 ### 8.2 Supervisor channel (`core/engine/notify.ts`)
 
