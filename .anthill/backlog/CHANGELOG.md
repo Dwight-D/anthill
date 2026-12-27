@@ -6,6 +6,7 @@ a line here. Full detail lives in git history and in the durable homes the
 work landed in. Newest first.
 
 ## Done
+- 2026-12-27 ANT-137 — done: how field dropped from descend; 1115 pass; on branch task-loop-ANT-137, merge to main after run bh-melee1 ends
 - 2026-12-26 ANT-135 — done: descend carries how: child|settled; settled-how question; merged, suite 1127 pass on main
 - 2026-12-26 ANT-133 — done: resume applies the config file's watchdog section; over-budget resume refused (checked on run bh-coop1: refused at $79.78 of $75)
 - 2026-12-25 ANT-131 — done: anthill harness serve merged; controller check: serves /api/list_runs from the repo and from elsewhere with ANTHILL_HARNESS_DIR
