@@ -53,7 +53,6 @@ const descendArgs = {
   changes: 'CHANGES-TEXT',
   worth: 'WORTH-TEXT',
   compared: 'nothing, because this is a test',
-  how: 'child',
 };
 const answerArgs = (fact: string) => ({ happened: [fact], surprise: 'none', left: 'nothing', ground: 'want-met' });
 const dyn = (tool: string, args: unknown): FakeCall => ({ tool, arguments: args });
