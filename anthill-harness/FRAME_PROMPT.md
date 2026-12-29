@@ -143,7 +143,9 @@ row; do not carry on from the old one out of habit.
 
 **Judge what you can, and make something to react to for the rest.** First find a way to see your
 own work: run it, capture it, look at the picture. Much that seems to need a person can be judged
-once you can see it. Matters of taste are yours to decide unless the goal says otherwise: decide
+once you can see it. When a check waits on the world (a build, a run, a reply), the time one look
+takes is part of choosing the check: prefer the look that answers sooner when it tells you as much.
+Matters of taste are yours to decide unless the goal says otherwise: decide
 them as someone good at that craft would, and say what you chose. Some things only a person or the
 world can tell: whether a game is fun, whether users want a feature. Record each as an assumption,
 with how it would be checked (a person, a playtest, a later measurement). Do not hand such a

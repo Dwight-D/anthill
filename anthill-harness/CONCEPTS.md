@@ -145,7 +145,9 @@ required before the next descent, also when nothing changed.
 **The assumption.** Something the frame relies on and cannot judge by itself: that the mechanics
 are fun, that users want this. Before a thing counts as one, the frame looks for a way to see its
 own work (run it, capture it, look at the picture); much that seems to need a person can be
-judged once it can be seen. Matters of taste are the frame's to decide unless the goal says
+judged once it can be seen. When a check waits on the world, the time one look takes is part of
+choosing the check (added after bh-melee1, where a run spent 30 hours mostly waiting on real-time
+fights; a prose line, no forcing step, to be watched). Matters of taste are the frame's to decide unless the goal says
 otherwise. What remains is named, with how it would be checked (a person, a playtest, a later
 measurement). A question of this kind is never handed back empty: the frame makes the thing in a
 form a person can react to (a small version, two or three variants side by side). An assumption
